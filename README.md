@@ -1,6 +1,14 @@
 # isochat
 
-A small local desktop chat app for [Isoquant](https://isoquant.ai), wrapped in Electron. The entire interface lives in a single `index.html`; `main.js` and `preload.js` form the desktop shell that talks to Isoquant without browser CORS restrictions.
+**A quiet, local-first desktop chat client for [Isoquant](https://isoquant.ai).**
+
+isochat brings Isoquant's models into a fast, focused macOS app. Chat with `deepseek-v4.1-flash` and `glm-5.3-flash`, tune reasoning effort per model, attach images, PDFs, or text files, and keep multiple conversations responding in parallel. Every request is sent directly from your Mac to Isoquant with `Isoquant-ZDR: required`.
+
+Your chat history, per-chat drafts, and API key stay on your device. There is no account, telemetry, or third-party relay — just a clean single-window workspace built with Electron.
+
+![isochat desktop app](./screen.png)
+
+The interface lives in a single `index.html`; `main.js` and `preload.js` form the desktop shell that handles API streaming without browser CORS restrictions and extracts PDF text locally.
 
 ## Run
 
