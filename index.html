@@ -1118,6 +1118,7 @@
       // ---------------------------------------------------------------------
       const DEFAULT_API_BASE = 'https://api.isoquant.ai/v1';
       const MAX_TOKENS = 16384;
+      const MAX_CONTINUATIONS = 4;
       const MAX_ATTACHMENTS = 6;
       const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
       const MAX_TEXT_BYTES = 256 * 1024;
@@ -2274,7 +2275,7 @@
           md.classList.toggle('streaming', Boolean(msg.content));
           md.innerHTML = msg.content ? renderMarkdown(msg.content) : '';
           typing.hidden = Boolean(msg.reasoning || msg.content);
-          $('.typing-label', typing).textContent = stream.phase === 'streaming' ? 'Thinking…' : 'Connecting…';
+          $('.typing-label', typing).textContent = streamPhaseLabel(stream.phase);
         } else {
           if (msg.reasoning) {
             reasoning.hidden = false;
@@ -2370,6 +2371,12 @@
       // ---------------------------------------------------------------------
       // Streaming rendering
       // ---------------------------------------------------------------------
+      function streamPhaseLabel(phase) {
+        if (phase === 'connecting') return 'Connecting…';
+        if (phase === 'continuing') return 'Continuing…';
+        return 'Thinking…';
+      }
+
       function paintStream(stream) {
         const row = els.messages.querySelector(`.msg[data-id="${CSS.escape(stream.msg.id)}"]`);
         if (!row) return;
@@ -2386,7 +2393,7 @@
 
         reasoning.hidden = !hasReasoning;
         if (hasReasoning) {
-          reasoningLabel.textContent = 'Thinking…';
+          reasoningLabel.textContent = stream.phase === 'continuing' ? 'Continuing…' : 'Thinking…';
           reasoning.classList.add('streaming');
           reasoningBody.textContent = stream.reasoning;
           if (!stream.userToggledReasoning) reasoning.open = !hasContent;
@@ -2395,7 +2402,7 @@
         md.innerHTML = hasContent ? renderMarkdown(stream.content) : '';
         md.classList.toggle('streaming', hasContent);
         typing.hidden = hasReasoning || hasContent;
-        typingLabel.textContent = stream.phase === 'connecting' ? 'Connecting…' : 'Thinking…';
+        typingLabel.textContent = streamPhaseLabel(stream.phase);
 
         if (pinnedToBottom) els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
         updateJumpButton();
@@ -2504,12 +2511,38 @@
         'Do not use raw HTML tags or HTML entities for formatting; HTML is only allowed inside fenced code blocks when requested.',
       ].join(' ');
 
+      function isContinuationRequest(text) {
+        const normalized = String(text || '').trim().replace(/[.!?…]+$/g, '').replace(/\s+/g, ' ').toLowerCase();
+        if (!normalized || normalized.length > 80) return false;
+        return /^(?:(?:ok(?:ay)?|alright|now|and)[ ,]+)*(?:(?:can you|could you|would you|will you|please)[ ,]+)*(?:continue|go on|keep going|carry on|resume|proceed|finish(?: it| up| the answer)?)(?:[ ,]+please)?(?:[ ,]+(?:from (?:where you (?:left off|stopped)|where it stopped|the last (?:character|sentence|paragraph))|where you (?:left off|stopped)))?$/.test(normalized);
+      }
+
       function buildApiMessages(chat, stopBeforeId = null) {
         const messages = [{ role: 'system', content: SYSTEM_PROMPT }];
-        for (const msg of chat.messages) {
+        let continuationContext = null;
+        for (let i = 0; i < chat.messages.length; i += 1) {
+          const msg = chat.messages[i];
           if (stopBeforeId && msg.id === stopBeforeId) break;
           if (msg.role === 'assistant') {
+            const next = chat.messages[i + 1];
+            const nextIsManualContinue = Boolean(
+              msg.finishReason === 'length'
+              && next
+              && next.role === 'user'
+              && !(next.attachments || []).length
+              && isContinuationRequest(next.content),
+            );
+            if (nextIsManualContinue && (msg.reasoning || msg.content)) {
+              continuationContext = { reasoning: msg.reasoning || '', content: msg.content || '' };
+              continue;
+            }
+            continuationContext = null;
             if (msg.content && msg.content.trim()) messages.push({ role: 'assistant', content: msg.content });
+            continue;
+          }
+          if (continuationContext) {
+            messages.push({ role: 'user', content: buildContinuationPrompt(continuationContext.reasoning, continuationContext.content) });
+            continuationContext = null;
             continue;
           }
           const attachments = (msg.attachments || []).filter((a) => a && (a.kind === 'image' ? a.dataUrl : a.text));
@@ -2558,14 +2591,38 @@
           paintQueued: false,
           userToggledReasoning: false,
           finished: false,
+          continuations: 0,
+          roundStartContent: 0,
+          roundStartReasoning: 0,
         };
       }
 
-      function beginCompletion(chat, msg) {
+      function buildContinuationPrompt(reasoning, content) {
+        const parts = [
+          'Your previous response was cut off because it reached the output token limit. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.',
+        ];
+        if (reasoning) {
+          parts.push(`Incomplete thinking so far:\n<incomplete_thinking>\n${reasoning}\n</incomplete_thinking>`);
+        }
+        if (content) {
+          parts.push(`Partial answer already written:\n<partial_answer>\n${content}\n</partial_answer>`);
+        }
+        if (reasoning && content) {
+          parts.push('Continue your reasoning if needed, then continue the partial answer directly from its last character.');
+        } else if (reasoning) {
+          parts.push('You had not started the final answer yet. Continue thinking from where the incomplete thinking stopped, then write the final answer.');
+        } else {
+          parts.push('Continue the partial answer directly from its last character.');
+        }
+        return parts.join('\n\n');
+      }
+
+      function startStreamRequest(stream, messages) {
         const settings = state.settings;
+        const chat = stream.chat;
         const body = {
           model: settings.model,
-          messages: buildApiMessages(chat, msg.id),
+          messages,
           stream: true,
           stream_options: { include_usage: true },
           max_tokens: MAX_TOKENS,
@@ -2574,12 +2631,15 @@
         const effort = effectiveEffort();
         if (effort) body.reasoning_effort = effort;
 
-        const stream = createStreamState(chat, msg);
-        state.streams.set(chat.id, stream);
-        pinnedToBottom = true;
-        // Render the sidebar and header immediately, so a first message in a
-        // new chat creates and selects its history row before streaming starts.
-        renderAll({ anchor: 'bottom' });
+        // Reset per-request stream state; accumulated content/reasoning live on
+        // the stream and continue across automatic continuation rounds.
+        stream.handle = null;
+        stream.sseBuffer = '';
+        stream.sawDone = false;
+        stream.finishReason = null;
+        stream.remoteError = null;
+        stream.roundStartContent = stream.content.length;
+        stream.roundStartReasoning = stream.reasoning.length;
 
         if (!bridge) {
           failStream(stream, { message: 'isochat needs its desktop shell for API calls. Run npm start.', status: 0 });
@@ -2601,6 +2661,16 @@
         } catch (error) {
           failStream(stream, { message: error && error.message ? error.message : 'Could not start the request.', status: 0 });
         }
+      }
+
+      function beginCompletion(chat, msg) {
+        const stream = createStreamState(chat, msg);
+        state.streams.set(chat.id, stream);
+        pinnedToBottom = true;
+        // Render the sidebar and header immediately, so a first message in a
+        // new chat creates and selects its history row before streaming starts.
+        renderAll({ anchor: 'bottom' });
+        startStreamRequest(stream, buildApiMessages(chat, msg.id));
       }
 
       function refreshSidebarAfterStream() {
@@ -2638,7 +2708,6 @@
         const wasActive = activeChat() === stream.chat;
         msg.content = stream.content;
         if (stream.reasoning) msg.reasoning = stream.reasoning;
-        if (stream.finishReason) msg.finishReason = stream.finishReason;
         if (stream.usage) msg.usage = stream.usage;
 
         if (aborted && !msg.content && !msg.reasoning) {
@@ -2656,6 +2725,27 @@
           return;
         }
 
+        // If the output limit cut off this round mid-thinking or mid-answer,
+        // send the incomplete output back and continue in the same message.
+        const roundGrew = stream.content.length > stream.roundStartContent
+          || stream.reasoning.length > stream.roundStartReasoning;
+        if (!aborted && stream.finishReason === 'length'
+          && stream.continuations < MAX_CONTINUATIONS && roundGrew) {
+          stream.continuations += 1;
+          stream.phase = 'continuing';
+          stream.finished = false;
+          msg.status = 'streaming';
+          delete msg.error;
+          delete msg.finishReason;
+          saveChat(stream.chat);
+          if (wasActive) schedulePaint(stream);
+          const messages = buildApiMessages(stream.chat, msg.id);
+          messages.push({ role: 'user', content: buildContinuationPrompt(stream.reasoning, stream.content) });
+          startStreamRequest(stream, messages);
+          return;
+        }
+
+        if (stream.finishReason) msg.finishReason = stream.finishReason;
         let error = null;
         if (!aborted) {
           if (!stream.sawDone && !stream.finishReason && !msg.content && !msg.reasoning) {

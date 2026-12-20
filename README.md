@@ -44,6 +44,7 @@ The bundle in `dist/isochat-darwin-arm64/isochat.app` can be launched from Finde
 ## Features
 
 - Streaming chat via `POST https://api.isoquant.ai/v1/chat/completions`
+- Automatic continuation when a reply hits the output limit (`finish_reason: "length"`): up to 4 follow-up requests include the incomplete thinking and/or partial answer so the same assistant message continues thinking and writing seamlessly; if the cap is reached, a follow-up message such as "continue" re-sends that incomplete thinking and partial answer in the next request
 - Every chat request sends `Authorization: Bearer <key>` and `Isoquant-ZDR: required`, and starts with a short system prompt asking for normal prose/Markdown without raw HTML formatting
 - Model picker populated from `GET /v1/models`, with `deepseek-v4.1-flash` and `glm-5.3-flash` as offline fallbacks
 - Reasoning effort popup next to the model picker (and in Settings) that adapts to each model's supported levels
