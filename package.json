@@ -1,0 +1,20 @@
+{
+  "name": "isochat",
+  "productName": "isochat",
+  "version": "1.0.0",
+  "description": "A quiet local desktop chat client for Isoquant.",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "build": "bash scripts/build.sh",
+    "package": "bash scripts/build.sh"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2"
+  },
+  "dependencies": {
+    "pdfjs-dist": "6.5.438"
+  }
+}

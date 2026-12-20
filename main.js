@@ -1,0 +1,456 @@
+'use strict';
+
+const { app, BrowserWindow, Menu, ipcMain, shell, safeStorage } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { extractPdfText, PdfError } = require('./lib/pdf');
+
+const DEFAULT_API_BASE = 'https://api.isoquant.ai/v1';
+const activeRequests = new Map();
+let mainWindow = null;
+
+app.setName('isochat');
+
+function normalizeApiBase(value) {
+  let raw = String(value || '').trim() || DEFAULT_API_BASE;
+  if (!/^https?:\/\//i.test(raw)) raw = `https://${raw}`;
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('That API base URL is not valid.');
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error('The API base URL must use http or https.');
+  }
+  const localHosts = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+  if (url.protocol === 'http:' && !localHosts.has(url.hostname)) {
+    throw new Error('Use https for non-local API base URLs.');
+  }
+  url.hash = '';
+  url.search = '';
+  return url.toString().replace(/\/+$/, '');
+}
+
+async function readError(res) {
+  let raw = '';
+  try {
+    raw = await res.text();
+  } catch {
+    // Ignore an unreadable body and fall back to the status text.
+  }
+  let message = '';
+  let code = '';
+  try {
+    const json = JSON.parse(raw);
+    message = json?.error?.message || json?.message || '';
+    code = json?.error?.code || json?.error?.type || '';
+  } catch {
+    // Not JSON.
+  }
+  if (!message) {
+    message =
+      raw
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 280) || res.statusText || 'The request failed.';
+  }
+  return { message, code };
+}
+
+function abortForWebContents(webContents) {
+  for (const request of activeRequests.values()) {
+    if (request.sender === webContents) request.controller.abort();
+  }
+}
+
+function buildMenu() {
+  const isMac = process.platform === 'darwin';
+  const template = [
+    ...(isMac
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: 'about' },
+              { type: 'separator' },
+              { role: 'hide' },
+              { role: 'hideOthers' },
+              { role: 'unhide' },
+              { type: 'separator' },
+              { role: 'quit' },
+            ],
+          },
+        ]
+      : []),
+    {
+      label: 'File',
+      submenu: [isMac ? { role: 'close' } : { role: 'quit' }],
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' },
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'reload' },
+        // DevTools remain available when running from source (`npm start`)
+        // and are removed from packaged builds.
+        ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }]),
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    {
+      label: 'Window',
+      submenu: [
+        { role: 'minimize' },
+        { role: 'zoom' },
+        ...(isMac
+          ? [{ type: 'separator' }, { role: 'front' }]
+          : [{ role: 'close' }]),
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+function createWindow() {
+  const isMac = process.platform === 'darwin';
+  const win = new BrowserWindow({
+    width: 1240,
+    height: 840,
+    minWidth: 760,
+    minHeight: 560,
+    show: false,
+    title: 'isochat',
+    backgroundColor: '#f5f3ee',
+    titleBarStyle: isMac ? 'hiddenInset' : 'default',
+    trafficLightPosition: isMac ? { x: 18, y: 18 } : undefined,
+    icon: path.join(__dirname, 'assets', 'icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: true,
+    },
+  });
+
+  win.once('ready-to-show', () => win.show());
+  win.loadFile(path.join(__dirname, 'index.html'));
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    openExternal(url);
+    return { action: 'deny' };
+  });
+
+  win.webContents.on('will-navigate', (event, url) => {
+    if (url === win.webContents.getURL()) return;
+    event.preventDefault();
+    openExternal(url);
+  });
+
+  // A reload or a closed window should not leave an upstream generation running.
+  win.webContents.on('did-start-loading', () => abortForWebContents(win.webContents));
+  win.webContents.on('destroyed', () => abortForWebContents(win.webContents));
+
+  // Packaged builds keep DevTools disabled even if something tries to open them.
+  if (app.isPackaged) {
+    win.webContents.on('devtools-opened', () => win.webContents.closeDevTools());
+  }
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+
+  return win;
+}
+
+function openExternal(rawUrl) {
+  try {
+    const url = new URL(String(rawUrl));
+    if (!['https:', 'http:', 'mailto:'].includes(url.protocol)) return Promise.resolve(false);
+    return shell.openExternal(url.toString()).then(
+      () => true,
+      () => false,
+    );
+  } catch {
+    return Promise.resolve(false);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// IPC sender validation
+// ---------------------------------------------------------------------------
+// Every handler only accepts frames whose page lives in this app's directory.
+// This keeps a foreign frame (for example an open DevTools window, or a page
+// navigated somewhere unexpected) from driving the privileged IPC surface.
+const APP_DIR_URL = pathToFileURL(`${__dirname}${path.sep}`).href;
+
+function isTrustedSender(event) {
+  const url = event.senderFrame && event.senderFrame.url;
+  if (typeof url === 'string' && url.startsWith(APP_DIR_URL)) return true;
+  console.warn(`isochat blocked IPC from an untrusted sender: ${url || 'unknown'}`);
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// API key storage
+// ---------------------------------------------------------------------------
+// The key is kept out of the renderer's localStorage: the main process writes
+// it with Electron's safeStorage (Keychain on macOS). On systems without OS
+// secret storage the key falls back to a 0600 file next to the settings.
+function keyFilePath() {
+  return path.join(app.getPath('userData'), 'api-key.json');
+}
+
+function writeStoredKey(plaintext) {
+  const file = keyFilePath();
+  if (!plaintext) {
+    try {
+      fs.rmSync(file, { force: true });
+    } catch {
+      // Nothing to remove.
+    }
+    return { ok: true, encrypted: false };
+  }
+  let payload = null;
+  let encrypted = false;
+  try {
+    if (safeStorage.isEncryptionAvailable()) {
+      payload = safeStorage.encryptString(plaintext).toString('base64');
+      encrypted = true;
+    }
+  } catch {
+    encrypted = false;
+  }
+  // Without OS secret storage, keep a fallback copy restricted to this user.
+  if (!payload) payload = Buffer.from(plaintext, 'utf8').toString('base64');
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ version: 1, encrypted, key: payload }), { mode: 0o600 });
+    fs.chmodSync(file, 0o600);
+  } catch (error) {
+    return { ok: false, encrypted: false, message: error?.message || 'Could not save the API key.' };
+  }
+  return { ok: true, encrypted };
+}
+
+function readStoredKey() {
+  let json;
+  try {
+    json = JSON.parse(fs.readFileSync(keyFilePath(), 'utf8'));
+  } catch {
+    return { ok: true, key: '', encrypted: false }; // No key saved yet.
+  }
+  if (!json || typeof json.key !== 'string' || !json.key) return { ok: true, key: '', encrypted: false };
+  let raw;
+  try {
+    raw = Buffer.from(json.key, 'base64');
+  } catch {
+    return { ok: false, key: '', message: 'The saved API key file is damaged. Re-enter your key.' };
+  }
+  if (json.encrypted) {
+    try {
+      return { ok: true, key: safeStorage.decryptString(raw), encrypted: true };
+    } catch {
+      return { ok: false, key: '', message: 'The saved API key could not be decrypted on this device. Re-enter your key.' };
+    }
+  }
+  return { ok: true, key: raw.toString('utf8'), encrypted: false };
+}
+
+ipcMain.on('chat:start', async (event, envelope) => {
+  if (!isTrustedSender(event)) return;
+  const id = envelope?.id;
+  const payload = envelope?.payload || {};
+  const sender = event.sender;
+  const send = (evt) => {
+    if (!sender.isDestroyed()) sender.send('chat:event', { id, ...evt });
+  };
+
+  let base;
+  try {
+    base = normalizeApiBase(payload.apiBase);
+  } catch (error) {
+    send({ type: 'error', status: 0, message: error.message });
+    return;
+  }
+
+  const apiKey = String(payload.apiKey || '').trim();
+  if (!apiKey) {
+    send({ type: 'error', status: 401, code: 'missing_api_key', message: 'Add your Isoquant API key in Settings.' });
+    return;
+  }
+
+  const controller = new AbortController();
+  activeRequests.set(id, { controller, sender });
+  let finished = false;
+  const finish = (evt) => {
+    if (finished) return;
+    finished = true;
+    activeRequests.delete(id);
+    send(evt);
+  };
+
+  try {
+    const res = await fetch(`${base}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+        'Isoquant-ZDR': 'required',
+      },
+      body: JSON.stringify(payload.body || {}),
+      signal: controller.signal,
+    });
+    const requestId = res.headers.get('x-request-id') || res.headers.get('request-id') || '';
+
+    if (!res.ok) {
+      const error = await readError(res);
+      finish({ type: 'error', status: res.status, code: error.code, message: error.message, requestId });
+      return;
+    }
+    if (!res.body) {
+      finish({ type: 'error', status: 0, message: 'Isoquant returned an empty response.', requestId });
+      return;
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const text = decoder.decode(value, { stream: true });
+      if (text) send({ type: 'chunk', data: text });
+    }
+    const tail = decoder.decode();
+    if (tail) send({ type: 'chunk', data: tail });
+    finish({ type: 'done', aborted: false, requestId });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      finish({ type: 'done', aborted: true });
+      return;
+    }
+    const cause = error?.cause;
+    const detail = cause?.message ? `${error.message || 'Network error'}: ${cause.message}` : error?.message || 'Network error';
+    finish({ type: 'error', status: 0, code: cause?.code || error?.code || '', message: detail });
+  } finally {
+    activeRequests.delete(id);
+  }
+});
+
+ipcMain.on('chat:cancel', (event, id) => {
+  if (!isTrustedSender(event)) return;
+  const active = activeRequests.get(id);
+  if (active) active.controller.abort();
+});
+
+ipcMain.handle('models:list', async (event, payload = {}) => {
+  if (!isTrustedSender(event)) return { ok: false, status: 0, error: 'Untrusted sender.' };
+  try {
+    const base = normalizeApiBase(payload.apiBase);
+    const headers = { Accept: 'application/json' };
+    const apiKey = String(payload.apiKey || '').trim();
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const res = await fetch(`${base}/models`, { headers, signal: AbortSignal.timeout(15000) });
+    if (!res.ok) {
+      const error = await readError(res);
+      return { ok: false, status: res.status, error: error.message };
+    }
+    const json = await res.json();
+    return { ok: true, data: Array.isArray(json?.data) ? json.data : [] };
+  } catch (error) {
+    return { ok: false, status: 0, error: error?.message || 'Could not load models.' };
+  }
+});
+
+ipcMain.handle('pdf:extract', async (event, data) => {
+  if (!isTrustedSender(event)) return { ok: false, code: 'untrusted', message: 'Untrusted sender.' };
+  try {
+    const result = await extractPdfText(data);
+    return { ok: true, ...result };
+  } catch (error) {
+    if (error instanceof PdfError) return { ok: false, code: error.code, message: error.message };
+    console.error('PDF extraction failed:', error);
+    return { ok: false, code: 'pdf_invalid', message: 'Could not read that PDF. It may be damaged or use an unsupported format.' };
+  }
+});
+
+ipcMain.handle('app:open-external', (event, url) => {
+  if (!isTrustedSender(event)) return false;
+  return openExternal(url);
+});
+
+ipcMain.handle('app:info', (event) => {
+  if (!isTrustedSender(event)) return {};
+  return {
+    name: app.getName(),
+    version: app.getVersion(),
+    platform: process.platform,
+    electron: process.versions.electron,
+  };
+});
+
+ipcMain.handle('key:load', (event) => {
+  if (!isTrustedSender(event)) return { ok: false, key: '', message: 'Untrusted sender.' };
+  return readStoredKey();
+});
+
+ipcMain.handle('key:store', (event, value) => {
+  if (!isTrustedSender(event)) return { ok: false, message: 'Untrusted sender.' };
+  return writeStoredKey(typeof value === 'string' ? value.trim() : '');
+});
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+
+  app.whenReady().then(() => {
+    buildMenu();
+    if (process.platform === 'darwin' && app.dock) {
+      const icon = path.join(__dirname, 'assets', 'icon.png');
+      try {
+        app.dock.setIcon(icon);
+      } catch {
+        // A missing dock icon is not fatal.
+      }
+    }
+    mainWindow = createWindow();
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow();
+    });
+  });
+
+  app.on('before-quit', () => {
+    for (const request of activeRequests.values()) request.controller.abort();
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}

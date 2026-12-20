@@ -1,0 +1,60 @@
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+const pending = new Map();
+let sequence = 0;
+
+ipcRenderer.on('chat:event', (_event, message) => {
+  const handlers = pending.get(message.id);
+  if (!handlers) return;
+  if (message.type === 'chunk') {
+    if (handlers.onChunk) handlers.onChunk(message.data);
+    return;
+  }
+  pending.delete(message.id);
+  if (message.type === 'done') {
+    if (handlers.onDone) handlers.onDone(message);
+  } else if (message.type === 'error') {
+    if (handlers.onError) handlers.onError(message);
+  }
+});
+
+contextBridge.exposeInMainWorld('isochat', {
+  platform: process.platform,
+
+  chat(payload, handlers = {}) {
+    const id = `chat-${Date.now().toString(36)}-${++sequence}`;
+    pending.set(id, handlers);
+    ipcRenderer.send('chat:start', { id, payload });
+    return {
+      cancel() {
+        ipcRenderer.send('chat:cancel', id);
+      },
+    };
+  },
+
+  getKey() {
+    return ipcRenderer.invoke('key:load');
+  },
+
+  setKey(value) {
+    return ipcRenderer.invoke('key:store', value);
+  },
+
+  listModels(payload) {
+    return ipcRenderer.invoke('models:list', payload);
+  },
+
+  extractPdf(data) {
+    return ipcRenderer.invoke('pdf:extract', data);
+  },
+
+  openExternal(url) {
+    return ipcRenderer.invoke('app:open-external', url);
+  },
+
+  appInfo() {
+    return ipcRenderer.invoke('app:info');
+  },
+});

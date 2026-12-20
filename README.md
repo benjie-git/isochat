@@ -1,0 +1,44 @@
+# isochat
+
+A small local desktop chat app for [Isoquant](https://isoquant.ai), wrapped in Electron. The entire interface lives in a single `index.html`; `main.js` and `preload.js` form the desktop shell that talks to Isoquant without browser CORS restrictions.
+
+## Run
+
+```bash
+npm install
+npm start
+```
+
+## Build a standalone app
+
+```bash
+npm run build          # builds dist/isochat-darwin-<arch>/isochat.app
+ZIP=1 npm run build    # also creates dist/isochat-darwin-<arch>.zip
+ARCH=x64 npm run build # build for Intel instead of the host architecture
+```
+
+The same script can be run directly with `bash scripts/build.sh`. It installs dependencies with `npm ci` if they are missing, then uses `@electron/packager` to produce an unsigned app bundle. Sign it with your Developer ID certificate before distributing it. Set `ELECTRON_ZIP_DIR=/path/to/electron-zips` if you already have the matching Electron zip cached locally.
+
+The bundle in `dist/isochat-darwin-arm64/isochat.app` can be launched from Finder or copied to `/Applications`.
+
+## Features
+
+- Streaming chat via `POST https://api.isoquant.ai/v1/chat/completions`
+- Every chat request sends `Authorization: Bearer <key>` and `Isoquant-ZDR: required`, and starts with a short system prompt asking for normal prose/Markdown without raw HTML formatting
+- Model picker populated from `GET /v1/models`, with `deepseek-v4.1-flash` and `glm-5.3-flash` as offline fallbacks
+- Reasoning effort popup next to the model picker (and in Settings) that adapts to each model's supported levels
+- Chat history stored locally in IndexedDB, with rename, delete, and clear-all
+- Parallel chat responses: each chat can have one in-flight response while other chats are sent, streamed, and stopped independently; switching chats never interrupts a response, and chats receiving a response show a pulsing indicator in the sidebar
+- Per-chat composer drafts stored in each chat's `draft` field, so partially composed messages are restored when switching chats or restarting; switching chats focuses the message field with the caret at the end, and an unsent "New chat" draft is kept separately in `localStorage`
+- API key stored with Electron's `safeStorage` (Keychain on macOS, with a `0600` file fallback on systems without OS secret storage); it is only sent to the configured API base
+- Attachments: images (PNG, JPEG, WebP, GIF), PDFs, and plain text/code documents (`.txt`, `.md`, `.csv`, `.json`, `.yaml`, source files, logs, and more), up to 6 per message
+- Collapsible reasoning trace, Markdown rendering, code-block copy, stop/retry, drag-and-drop files
+- New chat (`Cmd/Ctrl+N`) and settings (`Cmd/Ctrl+,`) shortcuts
+
+## Notes
+
+- **Why Electron?** Isoquant's API does not send CORS headers, so a page opened directly as `file://` cannot call it. Electron's main process makes the request with Node's `fetch` and streams the response back over IPC. The API key never goes through a third-party relay.
+- **Where data lives:** chats (including each chat's unsent draft) are in IndexedDB, while settings and the unsent "New chat" draft are in `localStorage`. The API key is stored by the main process with Electron's `safeStorage` (encrypted with the OS key store — Keychain on macOS — or, if none is available, a `0600` `api-key.json` file beside it), all under Electron's app data directory (`~/Library/Application Support/isochat` on macOS). To reset everything, use "Clear all chats" in Settings and remove the key from the API key field.
+- **Attachments:** large images are downscaled to a 2048 px longest side and encoded as WebP before being sent/stored.
+- **PDFs:** text is extracted locally in the Electron main process with PDF.js, then sent to Isoquant as text alongside your prompt (page markers are included for multi-page files). PDFs are limited to 25 MB; up to 200 pages / 300,000 characters are extracted per file, and anything beyond that is truncated. Password-protected, damaged, and scanned/image-only PDFs (which would need OCR) are rejected with an explanation. Word, RTF, and other office formats are not supported yet.
+- **Advanced setting:** the API base URL defaults to `https://api.isoquant.ai/v1`. Only change it for a compatible proxy.
