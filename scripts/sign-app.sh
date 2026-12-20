@@ -21,8 +21,15 @@ done
 : "${TEAM_ID:?--team-id is required}"
 : "${PASSWORD:?--password is required}"
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
+
+ENTITLEMENTS="${ENTITLEMENTS:-$SCRIPT_DIR/entitlements.mac.plist}"
+if [[ ! -f "$ENTITLEMENTS" ]]; then
+  echo "Entitlements file not found: $ENTITLEMENTS" >&2
+  exit 1
+fi
 
 APP_PATH="${APP_PATH:-dist/isochat.app}"
 if [[ ! -d "$APP_PATH" ]]; then
@@ -41,7 +48,8 @@ ZIP_PATH="$(dirname "$APP_PATH")/isochat.zip"
 sign_path() {
   local path="$1"
   echo "Signing $path"
-  codesign --force --sign "$IDENTITY" --options runtime --timestamp "$path"
+  codesign --force --sign "$IDENTITY" --options runtime --timestamp \
+    --entitlements "$ENTITLEMENTS" "$path"
 }
 
 # Sign nested code inside-out: Mach-O binaries first, then the bundles that contain them.
@@ -76,9 +84,11 @@ sign_nested() {
 sign_nested "$APP_PATH/Contents/Frameworks"
 sign_nested "$APP_PATH/Contents/Resources"
 
-# Sign the main app last, deep-signing so the bundle seals all nested signatures.
+# Sign the main app last; nested code is already signed inside-out above.
+# Electron's V8 requires the JIT entitlements when hardened runtime is enabled.
 echo "Signing main app bundle $APP_PATH"
-codesign --force --deep --sign "$IDENTITY" --options runtime --timestamp "$APP_PATH"
+codesign --force --sign "$IDENTITY" --options runtime --timestamp \
+  --entitlements "$ENTITLEMENTS" "$APP_PATH"
 
 echo "Verifying signature..."
 codesign --verify --deep --strict --verbose=2 "$APP_PATH"

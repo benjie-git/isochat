@@ -79,4 +79,6 @@ if [ "${ZIP:-0}" = "1" ]; then
 fi
 
 echo
-echo "Next: sign the bundle with your Developer ID certificate before distributing it."
+echo "Next: sign the bundle with scripts/sign-app.sh (Developer ID + hardening + JIT entitlements)."
+echo "  bash scripts/sign-app.sh --identity \"Developer ID Application: ...\" \\"
+echo "    --apple-id you@example.com --team-id TEAMID --password APP_SPECIFIC_PASSWORD"

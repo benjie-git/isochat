@@ -17,7 +17,19 @@ ZIP=1 npm run build    # also creates dist/isochat-darwin-<arch>.zip
 ARCH=x64 npm run build # build for Intel instead of the host architecture
 ```
 
-The same script can be run directly with `bash scripts/build.sh`. It installs dependencies with `npm ci` if they are missing, then uses `@electron/packager` to produce an unsigned app bundle. Sign it with your Developer ID certificate before distributing it. Set `ELECTRON_ZIP_DIR=/path/to/electron-zips` if you already have the matching Electron zip cached locally.
+The same script can be run directly with `bash scripts/build.sh`. It installs dependencies with `npm ci` if they are missing, then uses `@electron/packager` to produce an unsigned app bundle. Set `ELECTRON_ZIP_DIR=/path/to/electron-zips` if you already have the matching Electron zip cached locally.
+
+To sign, notarize, and staple the bundle, use `scripts/sign-app.sh`. It enables hardened runtime together with the Electron JIT entitlements in `scripts/entitlements.mac.plist` (without those entitlements, Electron crashes in `v8::Isolate::Initialize` at launch):
+
+```bash
+bash scripts/sign-app.sh \
+  --identity "Developer ID Application: Your Name (TEAMID)" \
+  --apple-id "you@example.com" \
+  --team-id "TEAMID" \
+  --password "app-specific-password"
+```
+
+The script signs nested code inside-out, signs the main app, verifies the signature, submits to notarization, waits for acceptance, and staples the ticket. After signing, copy the app to `/Applications`.
 
 The bundle in `dist/isochat-darwin-arm64/isochat.app` can be launched from Finder or copied to `/Applications`.
 
