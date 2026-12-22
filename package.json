@@ -7,6 +7,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
+    "test": "node --test tests/",
     "build": "bash scripts/build.sh",
     "package": "bash scripts/build.sh"
   },

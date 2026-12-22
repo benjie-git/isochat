@@ -50,6 +50,30 @@ contextBridge.exposeInMainWorld('isochat', {
     return ipcRenderer.invoke('pdf:extract', data);
   },
 
+  listTools(payload) {
+    return ipcRenderer.invoke('tools:list', payload);
+  },
+
+  executeTool(payload) {
+    return ipcRenderer.invoke('tools:execute', payload);
+  },
+
+  cancelTool(callId) {
+    return ipcRenderer.invoke('tools:cancel', callId);
+  },
+
+  getWorkspace() {
+    return ipcRenderer.invoke('workspace:get');
+  },
+
+  setWorkspace(value) {
+    return ipcRenderer.invoke('workspace:set', value);
+  },
+
+  openWorkspace(payload) {
+    return ipcRenderer.invoke('workspace:open', payload);
+  },
+
   openExternal(url) {
     return ipcRenderer.invoke('app:open-external', url);
   },

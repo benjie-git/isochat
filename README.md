@@ -54,6 +54,10 @@ The bundle in `dist/isochat-darwin-arm64/isochat.app` can be launched from Finde
 - API key stored with Electron's `safeStorage` (Keychain on macOS, with a `0600` file fallback on systems without OS secret storage); it is only sent to the configured API base
 - Attachments: images (PNG, JPEG, WebP, GIF), PDFs, and plain text/code documents (`.txt`, `.md`, `.csv`, `.json`, `.yaml`, source files, logs, and more), up to 6 per message
 - Collapsible reasoning trace, Markdown rendering, code-block copy, stop/retry, drag-and-drop files
+- Agent tools, enabled by default and configurable with two independent switches in Settings:
+  - **Enable Web Search** adds `web_search` and `fetch_url` for public web pages.
+  - **Enable File Access** adds `list_files`, `read_file`, `search_files`, `write_file`, and `edit_file`, strictly sandboxed to a single workspace folder. The folder defaults to `~/Documents/isochat` and can be changed in Settings, with an **Open in Finder** button beside the path.
+  - Tool calls run in the Electron main process (never in the renderer), stream live in collapsible activity cards inside the assistant message, and are persisted/replayed as part of the chat history. Up to 8 tool rounds are allowed per assistant reply, and Stop cancels both the network request and any active tool.
 - New chat (`Cmd/Ctrl+N`) and settings (`Cmd/Ctrl+,`) shortcuts
 
 ## Notes
@@ -63,3 +67,5 @@ The bundle in `dist/isochat-darwin-arm64/isochat.app` can be launched from Finde
 - **Attachments:** large images are downscaled to a 2048 px longest side and encoded as WebP before being sent/stored.
 - **PDFs:** text is extracted locally in the Electron main process with PDF.js, then sent to Isoquant as text alongside your prompt (page markers are included for multi-page files). PDFs are limited to 25 MB; up to 200 pages / 300,000 characters are extracted per file, and anything beyond that is truncated. Password-protected, damaged, and scanned/image-only PDFs (which would need OCR) are rejected with an explanation. Word, RTF, and other office formats are not supported yet.
 - **Advanced setting:** the API base URL defaults to `https://api.isoquant.ai/v1`. Only change it for a compatible proxy.
+- **Agent tools and workspace:** chat requests only advertise tools that are enabled in Settings. File tools use paths relative to the configured workspace folder, reject absolute paths, `..`, NUL bytes, binary/non-UTF-8 files, and symlink escapes, and never expose shell/delete/move operations. Writes are atomic, reads/writes are capped at 2 MB, and search/list results are capped. `fetch_url` blocks localhost/private/link-local addresses. The web/file switches are stored in `localStorage`, and the workspace path is stored in `tools-config.json`, both under Electron's app data directory.
+- **Development tests:** `npm test` runs the workspace sandbox and tool tests with Node's built-in test runner.

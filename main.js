@@ -5,9 +5,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { extractPdfText, PdfError } = require('./lib/pdf');
+const { Workspace, resolveWorkspaceInput } = require('./lib/workspace');
+const { getToolDefinitions, executeTool } = require('./lib/tools');
 
 const DEFAULT_API_BASE = 'https://api.isoquant.ai/v1';
 const activeRequests = new Map();
+const activeTools = new Map();
+let workspace = null;
+let configuredWorkspaceRoot = null;
 let mainWindow = null;
 
 app.setName('isochat');
@@ -393,6 +398,136 @@ ipcMain.handle('pdf:extract', async (event, data) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// Agent tools (sandboxed workspace + web)
+// ---------------------------------------------------------------------------
+// Tool execution stays entirely in the main process. The renderer only sends
+// a tool name and arguments over IPC; the workspace enforces its own root on
+// every path, so the renderer can never widen the sandbox.
+function defaultWorkspaceRoot() {
+  return path.join(app.getPath('documents'), 'isochat');
+}
+
+function toolsConfigPath() {
+  return path.join(app.getPath('userData'), 'tools-config.json');
+}
+
+function normalizeWorkspaceInput(value) {
+  return resolveWorkspaceInput(value, {
+    home: app.getPath('home'),
+    defaultRoot: defaultWorkspaceRoot(),
+  });
+}
+
+function loadWorkspaceRoot() {
+  if (configuredWorkspaceRoot) return configuredWorkspaceRoot;
+  try {
+    const json = JSON.parse(fs.readFileSync(toolsConfigPath(), 'utf8'));
+    if (json && typeof json.workspaceRoot === 'string' && path.isAbsolute(json.workspaceRoot)) {
+      configuredWorkspaceRoot = path.resolve(json.workspaceRoot);
+      return configuredWorkspaceRoot;
+    }
+  } catch {
+    // No saved workspace configuration yet.
+  }
+  configuredWorkspaceRoot = defaultWorkspaceRoot();
+  return configuredWorkspaceRoot;
+}
+
+function saveWorkspaceRoot(root) {
+  const file = toolsConfigPath();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ version: 1, workspaceRoot: root }), { mode: 0o600 });
+  configuredWorkspaceRoot = root;
+  workspace = null;
+}
+
+function getWorkspace() {
+  const root = path.resolve(loadWorkspaceRoot());
+  if (!workspace || workspace.root !== root) workspace = new Workspace(root);
+  return workspace;
+}
+
+ipcMain.handle('workspace:get', (event) => {
+  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+  return { ok: true, workspace: loadWorkspaceRoot() };
+});
+
+ipcMain.handle('workspace:set', (event, value) => {
+  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+  try {
+    const resolved = normalizeWorkspaceInput(value);
+    saveWorkspaceRoot(resolved);
+    return { ok: true, workspace: resolved };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'That workspace folder is not valid.' };
+  }
+});
+
+ipcMain.handle('workspace:open', async (event, payload = {}) => {
+  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+  try {
+    const target = payload && typeof payload.path === 'string' && payload.path.trim()
+      ? normalizeWorkspaceInput(payload.path)
+      : loadWorkspaceRoot();
+    await fs.promises.mkdir(target, { recursive: true });
+    const stat = await fs.promises.stat(target);
+    if (!stat.isDirectory()) return { ok: false, error: 'The workspace path is not a folder.' };
+    const error = await shell.openPath(target);
+    if (error) return { ok: false, error };
+    return { ok: true, workspace: target };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'Could not open the workspace folder.' };
+  }
+});
+
+ipcMain.handle('tools:list', async (event, payload = {}) => {
+  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+  try {
+    const ws = getWorkspace();
+    await ws.init();
+    return {
+      ok: true,
+      workspace: ws.root,
+      definitions: getToolDefinitions({
+        allowFiles: payload.allowFiles !== false,
+        allowWeb: payload.allowWeb !== false,
+      }),
+    };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'Could not prepare the workspace directory.' };
+  }
+});
+
+ipcMain.handle('tools:execute', async (event, payload = {}) => {
+  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+  const name = typeof payload.name === 'string' ? payload.name : '';
+  const callId = typeof payload.callId === 'string' ? payload.callId : '';
+  const controller = new AbortController();
+  if (callId) activeTools.set(callId, controller);
+  try {
+    const ws = getWorkspace();
+    await ws.init();
+    return await executeTool(name, payload.arguments, {
+      workspace: ws,
+      signal: controller.signal,
+      allowFiles: payload.allowFiles !== false,
+      allowWeb: payload.allowWeb !== false,
+    });
+  } catch (error) {
+    return { ok: false, error: error?.message || 'Tool execution failed.' };
+  } finally {
+    if (callId) activeTools.delete(callId);
+  }
+});
+
+ipcMain.handle('tools:cancel', (event, callId) => {
+  if (!isTrustedSender(event)) return false;
+  const controller = activeTools.get(callId);
+  if (controller) controller.abort();
+  return Boolean(controller);
+});
+
 ipcMain.handle('app:open-external', (event, url) => {
   if (!isTrustedSender(event)) return false;
   return openExternal(url);
@@ -448,6 +583,7 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     for (const request of activeRequests.values()) request.controller.abort();
+    for (const controller of activeTools.values()) controller.abort();
   });
 
   app.on('window-all-closed', () => {

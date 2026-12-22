@@ -52,7 +52,7 @@ PACKAGER_ARGS=(
   --icon="assets/icon.icns"
   --app-bundle-id="$BUNDLE_ID"
   --app-category-type="public.app-category.productivity"
-  --ignore='^/(dist|scripts)($|/)'
+  --ignore='^/(dist|scripts|tests)($|/)'
 )
 
 if [ -n "${ELECTRON_ZIP_DIR:-}" ]; then
