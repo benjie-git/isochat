@@ -54,6 +54,7 @@ The bundle in `dist/isochat-darwin-arm64/isochat.app` can be launched from Finde
 - API key stored with Electron's `safeStorage` (Keychain on macOS, with a `0600` file fallback on systems without OS secret storage); it is only sent to the configured API base
 - Attachments: images (PNG, JPEG, WebP, GIF), PDFs, and plain text/code documents (`.txt`, `.md`, `.csv`, `.json`, `.yaml`, source files, logs, and more), up to 6 per message. Text PDFs and scanned/image-only PDFs are handled separately (see Notes)
 - Collapsible reasoning trace, Markdown rendering, code-block copy, stop/retry, drag-and-drop files
+- A **Rewind/Edit** action beside Copy on the latest assistant turn removes that turn and the preceding user message, and puts the prompt (and any attachments) back in the composer so it can be reworded and resent. File-tool changes already made are not undone.
 - Agent tools, enabled by default and configurable with two independent switches in Settings:
   - **Enable Web Search** adds `web_search` and `fetch_url` for public web pages.
   - **Enable File Access** adds `list_files`, `read_file`, `search_files`, `write_file`, `edit_file`, and `attach_file`, strictly sandboxed to a single workspace folder. The folder defaults to `~/Documents/isochat` and can be changed in Settings, with an **Open in Finder** button beside the path. `attach_file` lets the model view a workspace PDF, image, or text file; PDFs with selectable text come back as text, while image files and scanned PDFs are added to the model context as images after the tool result.

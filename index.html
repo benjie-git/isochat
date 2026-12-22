@@ -2950,6 +2950,17 @@
           copy.innerHTML = `${ICONS.copy}<span>Copy</span>`;
           actions.appendChild(copy);
         }
+        const canRewind = isLast && !isStreamingMsg
+          && chat.messages.some((m, index) => index < chat.messages.length - 1 && m.role === 'user');
+        if (canRewind) {
+          const rewind = document.createElement('button');
+          rewind.type = 'button';
+          rewind.className = 'msg-action msg-rewind';
+          rewind.title = 'Remove the last turn and edit the prompt';
+          rewind.setAttribute('aria-label', 'Rewind and edit the last prompt');
+          rewind.innerHTML = `${ICONS.pencil}<span>Rewind/Edit</span>`;
+          actions.appendChild(rewind);
+        }
         body.appendChild(actions);
 
         row.appendChild(body);
@@ -3648,20 +3659,6 @@
         if (stream.usage) msg.usage = stream.usage;
 
         const hasToolActivity = Boolean((msg.toolCalls && msg.toolCalls.length) || (msg.turns && msg.turns.length));
-        if (aborted && !msg.content && !msg.reasoning && !hasToolActivity) {
-          const index = stream.chat.messages.indexOf(msg);
-          if (index !== -1) stream.chat.messages.splice(index, 1);
-          stream.chat.updatedAt = Date.now();
-          state.streams.delete(stream.chat.id);
-          saveChat(stream.chat);
-          refreshSidebarAfterStream();
-          if (wasActive) {
-            renderMessages({ anchor: 'preserve' });
-            updateComposerState();
-            updateJumpButton();
-          }
-          return;
-        }
 
         // If the output limit cut off this round mid-thinking or mid-answer,
         // send the incomplete output back and continue in the same message.
@@ -3791,6 +3788,40 @@
       function stopStreaming(chatId = state.activeId) {
         const stream = chatId ? state.streams.get(chatId) || null : null;
         if (stream) stopStream(stream);
+      }
+
+      function rewindMessage(msgId) {
+        if (activeStream()) {
+          toast('Stop the current response before rewinding.', 'error');
+          return;
+        }
+        const chat = activeChat();
+        if (!chat) return;
+        const index = chat.messages.findIndex((m) => m.id === msgId && m.role === 'assistant');
+        if (index === -1 || index !== chat.messages.length - 1) return;
+        let userIndex = -1;
+        for (let i = index - 1; i >= 0; i -= 1) {
+          if (chat.messages[i].role === 'user') {
+            userIndex = i;
+            break;
+          }
+        }
+        if (userIndex === -1) return;
+        const userMsg = chat.messages[userIndex];
+        const text = typeof userMsg.content === 'string' ? userMsg.content : '';
+        const attachments = Array.isArray(userMsg.attachments)
+          ? userMsg.attachments.map((a) => ({ ...a }))
+          : [];
+        chat.messages.splice(userIndex);
+        chat.updatedAt = Date.now();
+        chat.draft = text;
+        cancelChatDraftSave();
+        state.pendingAttachments = attachments;
+        saveChat(chat);
+        renderAll({ anchor: 'bottom' });
+        renderTray();
+        updateComposerState();
+        focusComposerAtEnd();
       }
 
       function retryMessage(msgId) {
@@ -4710,6 +4741,12 @@
             const row = copyMessage.closest('.msg');
             const msg = activeChat()?.messages.find((m) => m.id === row?.dataset.id);
             if (msg) copyText(msg.content || '', copyMessage);
+            return;
+          }
+          const rewind = event.target.closest('.msg-rewind');
+          if (rewind) {
+            const row = rewind.closest('.msg');
+            if (row) rewindMessage(row.dataset.id);
             return;
           }
           const retry = event.target.closest('.btn-retry');
