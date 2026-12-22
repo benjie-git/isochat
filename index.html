@@ -533,6 +533,7 @@
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
+    .reasoning-interstitial { color: var(--ink); font-weight: 650; }
     .reasoning.streaming summary .r-label {
       background: linear-gradient(90deg, var(--muted) 0%, var(--ink) 48%, var(--muted) 100%);
       background-size: 200% 100%;
@@ -1769,6 +1770,9 @@
           if (Number.isFinite(item.reasoningAt) && item.reasoningAt >= 0) {
             call.reasoningAt = Math.min(100000000, Math.floor(item.reasoningAt));
           }
+          if (typeof item.beforeText === 'string' && item.beforeText.trim()) {
+            call.beforeText = item.beforeText.slice(0, 200000);
+          }
           const attachments = sanitizeAttachments(item.attachments);
           if (attachments.length) call.attachments = attachments;
           calls.push(call);
@@ -2757,6 +2761,7 @@
             c.status || '',
             c.isError ? 1 : 0,
             Number.isFinite(c.reasoningAt) ? c.reasoningAt : '',
+            (c.beforeText || '').length,
             (c.result || '').length,
             (c.attachments || []).map((a) => attachmentImageList(a).length).join(','),
           ].join(':'))
@@ -2777,10 +2782,10 @@
         });
         container.innerHTML = '';
 
-        const appendText = (value) => {
+        const appendText = (value, extraClass = '') => {
           if (!value) return;
           const segment = document.createElement('div');
-          segment.className = 'reasoning-text';
+          segment.className = extraClass ? `reasoning-text ${extraClass}` : 'reasoning-text';
           segment.textContent = value;
           container.appendChild(segment);
         };
@@ -2799,12 +2804,15 @@
           index += 1;
           while (index < calls.length) {
             const next = calls[index];
+            if (typeof next.beforeText === 'string' && next.beforeText.trim()) break;
             const nextRaw = Number.isFinite(next.reasoningAt) ? next.reasoningAt : text.length;
             const nextAnchor = Math.max(cursor, Math.min(text.length, Math.floor(nextRaw)));
             if (nextAnchor !== anchor) break;
             group.push(next);
             index += 1;
           }
+          const before = typeof group[0].beforeText === 'string' ? group[0].beforeText : '';
+          if (before) appendText(before, 'reasoning-interstitial');
           const list = document.createElement('div');
           list.className = 'tool-list';
           for (const item of group) {
@@ -2842,8 +2850,10 @@
         const summary = document.createElement('summary');
         summary.innerHTML = `<span class="r-spark">${ICONS.sparkle}</span><span class="r-label">Reasoning</span><span class="r-chev">${ICONS.chevronRight}</span>`;
         if (isStreamingMsg) {
-          summary.addEventListener('click', () => {
-            if (state.streams.get(chat.id) === stream && stream.msg.id === msg.id) stream.userToggledReasoning = true;
+          reasoning.addEventListener('toggle', () => {
+            const activeStream = state.streams.get(chat.id);
+            if (!activeStream || activeStream.msg.id !== msg.id) return;
+            activeStream.reasoningOpen = reasoning.open;
           });
         }
         const reasoningBody = document.createElement('div');
@@ -2882,7 +2892,7 @@
             ? hasRunningTool ? 'Using tools…' : 'Tool use'
             : stream.phase === 'continuing' ? 'Continuing…' : 'Thinking…';
           reasoning.classList.add('streaming');
-          reasoning.open = !msg.content || hasRunningTool;
+          reasoning.open = Boolean(stream.reasoningOpen);
           md.classList.toggle('streaming', Boolean(msg.content));
           md.innerHTML = msg.content ? renderMarkdown(msg.content) : '';
           typing.hidden = hasReasoning || Boolean(msg.content) || hasRunningTool;
@@ -3034,7 +3044,6 @@
           renderReasoningActivity(reasoningBody, stream.reasoning, toolCalls);
           if (pinned) reasoningBody.scrollTop = reasoningBody.scrollHeight;
           else reasoningBody.scrollTop = previousScrollTop;
-          if (!stream.userToggledReasoning) reasoning.open = !hasContent || hasRunningTools;
         }
 
         md.innerHTML = hasContent ? renderMarkdown(stream.content) : '';
@@ -3303,7 +3312,7 @@
           remoteError: null,
           abortedByUser: false,
           paintQueued: false,
-          userToggledReasoning: false,
+          reasoningOpen: false,
           reasoningPinned: true,
           finished: false,
           continuations: 0,
@@ -3484,7 +3493,13 @@
           })),
         });
 
-        const uiEntries = turnCalls.map((call) => {
+        const interstitialText = turnContent.trim() ? turnContent : '';
+        if (interstitialText) {
+          stream.content = stream.content.slice(0, stream.turnStartContent);
+          msg.content = stream.content;
+        }
+
+        const uiEntries = turnCalls.map((call, index) => {
           const entry = {
             id: call.id,
             name: call.name,
@@ -3494,6 +3509,7 @@
             isError: false,
             reasoningAt: stream.reasoning.length,
           };
+          if (index === 0 && interstitialText) entry.beforeText = interstitialText;
           msg.toolCalls.push(entry);
           return { call, entry };
         });
