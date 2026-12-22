@@ -31,6 +31,7 @@ test('executeTool dispatches file tools and enforces permission groups', async (
     const written = await executeTool('write_file', { path: 'a.txt', content: 'hello world\n' }, { workspace });
     assert.equal(written.ok, true);
     assert.match(written.content, /^Created a\.txt/);
+    assert.match(written.content, /File link: \[a\.txt\]\(file:\/\/[^)]*\/a\.txt\)/);
 
     const read = await executeTool('read_file', { path: 'a.txt' }, { workspace });
     assert.equal(read.ok, true);

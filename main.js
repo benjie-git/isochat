@@ -3,12 +3,18 @@
 const { app, BrowserWindow, Menu, ipcMain, shell, safeStorage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
+const { pathToFileURL, fileURLToPath } = require('node:url');
 const { extractPdf, PdfError } = require('./lib/pdf');
 const { Workspace, resolveWorkspaceInput, inspectWorkspaceInput } = require('./lib/workspace');
 const { getToolDefinitions, executeTool } = require('./lib/tools');
 
 const DEFAULT_API_BASE = 'https://api.isoquant.ai/v1';
+const BLOCKED_OPEN_EXTENSIONS = new Set([
+  '.app', '.action', '.applescript', '.bash', '.bat', '.cmd', '.command', '.csh', '.desktop',
+  '.dmg', '.fish', '.inetloc', '.jnlp', '.ksh', '.mpkg', '.osa', '.pkg', '.prefpane',
+  '.ps1', '.scpt', '.sh', '.tcsh', '.terminal', '.tool', '.url', '.vbs', '.webloc', '.workflow',
+  '.xip', '.zsh',
+]);
 const activeRequests = new Map();
 const activeTools = new Map();
 let workspace = null;
@@ -478,6 +484,33 @@ ipcMain.handle('workspace:set', async (event, value) => {
     return { ok: true, workspace: inspection.workspace, warning: inspection.warning };
   } catch (error) {
     return { ok: false, error: error?.message || 'That workspace folder is not valid.' };
+  }
+});
+
+ipcMain.handle('workspace:open-file-url', async (event, rawUrl) => {
+  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+  try {
+    const url = new URL(String(rawUrl || ''));
+    if (url.protocol !== 'file:') return { ok: false, error: 'Only workspace file links can be opened.' };
+    const targetPath = fileURLToPath(url);
+    const ws = getWorkspace();
+    await ws.init();
+    const rel = path.relative(ws.root, targetPath).split(path.sep).join('/');
+    if (!rel || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) {
+      return { ok: false, error: 'That file is outside the workspace.' };
+    }
+    const resolved = await ws.resolveExisting(rel);
+    const stat = await fs.promises.lstat(resolved.abs);
+    if (!stat.isFile()) return { ok: false, error: 'Only files can be opened from the workspace.' };
+    if (stat.nlink > 1) return { ok: false, error: 'Hard-linked files cannot be opened from the workspace.' };
+    if ((stat.mode & 0o111) || BLOCKED_OPEN_EXTENSIONS.has(path.extname(resolved.abs).toLowerCase())) {
+      return { ok: false, error: 'Executable or script files cannot be opened from a link.' };
+    }
+    const error = await shell.openPath(resolved.abs);
+    if (error) return { ok: false, error };
+    return { ok: true, path: resolved.rel };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'Could not open that workspace file.' };
   }
 });
 

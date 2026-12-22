@@ -2296,7 +2296,7 @@
         value = escapeHtml(value);
         value = value.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (match, label, rawUrl) => {
           const url = rawUrl.replace(/&amp;/g, '&');
-          if (!/^(https?:|mailto:)/i.test(url)) return label;
+          if (!/^(https?:|mailto:|file:)/i.test(url)) return label;
           return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
         });
         value = value
@@ -3189,8 +3189,8 @@
           : activeModelId;
         const platformLabel = bridge && bridge.platform && bridge.platform !== 'darwin' ? bridge.platform : 'macOS';
         const parts = [
-          'You are a helpful AI agent running in isochat, a general purpose, desktop agent harness on ${platformLabel}.',
-          'The active model is ${modelLabel}.',
+          `You are a helpful AI agent running in isochat, a general purpose, desktop agent harness on ${platformLabel}.`,
+          `The active model is ${modelLabel}.`,
           'Help the user accomplish their goals using the tools you have available.',
           '# Communication',
           '- Use clear, concise prose or standard Markdown for formatting.',
@@ -3199,11 +3199,11 @@
           '- Do not use raw HTML tags or HTML entities for formatting; HTML is only allowed inside fenced code blocks when requested.',
         ];
         if (toolsAreEnabled() && state.toolDefinitions.length) {
-          const workspace = compactWorkspacePath(state.workspacePath) || '~/Documents/isochat';
+          const workspaceLabel = state.workspacePath || 'the workspace folder';
           const instructions = [
             'Tools are available for this conversation.',
             state.settings.fileEnabled
-              ? `File tools only work inside the workspace folder ${workspace}. Use relative paths (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. Use list_files or search_files to find files instead of guessing. Use attach_file when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
+              ? `File tools only work inside the workspace folder at ${workspaceLabel}. Use relative paths for file tools (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. Use list_files or search_files to find files instead of guessing. Use attach_file when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
               : '',
             state.settings.webEnabled
               ? 'Use web_search for current information and fetch_url to read a page when snippets are not enough; cite the URLs you relied on.'
@@ -4676,12 +4676,27 @@
         els.jumpBtn.addEventListener('click', () => scrollToBottom(false));
 
         // Message list delegation
-        els.messages.addEventListener('click', (event) => {
+        els.messages.addEventListener('click', async (event) => {
           const anchor = event.target.closest('a[href]');
           if (anchor) {
             event.preventDefault();
             const href = anchor.getAttribute('href');
-            if (bridge && href) bridge.openExternal(href);
+            if (bridge && href) {
+              if (/^file:/i.test(href)) {
+                if (typeof bridge.openWorkspaceFileUrl !== 'function') {
+                  toast('Could not open that workspace file.', 'error');
+                  return;
+                }
+                try {
+                  const result = await bridge.openWorkspaceFileUrl(href);
+                  if (!result || !result.ok) toast((result && result.error) || 'Could not open that workspace file.', 'error');
+                } catch {
+                  toast('Could not open that workspace file.', 'error');
+                }
+              } else {
+                bridge.openExternal(href);
+              }
+            }
             return;
           }
           const copyCode = event.target.closest('.copy-code');

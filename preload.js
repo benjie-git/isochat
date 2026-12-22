@@ -78,6 +78,10 @@ contextBridge.exposeInMainWorld('isochat', {
     return ipcRenderer.invoke('workspace:open', payload);
   },
 
+  openWorkspaceFileUrl(url) {
+    return ipcRenderer.invoke('workspace:open-file-url', url);
+  },
+
   openExternal(url) {
     return ipcRenderer.invoke('app:open-external', url);
   },
