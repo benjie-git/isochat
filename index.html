@@ -263,21 +263,6 @@
     .side-settings:hover { background: rgba(255, 255, 255, 0.065); color: #fff; }
     .side-settings .btn-icon { width: 17px; height: 17px; color: #9a988f; }
     .side-settings:hover .btn-icon { color: #fff; }
-    .local-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      margin-left: auto;
-      padding: 3px 7px;
-      border: 1px solid var(--sidebar-line);
-      border-radius: 999px;
-      color: #a7a59c;
-      font-size: 9.5px;
-      font-weight: 600;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
-    }
-    .local-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgba(87, 189, 133, 0.13); }
     .sidebar-note { padding: 0 11px; font-size: 10.5px; line-height: 1.5; color: #6c6b64; }
 
     .sidebar-scrim { display: none; }
@@ -385,7 +370,7 @@
     .reasoning-picker { gap: 7px; padding-left: 11px; }
     .reasoning-icon { display: grid; flex: none; place-items: center; width: 14px; height: 14px; color: var(--accent-ink); pointer-events: none; }
     .reasoning-icon svg { display: block; width: 100%; height: 100%; }
-    .reasoning-picker select { max-width: 122px; }
+    .reasoning-picker select { width: 52px; max-width: none; }
     .workspace-pill {
       display: inline-flex;
       align-items: center;
@@ -953,7 +938,6 @@
       .composer-wrap { padding: 6px 14px 12px; }
       .empty-state { padding: 22px 18px 32px; }
       .model-picker select { max-width: 138px; }
-      .reasoning-picker select { max-width: 108px; }
       .composer-keys { display: none; }
       .composer-hint { justify-content: flex-end; }
       .composer-meta { max-width: 100%; }
@@ -1002,7 +986,6 @@
         <button type="button" class="side-settings" id="settingsBtnSide">
           <span class="btn-icon" data-icon="sliders"></span>
           <span>Settings</span>
-          <span class="local-pill"><span class="local-dot"></span>Local</span>
         </button>
         <p class="sidebar-note">Chats and your API key are stored on this device only.</p>
       </div>
@@ -1036,9 +1019,6 @@
             <select id="reasoningSelect" aria-label="Reasoning effort"></select>
             <span class="model-chevron" data-icon="chevronDown"></span>
           </label>
-          <button type="button" class="icon-btn" id="settingsBtn" aria-label="Settings" title="Settings">
-            <span class="btn-icon" data-icon="sliders"></span>
-          </button>
         </div>
       </header>
 
@@ -1247,6 +1227,13 @@
         high: 'High reasoning',
         max: 'Max reasoning',
       };
+      const REASONING_SHORT_LABELS = {
+        auto: 'Auto',
+        none: 'None',
+        low: 'Low',
+        high: 'High',
+        max: 'Max',
+      };
 
       const svg = (inner) =>
         `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
@@ -1302,7 +1289,6 @@
         newChatBtn: $('#newChatBtn'),
         newChatKbd: $('#newChatKbd'),
         brandBtn: $('#brandBtn'),
-        settingsBtn: $('#settingsBtn'),
         settingsBtnSide: $('#settingsBtnSide'),
         menuBtn: $('#menuBtn'),
         sidebarScrim: $('#sidebarScrim'),
@@ -2019,12 +2005,17 @@
         const model = modelById(modelId);
         const allowed = new Set(model ? model.efforts : ['low', 'high', 'max']);
         select.innerHTML = '';
+        const header = document.createElement('option');
+        header.value = '';
+        header.textContent = 'Reasoning';
+        header.disabled = true;
+        select.appendChild(header);
         const values = ['auto', 'none', 'low', 'high', 'max'];
         for (const value of values) {
           if (value !== 'auto' && !allowed.has(value)) continue;
           const option = document.createElement('option');
           option.value = value;
-          option.textContent = REASONING_LABELS[value];
+          option.textContent = REASONING_SHORT_LABELS[value];
           select.appendChild(option);
         }
         if (selectedEffort === 'auto' || allowed.has(selectedEffort)) select.value = selectedEffort;
@@ -4551,7 +4542,6 @@
       function bindEvents() {
         els.brandBtn.addEventListener('click', startNewChat);
         els.newChatBtn.addEventListener('click', startNewChat);
-        els.settingsBtn.addEventListener('click', () => openSettings());
         els.settingsBtnSide.addEventListener('click', () => {
           closeSidebar();
           openSettings();
