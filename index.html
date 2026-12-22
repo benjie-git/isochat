@@ -386,25 +386,27 @@
     .reasoning-icon { display: grid; flex: none; place-items: center; width: 14px; height: 14px; color: var(--accent-ink); pointer-events: none; }
     .reasoning-icon svg { display: block; width: 100%; height: 100%; }
     .reasoning-picker select { max-width: 122px; }
-    .tool-pill {
+    .workspace-pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 7px;
       height: 38px;
-      padding: 0 12px;
-      border: 1px solid #f0c2b1;
+      padding: 0 13px;
+      border: 1px solid var(--line);
       border-radius: 999px;
-      background: var(--accent-soft);
-      color: var(--accent-ink);
-      font-size: 12.5px;
+      background: var(--bg-elev);
+      color: var(--ink-2);
+      font-size: 13px;
       font-weight: 600;
       box-shadow: var(--shadow-sm);
       cursor: pointer;
-      transition: background 0.12s ease, border-color 0.12s ease;
+      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
     }
-    .tool-pill:hover { border-color: #e7ab96; background: #ffddd2; }
-    .tool-pill .btn-icon { width: 14px; height: 14px; }
-    .tool-pill .btn-icon svg { display: block; width: 100%; height: 100%; }
+    .workspace-pill[hidden] { display: none; }
+    .workspace-pill:hover { border-color: var(--line-strong); background: #fff; color: var(--ink); }
+    .workspace-pill .btn-icon { width: 15px; height: 15px; color: var(--muted); }
+    .workspace-pill:hover .btn-icon { color: var(--ink-2); }
+    .workspace-pill .btn-icon svg { display: block; width: 100%; height: 100%; }
     .mobile-only { display: none !important; }
 
     /* ---------- Chat scroll ---------- */
@@ -452,7 +454,6 @@
       letter-spacing: -0.028em;
       color: var(--ink);
     }
-    .empty-title em { font-style: italic; color: var(--accent); }
     .empty-sub { max-width: 500px; margin: 0 auto; color: var(--muted); font-size: 15px; line-height: 1.62; }
 
     .setup-card {
@@ -557,36 +558,9 @@
     }
     @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
-    .tool-activity { margin: 0 0 12px; }
-    .tool-activity > summary {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 2px 0;
-      border-radius: 6px;
-      list-style: none;
-      color: var(--muted);
-      font-size: 12.5px;
-      font-weight: 600;
-      cursor: pointer;
-      user-select: none;
-    }
-    .tool-activity > summary::-webkit-details-marker { display: none; }
-    .tool-activity > summary:hover { color: var(--ink-2); }
-    .tool-activity .t-icon, .tool-activity .t-chev { display: inline-flex; flex: none; width: 13px; height: 13px; }
-    .tool-activity .t-icon { color: var(--accent); }
-    .tool-activity .t-icon svg, .tool-activity .t-chev svg { display: block; width: 100%; height: 100%; }
-    .tool-activity .t-chev { transition: transform 0.18s ease; }
-    .tool-activity[open] > summary .t-chev { transform: rotate(90deg); }
-    .tool-activity.running > summary .t-label {
-      background: linear-gradient(90deg, var(--muted) 0%, var(--ink) 48%, var(--muted) 100%);
-      background-size: 200% 100%;
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-      animation: shimmer 1.5s linear infinite;
-    }
-    .tool-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+    .tool-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; white-space: normal; }
+    .reasoning-body > .tool-list:first-child { margin-top: 0; }
+    .reasoning-body > .tool-list:last-child { margin-bottom: 0; }
     .tool-card { border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.55); overflow: hidden; }
     .tool-card > summary {
       display: flex;
@@ -1049,8 +1023,8 @@
           <h1 id="chatTitle">New chat</h1>
         </div>
         <div class="topbar-actions">
-          <button type="button" class="tool-pill" id="toolPill" title="Agent tools are on. Click to open settings." hidden>
-            <span class="btn-icon" data-icon="wrench"></span><span>Tools</span>
+          <button type="button" class="workspace-pill" id="workspaceBtn" title="Open the isochat workspace folder in Finder" hidden>
+            <span class="btn-icon" data-icon="folder"></span><span>Workspace</span>
           </button>
           <label class="model-picker" title="Choose a model served by Isoquant">
             <span class="model-dot"></span>
@@ -1073,7 +1047,7 @@
           <div class="empty-inner">
             <div class="hero-mark" data-icon="mark"></div>
             <p class="empty-eyebrow">Local desktop chat for Isoquant</p>
-            <h2 class="empty-title">Where should we <em>begin?</em></h2>
+            <h2 class="empty-title">Where should we begin?</h2>
             <p class="empty-sub" id="emptySub">Add your Isoquant API key to start. Everything stays on this device.</p>
 
             <div class="setup-card" id="setupCard" hidden>
@@ -1335,7 +1309,7 @@
         modelSelect: $('#modelSelect'),
         reasoningSelect: $('#reasoningSelect'),
         reasoningPicker: $('#reasoningPicker'),
-        toolPill: $('#toolPill'),
+        workspaceBtn: $('#workspaceBtn'),
         webEnabledInput: $('#webEnabledInput'),
         fileEnabledInput: $('#fileEnabledInput'),
         fileOptions: $('#fileOptions'),
@@ -1806,6 +1780,9 @@
             status: isError ? 'error' : 'done',
             isError,
           };
+          if (Number.isFinite(item.reasoningAt) && item.reasoningAt >= 0) {
+            call.reasoningAt = Math.min(100000000, Math.floor(item.reasoningAt));
+          }
           const attachments = sanitizeAttachments(item.attachments);
           if (attachments.length) call.attachments = attachments;
           calls.push(call);
@@ -2066,10 +2043,7 @@
         const toolBits = [];
         if (state.settings.webEnabled) toolBits.push('Web');
         if (state.settings.fileEnabled) toolBits.push('Files');
-        els.toolPill.hidden = toolBits.length === 0;
-        els.toolPill.title = toolBits.length
-          ? `Agent tools on: ${toolBits.join(' + ')}. Click to open settings.`
-          : '';
+        els.workspaceBtn.hidden = !state.settings.fileEnabled;
         const toolMeta = toolBits.length ? ` · Tools: ${toolBits.join(' + ')}` : '';
         els.composerMeta.textContent = `${model ? model.name : state.settings.model} · ${REASONING_LABELS[state.settings.reasoning] || REASONING_LABELS.auto}${toolMeta}`;
       }
@@ -2731,107 +2705,129 @@
         return parts.length ? { role: 'user', content: parts } : null;
       }
 
-      function renderToolActivity(container, toolCalls, { streaming = false } = {}) {
-        if (!container) return;
-        const calls = Array.isArray(toolCalls) ? toolCalls : [];
-        if (!calls.length) {
-          container.hidden = true;
-          container.innerHTML = '';
-          delete container.dataset.sig;
-          return;
+      function createToolCard(call, isOpen) {
+        const card = document.createElement('details');
+        card.className = `tool-card ${call.status === 'running' ? 'running' : ''}${call.isError ? ' error' : ''}`;
+        card.dataset.callId = call.id || '';
+        card.open = Boolean(isOpen);
+
+        const csum = document.createElement('summary');
+        const nameEl = document.createElement('span');
+        nameEl.className = 'tc-name';
+        nameEl.textContent = call.name;
+        const argEl = document.createElement('span');
+        argEl.className = 'tc-arg';
+        argEl.textContent = summarizeToolCall(call);
+        const statusEl = document.createElement('span');
+        statusEl.className = 'tc-status';
+        statusEl.textContent = call.status === 'running' ? 'Running…' : call.isError ? 'Failed' : 'Done';
+        csum.append(nameEl, argEl, statusEl);
+        card.appendChild(csum);
+
+        const body = document.createElement('div');
+        body.className = 'tool-card-body';
+        const addSection = (label, text) => {
+          const wrap = document.createElement('div');
+          const k = document.createElement('div');
+          k.className = 'tc-k';
+          k.textContent = label;
+          const pre = document.createElement('pre');
+          pre.className = 'tc-pre';
+          pre.textContent = text;
+          wrap.append(k, pre);
+          body.appendChild(wrap);
+        };
+        addSection('Arguments', formatToolArgs(call.arguments));
+        if (call.status !== 'running' || call.result) addSection('Result', previewToolResult(call.result || '(no output)'));
+        const images = [];
+        for (const att of call.attachments || []) {
+          for (const image of attachmentImageList(att)) images.push(image);
         }
-        const sig = calls
-          .map((c) => `${c.id}:${c.status}:${c.isError ? 1 : 0}:${(c.result || '').length}:${(c.attachments || []).map((a) => attachmentImageList(a).length).join(',')}`)
+        if (images.length) {
+          const wrap = document.createElement('div');
+          wrap.className = 'tc-attachments';
+          for (const image of images.slice(0, 20)) {
+            const img = document.createElement('img');
+            img.src = image.dataUrl;
+            img.alt = 'Attached image preview';
+            img.loading = 'lazy';
+            wrap.appendChild(img);
+          }
+          body.appendChild(wrap);
+        }
+        card.appendChild(body);
+        return card;
+      }
+
+      function reasoningActivitySignature(text, calls) {
+        const callSig = calls
+          .map((c) => [
+            c.id || '',
+            c.status || '',
+            c.isError ? 1 : 0,
+            Number.isFinite(c.reasoningAt) ? c.reasoningAt : '',
+            (c.result || '').length,
+            (c.attachments || []).map((a) => attachmentImageList(a).length).join(','),
+          ].join(':'))
           .join('|');
+        return `${text.length}:${text.slice(-48)}|${callSig}`;
+      }
+
+      function renderReasoningActivity(container, reasoningText, toolCalls) {
+        if (!container) return;
+        const text = typeof reasoningText === 'string' ? reasoningText : '';
+        const calls = Array.isArray(toolCalls) ? toolCalls : [];
+        const sig = reasoningActivitySignature(text, calls);
         if (container.dataset.sig === sig) return;
 
-        const firstRender = !container.dataset.sig;
-        const keepOpen = firstRender ? Boolean(streaming || calls.some((c) => c.status === 'running')) : container.open;
         const cardOpen = new Map();
         $$('.tool-card', container).forEach((node) => {
           if (node.dataset.callId) cardOpen.set(node.dataset.callId, node.open);
         });
-
-        const running = calls.some((call) => call.status === 'running');
-        container.hidden = false;
-        container.open = keepOpen;
-        container.classList.toggle('running', running);
         container.innerHTML = '';
 
-        const summary = document.createElement('summary');
-        summary.innerHTML = `<span class="t-icon">${ICONS.wrench}</span><span class="t-label"></span><span class="t-chev">${ICONS.chevronRight}</span>`;
-        const uniqueNames = Array.from(new Set(calls.map((call) => call.name)));
-        $('.t-label', summary).textContent = running
-          ? 'Using tools…'
-          : `Used ${calls.length} ${calls.length === 1 ? 'tool' : 'tools'} (${uniqueNames.join(', ')})`;
-        container.appendChild(summary);
+        const appendText = (value) => {
+          if (!value) return;
+          const segment = document.createElement('div');
+          segment.className = 'reasoning-text';
+          segment.textContent = value;
+          container.appendChild(segment);
+        };
 
-        const list = document.createElement('div');
-        list.className = 'tool-list';
-        for (const call of calls) {
-          const card = document.createElement('details');
-          card.className = `tool-card ${call.status === 'running' ? 'running' : ''}${call.isError ? ' error' : ''}`;
-          card.dataset.callId = call.id || '';
-          card.open = cardOpen.has(call.id) ? cardOpen.get(call.id) : Boolean(call.isError);
-
-          const csum = document.createElement('summary');
-          const nameEl = document.createElement('span');
-          nameEl.className = 'tc-name';
-          nameEl.textContent = call.name;
-          const argEl = document.createElement('span');
-          argEl.className = 'tc-arg';
-          argEl.textContent = summarizeToolCall(call);
-          const statusEl = document.createElement('span');
-          statusEl.className = 'tc-status';
-          statusEl.textContent = call.status === 'running' ? 'Running…' : call.isError ? 'Failed' : 'Done';
-          csum.append(nameEl, argEl, statusEl);
-          card.appendChild(csum);
-
-          const body = document.createElement('div');
-          body.className = 'tool-card-body';
-          const addSection = (label, text) => {
-            const wrap = document.createElement('div');
-            const k = document.createElement('div');
-            k.className = 'tc-k';
-            k.textContent = label;
-            const pre = document.createElement('pre');
-            pre.className = 'tc-pre';
-            pre.textContent = text;
-            wrap.append(k, pre);
-            body.appendChild(wrap);
-          };
-          addSection('Arguments', formatToolArgs(call.arguments));
-          if (call.status !== 'running' || call.result) addSection('Result', previewToolResult(call.result || '(no output)'));
-          const images = [];
-          for (const att of call.attachments || []) {
-            for (const image of attachmentImageList(att)) images.push(image);
+        let cursor = 0;
+        let index = 0;
+        while (index < calls.length) {
+          const call = calls[index];
+          const rawAnchor = Number.isFinite(call.reasoningAt) ? call.reasoningAt : text.length;
+          const anchor = Math.max(cursor, Math.min(text.length, Math.floor(rawAnchor)));
+          if (anchor > cursor) {
+            appendText(text.slice(cursor, anchor));
+            cursor = anchor;
           }
-          if (images.length) {
-            const wrap = document.createElement('div');
-            wrap.className = 'tc-attachments';
-            for (const image of images.slice(0, 20)) {
-              const img = document.createElement('img');
-              img.src = image.dataUrl;
-              img.alt = 'Attached image preview';
-              img.loading = 'lazy';
-              wrap.appendChild(img);
-            }
-            body.appendChild(wrap);
+          const group = [call];
+          index += 1;
+          while (index < calls.length) {
+            const next = calls[index];
+            const nextRaw = Number.isFinite(next.reasoningAt) ? next.reasoningAt : text.length;
+            const nextAnchor = Math.max(cursor, Math.min(text.length, Math.floor(nextRaw)));
+            if (nextAnchor !== anchor) break;
+            group.push(next);
+            index += 1;
           }
-          card.appendChild(body);
-          list.appendChild(card);
+          const list = document.createElement('div');
+          list.className = 'tool-list';
+          for (const item of group) {
+            const callId = item.id || '';
+            list.appendChild(createToolCard(item, cardOpen.has(callId) ? cardOpen.get(callId) : Boolean(item.isError)));
+          }
+          container.appendChild(list);
         }
-        container.appendChild(list);
+        if (cursor < text.length) appendText(text.slice(cursor));
         container.dataset.sig = sig;
       }
 
-      function messageWroteFiles(msg) {
-        if (!msg || !Array.isArray(msg.toolCalls)) return false;
-        return msg.toolCalls.some((call) => (
-          (call.name === 'write_file' || call.name === 'edit_file')
-          && call.status === 'done'
-          && !call.isError
-        ));
+      function reasoningBodyAtBottom(node) {
+        return node.scrollHeight - node.scrollTop - node.clientHeight <= 8;
       }
 
       function buildAssistantRow(msg, chat, isLast) {
@@ -2864,11 +2860,6 @@
         reasoning.append(summary, reasoningBody);
         body.appendChild(reasoning);
 
-        const toolActivity = document.createElement('details');
-        toolActivity.className = 'tool-activity';
-        toolActivity.hidden = true;
-        body.appendChild(toolActivity);
-
         const md = document.createElement('div');
         md.className = 'md';
         body.appendChild(md);
@@ -2885,24 +2876,34 @@
         body.appendChild(note);
 
         if (isStreamingMsg) {
-          reasoning.hidden = !msg.reasoning;
-          reasoningBody.textContent = msg.reasoning || '';
+          reasoningBody.addEventListener('scroll', () => {
+            const activeStream = state.streams.get(chat.id);
+            if (!activeStream || activeStream.msg.id !== msg.id || reasoningBody.clientHeight <= 0) return;
+            activeStream.reasoningPinned = reasoningBodyAtBottom(reasoningBody);
+          }, { passive: true });
+          const hasReasoning = Boolean(msg.reasoning);
+          const toolCalls = msg.toolCalls || [];
+          const hasRunningTool = toolCalls.some((call) => call.status === 'running');
+          reasoning.hidden = !hasReasoning && !toolCalls.length;
+          renderReasoningActivity(reasoningBody, msg.reasoning || '', toolCalls);
           const label = $('.r-label', summary);
-          label.textContent = 'Thinking…';
+          label.textContent = !hasReasoning && toolCalls.length
+            ? hasRunningTool ? 'Using tools…' : 'Tool use'
+            : stream.phase === 'continuing' ? 'Continuing…' : 'Thinking…';
           reasoning.classList.add('streaming');
-          reasoning.open = !msg.content;
-          renderToolActivity(toolActivity, msg.toolCalls || [], { streaming: true });
+          reasoning.open = !msg.content || hasRunningTool;
           md.classList.toggle('streaming', Boolean(msg.content));
           md.innerHTML = msg.content ? renderMarkdown(msg.content) : '';
-          const hasRunningTool = (msg.toolCalls || []).some((call) => call.status === 'running');
-          typing.hidden = Boolean(msg.reasoning || msg.content || hasRunningTool);
+          typing.hidden = hasReasoning || Boolean(msg.content) || hasRunningTool;
           $('.typing-label', typing).textContent = streamPhaseLabel(stream.phase);
         } else {
-          if (msg.reasoning) {
+          const hasReasoning = Boolean(msg.reasoning);
+          const toolCalls = msg.toolCalls || [];
+          if (hasReasoning || toolCalls.length) {
             reasoning.hidden = false;
-            reasoningBody.textContent = msg.reasoning;
+            $('.r-label', summary).textContent = hasReasoning ? 'Reasoning' : 'Tool use';
+            renderReasoningActivity(reasoningBody, msg.reasoning || '', toolCalls);
           }
-          renderToolActivity(toolActivity, msg.toolCalls || [], { streaming: false });
           md.innerHTML = msg.content ? renderMarkdown(msg.content) : '';
 
           const hasToolCalls = Boolean(msg.toolCalls && msg.toolCalls.length);
@@ -2947,14 +2948,6 @@
           copy.className = 'msg-action msg-copy';
           copy.innerHTML = `${ICONS.copy}<span>Copy</span>`;
           actions.appendChild(copy);
-        }
-        if (!isStreamingMsg && messageWroteFiles(msg)) {
-          const openFolder = document.createElement('button');
-          openFolder.type = 'button';
-          openFolder.className = 'msg-action msg-open-workspace';
-          openFolder.title = 'Open the workspace folder in Finder';
-          openFolder.innerHTML = `${ICONS.folder}<span>Open isochat Folder</span>`;
-          actions.appendChild(openFolder);
         }
         body.appendChild(actions);
 
@@ -3028,24 +3021,30 @@
         const reasoning = $('.reasoning', row);
         const reasoningLabel = $('.r-label', reasoning);
         const reasoningBody = $('.reasoning-body', reasoning);
-        const toolActivity = $('.tool-activity', row);
         const md = $('.md', row);
         const typing = $('.typing', row);
         const typingLabel = $('.typing-label', typing);
 
+        const toolCalls = stream.msg.toolCalls || [];
         const hasReasoning = Boolean(stream.reasoning);
         const hasContent = Boolean(stream.content);
-        const hasRunningTools = (stream.msg.toolCalls || []).some((call) => call.status === 'running');
+        const hasRunningTools = toolCalls.some((call) => call.status === 'running');
 
-        reasoning.hidden = !hasReasoning;
-        if (hasReasoning) {
-          reasoningLabel.textContent = stream.phase === 'continuing' ? 'Continuing…' : 'Thinking…';
+        reasoning.hidden = !hasReasoning && !toolCalls.length;
+        if (hasReasoning || toolCalls.length) {
+          reasoningLabel.textContent = hasRunningTools
+            ? 'Using tools…'
+            : !hasReasoning
+              ? 'Tool use'
+              : stream.phase === 'continuing' ? 'Continuing…' : 'Thinking…';
           reasoning.classList.add('streaming');
-          reasoningBody.textContent = stream.reasoning;
-          if (!stream.userToggledReasoning) reasoning.open = !hasContent;
+          const pinned = stream.reasoningPinned !== false;
+          const previousScrollTop = reasoningBody.scrollTop;
+          renderReasoningActivity(reasoningBody, stream.reasoning, toolCalls);
+          if (pinned) reasoningBody.scrollTop = reasoningBody.scrollHeight;
+          else reasoningBody.scrollTop = previousScrollTop;
+          if (!stream.userToggledReasoning) reasoning.open = !hasContent || hasRunningTools;
         }
-
-        renderToolActivity(toolActivity, stream.msg.toolCalls || [], { streaming: true });
 
         md.innerHTML = hasContent ? renderMarkdown(stream.content) : '';
         md.classList.toggle('streaming', hasContent);
@@ -3182,12 +3181,6 @@
       // ---------------------------------------------------------------------
       // Request building & lifecycle
       // ---------------------------------------------------------------------
-      const SYSTEM_PROMPT = [
-        'You are a helpful assistant.',
-        'Use clear, concise prose or standard Markdown for formatting.',
-        'Do not use raw HTML tags or HTML entities for formatting; HTML is only allowed inside fenced code blocks when requested.',
-      ].join(' ');
-
       function buildSystemPrompt() {
         const activeModelId = state.settings.model || state.models[0]?.id || '';
         const activeModel = modelById(activeModelId);
@@ -3196,8 +3189,14 @@
           : activeModelId;
         const platformLabel = bridge && bridge.platform && bridge.platform !== 'darwin' ? bridge.platform : 'macOS';
         const parts = [
-          SYSTEM_PROMPT,
-          `You are being used inside the isochat desktop app on ${platformLabel}. The active model is ${modelLabel}.`,
+          'You are a helpful AI agent running in isochat, a general purpose, desktop agent harness on ${platformLabel}.',
+          'The active model is ${modelLabel}.',
+          'Help the user accomplish their goals using the tools you have available.',
+          '# Communication',
+          '- Use clear, concise prose or standard Markdown for formatting.',
+          '- Use clear file paths when referring to files.',
+          '- Keep responses clear and concise, and avoid unnecessary technical jargon.',
+          '- Do not use raw HTML tags or HTML entities for formatting; HTML is only allowed inside fenced code blocks when requested.',
         ];
         if (toolsAreEnabled() && state.toolDefinitions.length) {
           const workspace = compactWorkspacePath(state.workspacePath) || '~/Documents/isochat';
@@ -3314,6 +3313,7 @@
           abortedByUser: false,
           paintQueued: false,
           userToggledReasoning: false,
+          reasoningPinned: true,
           finished: false,
           continuations: 0,
           roundStartContent: 0,
@@ -3501,6 +3501,7 @@
             result: '',
             status: 'running',
             isError: false,
+            reasoningAt: stream.reasoning.length,
           };
           msg.toolCalls.push(entry);
           return { call, entry };
@@ -4669,7 +4670,7 @@
         els.jumpBtn.addEventListener('click', () => scrollToBottom(false));
 
         // Message list delegation
-        els.messages.addEventListener('click', async (event) => {
+        els.messages.addEventListener('click', (event) => {
           const anchor = event.target.closest('a[href]');
           if (anchor) {
             event.preventDefault();
@@ -4688,23 +4689,6 @@
             const row = copyMessage.closest('.msg');
             const msg = activeChat()?.messages.find((m) => m.id === row?.dataset.id);
             if (msg) copyText(msg.content || '', copyMessage);
-            return;
-          }
-          const openWorkspace = event.target.closest('.msg-open-workspace');
-          if (openWorkspace) {
-            if (!bridge || typeof bridge.openWorkspace !== 'function') {
-              toast('Open isochat Folder is only available in the desktop app.', 'error');
-              return;
-            }
-            let result = null;
-            try {
-              result = await bridge.openWorkspace({ path: state.workspacePath || '' });
-            } catch {
-              result = null;
-            }
-            if (!result || !result.ok) {
-              toast((result && result.error) || 'Could not open the workspace folder.', 'error');
-            }
             return;
           }
           const retry = event.target.closest('.btn-retry');
@@ -4741,7 +4725,23 @@
           }
         });
         els.fileEnabledInput.addEventListener('change', updateToolSettingsUI);
-        els.toolPill.addEventListener('click', () => openSettings());
+        els.workspaceBtn.addEventListener('click', async () => {
+          if (!bridge || typeof bridge.openWorkspace !== 'function') {
+            toast('Workspace is only available in the desktop app.', 'error');
+            return;
+          }
+          let result = null;
+          try {
+            result = await bridge.openWorkspace({ path: state.workspacePath || '' });
+          } catch {
+            result = null;
+          }
+          if (!result || !result.ok) {
+            toast((result && result.error) || 'Could not open the workspace folder.', 'error');
+          } else if (typeof result.workspace === 'string') {
+            state.workspacePath = result.workspace;
+          }
+        });
         els.openWorkspaceBtn.addEventListener('click', async () => {
           clearSettingsError();
           if (!bridge || typeof bridge.openWorkspace !== 'function') {
