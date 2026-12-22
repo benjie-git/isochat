@@ -1307,6 +1307,7 @@
         alert: svg('<path d="M12 9v4M12 17.5v.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>'),
         refresh: svg('<path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/>'),
         wrench: svg('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>'),
+        folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'),
       };
 
       // ---------------------------------------------------------------------
@@ -2825,6 +2826,15 @@
         container.dataset.sig = sig;
       }
 
+      function messageWroteFiles(msg) {
+        if (!msg || !Array.isArray(msg.toolCalls)) return false;
+        return msg.toolCalls.some((call) => (
+          (call.name === 'write_file' || call.name === 'edit_file')
+          && call.status === 'done'
+          && !call.isError
+        ));
+      }
+
       function buildAssistantRow(msg, chat, isLast) {
         const stream = state.streams.get(chat.id) || null;
         const isStreamingMsg = Boolean(stream && stream.msg.id === msg.id);
@@ -2938,6 +2948,14 @@
           copy.className = 'msg-action msg-copy';
           copy.innerHTML = `${ICONS.copy}<span>Copy</span>`;
           actions.appendChild(copy);
+        }
+        if (!isStreamingMsg && messageWroteFiles(msg)) {
+          const openFolder = document.createElement('button');
+          openFolder.type = 'button';
+          openFolder.className = 'msg-action msg-open-workspace';
+          openFolder.title = 'Open the workspace folder in Finder';
+          openFolder.innerHTML = `${ICONS.folder}<span>Open isochat Folder</span>`;
+          actions.appendChild(openFolder);
         }
         body.appendChild(actions);
 
@@ -4652,7 +4670,7 @@
         els.jumpBtn.addEventListener('click', () => scrollToBottom(false));
 
         // Message list delegation
-        els.messages.addEventListener('click', (event) => {
+        els.messages.addEventListener('click', async (event) => {
           const anchor = event.target.closest('a[href]');
           if (anchor) {
             event.preventDefault();
@@ -4671,6 +4689,23 @@
             const row = copyMessage.closest('.msg');
             const msg = activeChat()?.messages.find((m) => m.id === row?.dataset.id);
             if (msg) copyText(msg.content || '', copyMessage);
+            return;
+          }
+          const openWorkspace = event.target.closest('.msg-open-workspace');
+          if (openWorkspace) {
+            if (!bridge || typeof bridge.openWorkspace !== 'function') {
+              toast('Open isochat Folder is only available in the desktop app.', 'error');
+              return;
+            }
+            let result = null;
+            try {
+              result = await bridge.openWorkspace({ path: state.workspacePath || '' });
+            } catch {
+              result = null;
+            }
+            if (!result || !result.ok) {
+              toast((result && result.error) || 'Could not open the workspace folder.', 'error');
+            }
             return;
           }
           const retry = event.target.closest('.btn-retry');

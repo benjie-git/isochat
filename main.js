@@ -605,7 +605,8 @@ if (!gotLock) {
     for (const controller of activeTools.values()) controller.abort();
   });
 
+  // Closing the main window always exits the app, including on macOS.
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
+    app.quit();
   });
 }
