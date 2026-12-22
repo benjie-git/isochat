@@ -10,13 +10,13 @@ const { getToolDefinitions, executeTool, _internal } = require('../lib/tools');
 
 test('tool definitions respect file and web toggles', () => {
   const all = getToolDefinitions({ allowFiles: true, allowWeb: true }).map((tool) => tool.function.name);
-  assert.deepEqual(all, ['list_files', 'read_file', 'search_files', 'write_file', 'edit_file', 'web_search', 'fetch_url']);
+  assert.deepEqual(all, ['list_files', 'read_file', 'attach_file', 'search_files', 'write_file', 'edit_file', 'web_search', 'fetch_url']);
 
   const webOnly = getToolDefinitions({ allowFiles: false, allowWeb: true }).map((tool) => tool.function.name);
   assert.deepEqual(webOnly, ['web_search', 'fetch_url']);
 
   const filesOnly = getToolDefinitions({ allowFiles: true, allowWeb: false }).map((tool) => tool.function.name);
-  assert.deepEqual(filesOnly, ['list_files', 'read_file', 'search_files', 'write_file', 'edit_file']);
+  assert.deepEqual(filesOnly, ['list_files', 'read_file', 'attach_file', 'search_files', 'write_file', 'edit_file']);
 
   const none = getToolDefinitions({ allowFiles: false, allowWeb: false }).map((tool) => tool.function.name);
   assert.deepEqual(none, []);
@@ -43,6 +43,15 @@ test('executeTool dispatches file tools and enforces permission groups', async (
     const blockedRead = await executeTool('read_file', { path: 'a.txt' }, { workspace, allowFiles: false });
     assert.equal(blockedRead.ok, false);
     assert.match(blockedRead.error, /disabled/);
+
+    const attachedText = await executeTool('attach_file', { path: 'a.txt' }, { workspace });
+    assert.equal(attachedText.ok, true);
+    assert.match(attachedText.content, /hello world/);
+    assert.equal(attachedText.attachments, undefined);
+
+    const blockedAttach = await executeTool('attach_file', { path: 'a.txt' }, { workspace, allowFiles: false });
+    assert.equal(blockedAttach.ok, false);
+    assert.match(blockedAttach.error, /disabled/);
 
     const unknown = await executeTool('run_shell', '{}', { workspace });
     assert.equal(unknown.ok, false);

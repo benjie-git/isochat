@@ -503,6 +503,8 @@
     .user-attachments { display: flex; flex-wrap: wrap; gap: 8px; }
     .user-image { overflow: hidden; max-width: 250px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; background: rgba(255, 255, 255, 0.06); }
     .user-image img { display: block; width: auto; max-width: 250px; max-height: 210px; object-fit: cover; }
+    .user-pdf-scan { position: relative; }
+    .scan-badge { position: absolute; right: 6px; bottom: 6px; padding: 2px 6px; border-radius: 999px; background: rgba(20, 21, 18, 0.72); color: #fff; font-size: 10px; font-weight: 650; line-height: 1.4; }
     .user-file { display: inline-flex; align-items: center; gap: 7px; max-width: 270px; padding: 6px 10px; border-radius: 9px; background: rgba(255, 255, 255, 0.09); color: #ebe8e0; font-size: 12.5px; }
     .user-file .btn-icon { flex: none; width: 14px; height: 14px; }
     .user-file span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -607,6 +609,8 @@
     .tool-card-body { display: flex; flex-direction: column; gap: 7px; padding: 8px 10px 9px; border-top: 1px solid var(--line); }
     .tc-k { margin-bottom: 3px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
     .tc-pre { margin: 0; max-height: 200px; overflow: auto; color: var(--ink-2); font-family: var(--mono); font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .tc-attachments { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tc-attachments img { display: block; max-width: 180px; max-height: 160px; border: 1px solid var(--line); border-radius: 8px; background: #fff; object-fit: cover; }
 
     .md { color: var(--ink); font-size: 15px; line-height: 1.68; overflow-wrap: anywhere; }
     .md > :first-child { margin-top: 0; }
@@ -911,7 +915,6 @@
     .key-eye { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
     .key-eye:hover { background: rgba(28, 29, 25, 0.06); color: var(--ink); }
     .key-eye .btn-icon { width: 17px; height: 17px; }
-    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .advanced { padding-top: 14px; border-top: 1px solid var(--line); }
     .advanced summary { display: inline-flex; align-items: center; gap: 6px; list-style: none; color: var(--muted); font-size: 12.5px; font-weight: 600; cursor: pointer; user-select: none; }
     .advanced summary::-webkit-details-marker { display: none; }
@@ -930,6 +933,10 @@
     .workspace-row { display: flex; align-items: center; gap: 8px; }
     .workspace-row input { flex: 1; min-width: 0; }
     .workspace-open-btn { flex: none; height: 42px; padding: 0 12px; font-size: 12.5px; white-space: nowrap; }
+    .workspace-hint { display: block; margin-top: 7px; padding: 7px 9px; border-radius: 7px; font-size: 11.5px; line-height: 1.4; }
+    .workspace-hint[hidden] { display: none; }
+    .workspace-hint.is-warning { color: #744a00; background: rgba(198, 131, 0, 0.12); border: 1px solid rgba(198, 131, 0, 0.28); }
+    .workspace-hint.is-error { color: #963125; background: rgba(190, 55, 42, 0.1); border: 1px solid rgba(190, 55, 42, 0.24); }
     .settings-error { margin: 0; padding: 9px 11px; border-radius: 9px; background: var(--red-soft); color: var(--red); font-size: 12.5px; line-height: 1.45; }
     .modal-foot { display: flex; align-items: center; gap: 7px; padding: 17px 23px 21px; }
     .modal-foot .spacer { flex: 1; }
@@ -981,7 +988,6 @@
       .jump-btn { bottom: 118px; }
     }
     @media (max-width: 560px) {
-      .field-grid { grid-template-columns: 1fr; }
       .topbar-title { display: none; }
       .setup-card { flex-wrap: wrap; }
       .setup-card .btn { width: 100%; }
@@ -1094,7 +1100,7 @@
         <div class="composer-inner">
           <div class="attachment-tray" id="attachmentTray" aria-label="Attachments"></div>
           <div class="composer" id="composer">
-            <button type="button" class="composer-icon" id="attachBtn" aria-label="Attach files" title="Attach images or text files">
+            <button type="button" class="composer-icon" id="attachBtn" aria-label="Attach files" title="Attach images, PDFs, or text files">
               <span class="btn-icon" data-icon="paperclip"></span>
             </button>
             <textarea id="input" rows="1" placeholder="Message isochat…" aria-label="Message" spellcheck="true"></textarea>
@@ -1136,19 +1142,6 @@
             <span class="field-help">Saved in local storage on this device and sent only to Isoquant. Leave blank to remove it. <a href="https://console.isoquant.ai/" class="ext-link" data-external="https://console.isoquant.ai/">Get an API key ↗</a></span>
           </label>
 
-          <div class="field-grid">
-            <label class="field">
-              <span class="field-label">Model</span>
-              <select id="settingsModel"></select>
-              <span class="field-help" id="settingsModelHelp">Loaded from Isoquant’s model list.</span>
-            </label>
-            <label class="field">
-              <span class="field-label">Reasoning effort</span>
-              <select id="settingsReasoning"></select>
-              <span class="field-help">Shared with the visible answer’s token budget.</span>
-            </label>
-          </div>
-
           <div class="tools-settings">
             <label class="check-row">
               <input type="checkbox" id="webEnabledInput">
@@ -1161,7 +1154,7 @@
               <input type="checkbox" id="fileEnabledInput">
               <span>
                 <span class="check-label">Enable File Access</span>
-                <span class="field-help">Adds list, read, search, write, and edit tools restricted to the workspace folder below.</span>
+                <span class="field-help">Adds list, read, search, attach, write, and edit tools restricted to the workspace folder below.</span>
               </span>
             </label>
             <div class="file-options" id="fileOptions">
@@ -1171,6 +1164,7 @@
                   <input type="text" id="workspacePathInput" placeholder="~/Documents/isochat" autocomplete="off" spellcheck="false">
                   <button type="button" class="btn btn-ghost workspace-open-btn" id="openWorkspaceBtn" title="Open the workspace folder in Finder">Open in Finder</button>
                 </span>
+                <span class="workspace-hint" id="workspaceHint" hidden></span>
                 <span class="field-help">File tools can only access files inside this folder. Use ~ for your home directory. The folder is created if it doesn’t exist.</span>
               </div>
             </div>
@@ -1346,6 +1340,7 @@
         fileEnabledInput: $('#fileEnabledInput'),
         fileOptions: $('#fileOptions'),
         workspacePathInput: $('#workspacePathInput'),
+        workspaceHint: $('#workspaceHint'),
         openWorkspaceBtn: $('#openWorkspaceBtn'),
         input: $('#input'),
         sendBtn: $('#sendBtn'),
@@ -1361,9 +1356,6 @@
         cancelSettingsBtn: $('#cancelSettingsBtn'),
         apiKeyInput: $('#apiKeyInput'),
         toggleKeyBtn: $('#toggleKeyBtn'),
-        settingsModel: $('#settingsModel'),
-        settingsModelHelp: $('#settingsModelHelp'),
-        settingsReasoning: $('#settingsReasoning'),
         advancedDetails: $('#advancedDetails'),
         apiBaseInput: $('#apiBaseInput'),
         settingsError: $('#settingsError'),
@@ -1686,6 +1678,106 @@
         return idbRequest('readwrite', (store) => store.clear()).catch(warnStorage);
       }
 
+      const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
+      const MAX_STORED_IMAGE_DATA_URL = 14 * 1024 * 1024;
+
+      function isSafeImageDataUrl(value) {
+        return typeof value === 'string' && value.length <= MAX_STORED_IMAGE_DATA_URL && SAFE_IMAGE_DATA_URL_RE.test(value);
+      }
+
+      function imageMimeFromDataUrl(value) {
+        const match = typeof value === 'string' ? value.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,/) : null;
+        return match ? match[1] : '';
+      }
+
+      function attachmentImageList(att) {
+        if (!att || att.kind !== 'image') return [];
+        const rawImages = Array.isArray(att.images)
+          ? att.images
+          : isSafeImageDataUrl(att.dataUrl)
+            ? [{ page: 1, dataUrl: att.dataUrl }]
+            : [];
+        const images = [];
+        for (let i = 0; i < rawImages.length; i += 1) {
+          const image = rawImages[i];
+          if (!image || typeof image !== 'object' || !isSafeImageDataUrl(image.dataUrl)) continue;
+          images.push({
+            page: Math.max(1, Number(image.page) || i + 1),
+            mime: imageMimeFromDataUrl(image.dataUrl),
+            dataUrl: image.dataUrl,
+          });
+        }
+        return images;
+      }
+
+      function sanitizeImageAttachment(raw) {
+        if (!raw || typeof raw !== 'object' || raw.kind !== 'image') return null;
+        const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.slice(0, 200) : 'image';
+        if (raw.format === 'pdf' || Array.isArray(raw.images)) {
+          const images = attachmentImageList(raw).slice(0, 20);
+          if (!images.length) return null;
+          const pages = Math.max(images.length, Number(raw.pages) || images.length);
+          return {
+            id: typeof raw.id === 'string' ? raw.id.slice(0, 160) : undefined,
+            kind: 'image',
+            format: 'pdf',
+            name,
+            mime: 'application/pdf',
+            size: Number(raw.size) || 0,
+            pages,
+            renderedPages: images.length,
+            truncated: Boolean(raw.truncated) || images.length < pages,
+            images,
+          };
+        }
+        if (!isSafeImageDataUrl(raw.dataUrl)) return null;
+        return {
+          id: typeof raw.id === 'string' ? raw.id.slice(0, 160) : undefined,
+          kind: 'image',
+          name,
+          mime: imageMimeFromDataUrl(raw.dataUrl),
+          size: Number(raw.size) || 0,
+          dataUrl: raw.dataUrl,
+        };
+      }
+
+      function sanitizeAttachments(raw) {
+        if (!Array.isArray(raw)) return [];
+        const out = [];
+        for (const item of raw.slice(0, 20)) {
+          if (!item || typeof item !== 'object') continue;
+          if (item.kind === 'image') {
+            const att = sanitizeImageAttachment(item);
+            if (att) {
+              if (!att.id) delete att.id;
+              out.push(att);
+            }
+          } else if (item.kind === 'text' && typeof item.text === 'string' && item.text.length) {
+            const att = {
+              kind: 'text',
+              name: typeof item.name === 'string' && item.name.trim() ? item.name.slice(0, 200) : 'file',
+              text: item.text.slice(0, 400000),
+              size: Number(item.size) || 0,
+            };
+            if (typeof item.id === 'string') att.id = item.id.slice(0, 160);
+            if (item.format === 'pdf') att.format = 'pdf';
+            if (typeof item.mime === 'string') att.mime = item.mime.slice(0, 100);
+            if (Number(item.pages)) att.pages = Math.max(1, Number(item.pages));
+            if (Number(item.extractedPages)) att.extractedPages = Math.max(0, Number(item.extractedPages));
+            if (item.truncated === true) att.truncated = true;
+            out.push(att);
+          }
+        }
+        return out;
+      }
+
+      function hasAttachmentPayload(att) {
+        if (!att || typeof att !== 'object') return false;
+        if (att.kind === 'image') return attachmentImageList(att).length > 0;
+        if (att.kind === 'text') return typeof att.text === 'string' && att.text.length > 0;
+        return false;
+      }
+
       function sanitizeToolCalls(raw) {
         if (!Array.isArray(raw)) return null;
         const calls = [];
@@ -1706,16 +1798,38 @@
           const isError = Boolean(item.isError) || wasRunning || item.status === 'error';
           let result = typeof item.result === 'string' ? item.result : '';
           if (wasRunning && !result) result = 'Interrupted when isochat closed.';
-          calls.push({
+          const call = {
             id: typeof item.id === 'string' ? item.id.slice(0, 160) : '',
             name,
             arguments: args.slice(0, 20000),
             result: result.slice(0, 200000),
             status: isError ? 'error' : 'done',
             isError,
-          });
+          };
+          const attachments = sanitizeAttachments(item.attachments);
+          if (attachments.length) call.attachments = attachments;
+          calls.push(call);
         }
         return calls.length ? calls : null;
+      }
+
+      function sanitizeTurnUserContent(rawContent) {
+        if (typeof rawContent === 'string') return rawContent.slice(0, 400000);
+        if (!Array.isArray(rawContent)) return null;
+        const parts = [];
+        let imageCount = 0;
+        for (const part of rawContent.slice(0, 32)) {
+          if (!part || typeof part !== 'object') continue;
+          if (part.type === 'text' && typeof part.text === 'string') {
+            parts.push({ type: 'text', text: part.text.slice(0, 300000) });
+          } else if (part.type === 'image_url' && part.image_url && isSafeImageDataUrl(part.image_url.url)) {
+            parts.push({ type: 'image_url', image_url: { url: part.image_url.url } });
+            imageCount += 1;
+          }
+        }
+        if (!parts.length) return null;
+        if (!imageCount) return parts.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
+        return parts;
       }
 
       function sanitizeTurns(raw) {
@@ -1755,6 +1869,10 @@
               tool_call_id: id,
               content: typeof item.content === 'string' ? item.content.slice(0, 200000) : '',
             });
+          } else if (item.role === 'user') {
+            const content = sanitizeTurnUserContent(item.content);
+            if (content === null || content === '' || (Array.isArray(content) && !content.length)) continue;
+            turns.push({ role: 'user', content });
           }
         }
         return repairTurnHistory(turns);
@@ -1786,6 +1904,9 @@
             pending = pending.filter((id) => id !== turn.tool_call_id);
             out.push(turn);
             if (!pending.length) pending = null;
+          } else if (turn.role === 'user') {
+            flushMissing();
+            out.push(turn);
           }
         }
         flushMissing();
@@ -1808,7 +1929,10 @@
                 if (typeof m.reasoning === 'string' && m.reasoning) msg.reasoning = m.reasoning;
                 if (typeof m.model === 'string' && m.model) msg.model = m.model;
                 if (typeof m.finishReason === 'string' && m.finishReason) msg.finishReason = m.finishReason;
-                if (Array.isArray(m.attachments) && m.attachments.length) msg.attachments = m.attachments.filter((a) => a && (a.kind === 'image' || a.kind === 'text'));
+                if (Array.isArray(m.attachments) && m.attachments.length) {
+                  const attachments = sanitizeAttachments(m.attachments);
+                  if (attachments.length) msg.attachments = attachments;
+                }
                 if (Array.isArray(m.toolCalls)) {
                   const calls = sanitizeToolCalls(m.toolCalls);
                   if (calls) msg.toolCalls = calls;
@@ -2480,19 +2604,30 @@
           bubble.appendChild(text);
         }
 
-        const attachments = (msg.attachments || []).filter((a) => a && (a.kind === 'image' ? a.dataUrl : a.text));
+        const attachments = (msg.attachments || []).filter((a) => hasAttachmentPayload(a));
         if (attachments.length) {
           const wrap = document.createElement('div');
           wrap.className = 'user-attachments';
           for (const att of attachments) {
             if (att.kind === 'image') {
+              const images = attachmentImageList(att);
+              if (!images.length) continue;
               const frame = document.createElement('div');
-              frame.className = 'user-image';
+              frame.className = `user-image${att.format === 'pdf' ? ' user-pdf-scan' : ''}`;
               const img = document.createElement('img');
-              img.src = att.dataUrl;
-              img.alt = att.name || 'Attached image';
+              img.src = images[0].dataUrl;
+              img.alt = att.name || (att.format === 'pdf' ? 'Scanned PDF' : 'Attached image');
               img.loading = 'lazy';
               frame.appendChild(img);
+              if (att.format === 'pdf' && (images.length > 1 || (Number(att.pages) || 1) > 1)) {
+                const badge = document.createElement('span');
+                badge.className = 'scan-badge';
+                const totalPages = Math.max(images.length, Number(att.pages) || images.length);
+                badge.textContent = images.length < totalPages
+                  ? `${images.length} of ${totalPages} pages`
+                  : `${images.length} ${images.length === 1 ? 'page' : 'pages'}`;
+                frame.appendChild(badge);
+              }
               wrap.appendChild(frame);
             } else {
               const chip = document.createElement('div');
@@ -2565,6 +2700,37 @@
         return `${value.slice(0, 4000)}\n… [${value.length - 4000} more characters]`;
       }
 
+      function buildAttachmentImageParts(attachments) {
+        const parts = [];
+        for (const att of Array.isArray(attachments) ? attachments : []) {
+          if (!att || att.kind !== 'image') continue;
+          const images = attachmentImageList(att);
+          if (!images.length) continue;
+          const safeName = String(att.name || 'attachment').replace(/[<>\r\n"]/g, '_');
+          if (att.format === 'pdf') {
+            const pages = Math.max(images.length, Number(att.pages) || images.length);
+            const note = att.truncated ? `, first ${images.length} page images included` : '';
+            parts.push({
+              type: 'text',
+              text: `Attached scanned PDF (${pages} ${pages === 1 ? 'page' : 'pages'}${note}): ${safeName}`,
+            });
+            for (const image of images) {
+              if (images.length > 1) parts.push({ type: 'text', text: `Page ${image.page}:` });
+              parts.push({ type: 'image_url', image_url: { url: image.dataUrl } });
+            }
+          } else {
+            parts.push({ type: 'text', text: `Attached image: ${safeName}` });
+            parts.push({ type: 'image_url', image_url: { url: images[0].dataUrl } });
+          }
+        }
+        return parts;
+      }
+
+      function buildAttachmentUserTurn(attachments) {
+        const parts = buildAttachmentImageParts(attachments);
+        return parts.length ? { role: 'user', content: parts } : null;
+      }
+
       function renderToolActivity(container, toolCalls, { streaming = false } = {}) {
         if (!container) return;
         const calls = Array.isArray(toolCalls) ? toolCalls : [];
@@ -2575,7 +2741,7 @@
           return;
         }
         const sig = calls
-          .map((c) => `${c.id}:${c.status}:${c.isError ? 1 : 0}:${(c.result || '').length}`)
+          .map((c) => `${c.id}:${c.status}:${c.isError ? 1 : 0}:${(c.result || '').length}:${(c.attachments || []).map((a) => attachmentImageList(a).length).join(',')}`)
           .join('|');
         if (container.dataset.sig === sig) return;
 
@@ -2636,6 +2802,22 @@
           };
           addSection('Arguments', formatToolArgs(call.arguments));
           if (call.status !== 'running' || call.result) addSection('Result', previewToolResult(call.result || '(no output)'));
+          const images = [];
+          for (const att of call.attachments || []) {
+            for (const image of attachmentImageList(att)) images.push(image);
+          }
+          if (images.length) {
+            const wrap = document.createElement('div');
+            wrap.className = 'tc-attachments';
+            for (const image of images.slice(0, 20)) {
+              const img = document.createElement('img');
+              img.src = image.dataUrl;
+              img.alt = 'Attached image preview';
+              img.loading = 'lazy';
+              wrap.appendChild(img);
+            }
+            body.appendChild(wrap);
+          }
           card.appendChild(body);
           list.appendChild(card);
         }
@@ -2990,13 +3172,22 @@
       ].join(' ');
 
       function buildSystemPrompt() {
-        const parts = [SYSTEM_PROMPT];
+        const activeModelId = state.settings.model || state.models[0]?.id || '';
+        const activeModel = modelById(activeModelId);
+        const modelLabel = activeModel && activeModel.name
+          ? activeModel.name === activeModelId ? activeModel.name : `${activeModelId}`
+          : activeModelId;
+        const platformLabel = bridge && bridge.platform && bridge.platform !== 'darwin' ? bridge.platform : 'macOS';
+        const parts = [
+          SYSTEM_PROMPT,
+          `You are being used inside the isochat desktop app on ${platformLabel}. The active model is ${modelLabel}.`,
+        ];
         if (toolsAreEnabled() && state.toolDefinitions.length) {
           const workspace = compactWorkspacePath(state.workspacePath) || '~/Documents/isochat';
           const instructions = [
             'Tools are available for this conversation.',
             state.settings.fileEnabled
-              ? `File tools only work inside the workspace folder ${workspace}. Use relative paths (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. Use list_files or search_files to find files instead of guessing.`
+              ? `File tools only work inside the workspace folder ${workspace}. Use relative paths (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. Use list_files or search_files to find files instead of guessing. Use attach_file when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
               : '',
             state.settings.webEnabled
               ? 'Use web_search for current information and fetch_url to read a page when snippets are not enough; cite the URLs you relied on.'
@@ -3047,7 +3238,7 @@
             continuationContext = null;
             continue;
           }
-          const attachments = (msg.attachments || []).filter((a) => a && (a.kind === 'image' ? a.dataUrl : a.text));
+          const attachments = (msg.attachments || []).filter((a) => hasAttachmentPayload(a));
           if (!attachments.length) {
             messages.push({ role: 'user', content: msg.content || '' });
             continue;
@@ -3055,10 +3246,24 @@
           const parts = [];
           if (msg.content) parts.push({ type: 'text', text: msg.content });
           for (const att of attachments) {
+            const safeName = String(att.name || 'file').replace(/[<>\r\n"]/g, '_');
             if (att.kind === 'image') {
-              parts.push({ type: 'image_url', image_url: { url: att.dataUrl } });
+              const images = attachmentImageList(att);
+              if (!images.length) continue;
+              if (att.format === 'pdf') {
+                const pages = Math.max(images.length, Number(att.pages) || images.length);
+                parts.push({
+                  type: 'text',
+                  text: `Attached scanned PDF (${pages} ${pages === 1 ? 'page' : 'pages'}${att.truncated ? `, first ${images.length} page images included` : ''}): ${safeName}`,
+                });
+                for (const image of images) {
+                  if (images.length > 1) parts.push({ type: 'text', text: `Page ${image.page}:` });
+                  parts.push({ type: 'image_url', image_url: { url: image.dataUrl } });
+                }
+              } else {
+                parts.push({ type: 'image_url', image_url: { url: images[0].dataUrl } });
+              }
             } else {
-              const safeName = String(att.name || 'file').replace(/[<>\r\n"]/g, '_');
               let descriptor = 'Attached file:';
               if (att.format === 'pdf') {
                 const pages = Math.max(1, Number(att.pages) || 1);
@@ -3287,10 +3492,12 @@
         const limitReached = stream.toolRounds >= MAX_TOOL_ROUNDS;
         if (limitReached) msg.toolLimit = true;
         if (wasActive) schedulePaint(stream);
+        const roundAttachments = [];
 
         for (const { call, entry } of uiEntries) {
           let ok = false;
           let resultText = '';
+          let toolAttachments = [];
           if (limitReached) {
             resultText = `Error: Tool call limit reached (${MAX_TOOL_ROUNDS} rounds). The tool was not executed.`;
           } else if (stream.abortedByUser) {
@@ -3319,6 +3526,11 @@
             } else {
               ok = true;
               resultText = String(outcome.content ?? '');
+              try {
+                toolAttachments = await prepareToolAttachments(outcome.attachments);
+              } catch {
+                toolAttachments = [];
+              }
             }
           }
 
@@ -3333,8 +3545,20 @@
           entry.result = resultText.length > 8000 ? `${resultText.slice(0, 8000)}\n… [truncated]` : resultText;
           entry.status = ok ? 'done' : 'error';
           entry.isError = !ok;
+          if (ok && toolAttachments.length) {
+            entry.attachments = toolAttachments;
+            roundAttachments.push(...toolAttachments);
+          }
           msg.turns.push({ role: 'tool', tool_call_id: call.id, content: modelContent });
           if (wasActive) schedulePaint(stream);
+        }
+
+        // All tool results must directly follow the assistant tool_calls turn.
+        // Add one synthetic user turn containing any requested images after
+        // every tool result has been appended.
+        if (roundAttachments.length && !stream.abortedByUser && !limitReached) {
+          const imageTurn = buildAttachmentUserTurn(roundAttachments);
+          if (imageTurn) msg.turns.push(imageTurn);
         }
 
         stream.toolRounds += 1;
@@ -3577,7 +3801,9 @@
         if (clean) return clampText(clean, 48);
         const first = attachments[0];
         if (first) {
-          const prefix = first.kind === 'image' ? 'Image' : first.format === 'pdf' ? 'PDF' : 'File';
+          const prefix = first.kind === 'image'
+            ? first.format === 'pdf' ? 'PDF' : 'Image'
+            : first.format === 'pdf' ? 'PDF' : 'File';
           return clampText(`${prefix}: ${first.name}`, 48);
         }
         return 'New chat';
@@ -3707,7 +3933,13 @@
       }
 
       function attachmentLabel(att) {
-        if (att.kind === 'image') return 'Image';
+        if (att.kind === 'image') {
+          if (att.format === 'pdf') {
+            const pages = Math.max(1, Number(att.pages) || 1);
+            return `PDF · ${pages} ${pages === 1 ? 'page' : 'pages'} (images)`;
+          }
+          return 'Image';
+        }
         if (att.format === 'pdf') {
           const pages = Math.max(1, Number(att.pages) || 1);
           return `PDF · ${pages} ${pages === 1 ? 'page' : 'pages'}`;
@@ -3719,12 +3951,15 @@
         els.attachmentTray.innerHTML = '';
         for (const att of state.pendingAttachments) {
           const chip = document.createElement('div');
-          const kindClass = att.kind === 'image' ? ' image' : att.format === 'pdf' ? ' pdf' : '';
+          const kindClass = att.kind === 'image'
+            ? att.format === 'pdf' ? ' image pdf' : ' image'
+            : att.format === 'pdf' ? ' pdf' : '';
           chip.className = `attachment-chip${kindClass}`;
           if (att.kind === 'image') {
+            const firstImage = attachmentImageList(att)[0];
             const img = document.createElement('img');
-            img.src = att.dataUrl;
-            img.alt = att.name || 'Image attachment';
+            img.src = firstImage ? firstImage.dataUrl : '';
+            img.alt = att.name || (att.format === 'pdf' ? 'Scanned PDF attachment' : 'Image attachment');
             chip.appendChild(img);
           } else {
             const icon = document.createElement('span');
@@ -3741,7 +3976,11 @@
           const size = document.createElement('span');
           size.className = 'attachment-size';
           size.textContent = `${attachmentLabel(att)} · ${formatBytes(att.size)}`;
-          if (att.truncated) size.title = 'Only the first part of this PDF’s text will be sent.';
+          if (att.truncated) {
+            size.title = att.kind === 'image'
+              ? `Only the first ${att.renderedPages || attachmentImageList(att).length} page images of this PDF will be sent.`
+              : 'Only the first part of this PDF’s text will be sent.';
+          }
           meta.append(name, size);
           chip.appendChild(meta);
 
@@ -3766,18 +4005,21 @@
         });
       }
 
-      async function prepareImage(file) {
-        const name = file.name || 'image';
-        const type = (file.type || '').toLowerCase();
-        if (!IMAGE_TYPES.has(type)) throw new Error(`${name}: use PNG, JPEG, WebP, or GIF images.`);
-        if (file.size > MAX_IMAGE_BYTES) throw new Error(`${name} is larger than 8 MB.`);
-        let dataUrl = await readAsDataUrl(file);
-        let mime = type;
-        let size = file.size;
+      function dataUrlToBlob(dataUrl, mime) {
+        const comma = dataUrl.indexOf(',');
+        const binary = atob(dataUrl.slice(comma + 1));
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        return new Blob([bytes], { type: mime });
+      }
 
-        if (file.size > 1.5 * 1024 * 1024) {
+      async function optimizeImageDataUrl(dataUrl, mime, size) {
+        let outUrl = dataUrl;
+        let outMime = mime;
+        let outSize = size;
+        if (size > 1.5 * 1024 * 1024) {
           try {
-            const bitmap = await createImageBitmap(file);
+            const bitmap = await createImageBitmap(dataUrlToBlob(dataUrl, mime));
             const maxDimension = 2048;
             const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
             if (scale < 1) {
@@ -3796,10 +4038,10 @@
                 resized = canvas.toDataURL('image/jpeg', 0.9);
                 resizedMime = 'image/jpeg';
               }
-              if (resized.length < dataUrl.length) {
-                dataUrl = resized;
-                mime = resizedMime;
-                size = Math.round(resized.length * 0.75);
+              if (resized.length < outUrl.length) {
+                outUrl = resized;
+                outMime = resizedMime;
+                outSize = Math.round(resized.length * 0.75);
               }
             }
             if (bitmap.close) bitmap.close();
@@ -3807,7 +4049,74 @@
             // Keep the original image if the browser cannot resize it.
           }
         }
-        return { id: uid('att'), kind: 'image', name, mime, size, dataUrl };
+        return { dataUrl: outUrl, mime: outMime, size: outSize };
+      }
+
+      async function prepareImage(file) {
+        const name = file.name || 'image';
+        const type = (file.type || '').toLowerCase();
+        if (!IMAGE_TYPES.has(type)) throw new Error(`${name}: use PNG, JPEG, WebP, or GIF images.`);
+        if (file.size > MAX_IMAGE_BYTES) throw new Error(`${name} is larger than 8 MB.`);
+        const rawDataUrl = await readAsDataUrl(file);
+        const optimized = await optimizeImageDataUrl(rawDataUrl, type, file.size);
+        return {
+          id: uid('att'),
+          kind: 'image',
+          name,
+          mime: optimized.mime,
+          size: optimized.size,
+          dataUrl: optimized.dataUrl,
+        };
+      }
+
+      async function prepareToolAttachments(raw) {
+        if (!Array.isArray(raw)) return [];
+        const out = [];
+        for (const item of raw.slice(0, 12)) {
+          if (!item || typeof item !== 'object' || item.kind !== 'image') continue;
+          const name = typeof item.name === 'string' && item.name.trim() ? item.name.slice(0, 200) : 'attachment';
+          if (item.format === 'pdf' || Array.isArray(item.images)) {
+            const rawImages = Array.isArray(item.images) ? item.images : [];
+            const images = [];
+            for (let i = 0; i < Math.min(rawImages.length, 20); i += 1) {
+              const image = rawImages[i];
+              if (!image || typeof image !== 'object' || !isSafeImageDataUrl(image.dataUrl)) continue;
+              images.push({
+                page: Math.max(1, Number(image.page) || i + 1),
+                mime: imageMimeFromDataUrl(image.dataUrl),
+                dataUrl: image.dataUrl,
+              });
+            }
+            if (!images.length) continue;
+            const pages = Math.max(images.length, Number(item.pages) || images.length);
+            out.push({
+              id: uid('att'),
+              kind: 'image',
+              format: 'pdf',
+              name,
+              mime: 'application/pdf',
+              size: Number(item.size) || 0,
+              pages,
+              renderedPages: images.length,
+              truncated: item.truncated === true || images.length < pages,
+              images,
+            });
+          } else if (isSafeImageDataUrl(item.dataUrl)) {
+            const rawMime = imageMimeFromDataUrl(item.dataUrl);
+            if (!rawMime) continue;
+            const rawSize = Number(item.size) || Math.round(item.dataUrl.length * 0.75);
+            const optimized = await optimizeImageDataUrl(item.dataUrl, rawMime, rawSize);
+            out.push({
+              id: uid('att'),
+              kind: 'image',
+              name,
+              mime: optimized.mime,
+              size: optimized.size,
+              dataUrl: optimized.dataUrl,
+            });
+          }
+        }
+        return out;
       }
 
       function isPdfFile(file) {
@@ -3849,6 +4158,33 @@
         }
         if (!result || !result.ok) {
           throw new Error(`${name}: ${(result && result.message) || 'could not read that PDF.'}`);
+        }
+        if (result.kind === 'images' || Array.isArray(result.images)) {
+          const rawImages = Array.isArray(result.images) ? result.images : [];
+          const images = [];
+          for (let i = 0; i < Math.min(rawImages.length, 20); i += 1) {
+            const image = rawImages[i];
+            if (!image || typeof image !== 'object' || !isSafeImageDataUrl(image.dataUrl)) continue;
+            images.push({
+              page: Math.max(1, Number(image.page) || i + 1),
+              mime: imageMimeFromDataUrl(image.dataUrl),
+              dataUrl: image.dataUrl,
+            });
+          }
+          if (!images.length) throw new Error(`${name}: could not render this scanned PDF.`);
+          const pages = Math.max(images.length, Number(result.pages) || images.length);
+          return {
+            id: uid('att'),
+            kind: 'image',
+            format: 'pdf',
+            name,
+            mime: 'application/pdf',
+            size: file.size,
+            pages,
+            renderedPages: images.length,
+            truncated: Boolean(result.truncated) || images.length < pages,
+            images,
+          };
         }
         const text = String(result.text || '').trim();
         if (!text) throw new Error(`${name}: no selectable text was found in this PDF.`);
@@ -3927,31 +4263,89 @@
         els.fileOptions.classList.toggle('disabled', !els.fileEnabledInput.checked);
       }
 
+      let workspaceCheckSeq = 0;
+      let workspaceCheckTimer = null;
+
+      function setWorkspaceHint(message, kind) {
+        if (!els.workspaceHint) return;
+        if (!message) {
+          els.workspaceHint.hidden = true;
+          els.workspaceHint.textContent = '';
+          els.workspaceHint.className = 'workspace-hint';
+          return;
+        }
+        els.workspaceHint.hidden = false;
+        els.workspaceHint.textContent = message;
+        els.workspaceHint.className = `workspace-hint ${kind === 'error' ? 'is-error' : 'is-warning'}`;
+      }
+
+      async function runWorkspaceCheck() {
+        clearTimeout(workspaceCheckTimer);
+        workspaceCheckTimer = null;
+        const seq = ++workspaceCheckSeq;
+        if (!bridge || typeof bridge.checkWorkspace !== 'function') {
+          setWorkspaceHint('', null);
+          return;
+        }
+        const raw = els.workspacePathInput.value.trim() || '~/Documents/isochat';
+        let result = null;
+        try {
+          result = await bridge.checkWorkspace(raw);
+        } catch {
+          result = null;
+        }
+        if (seq !== workspaceCheckSeq) return;
+        if (!result) {
+          setWorkspaceHint('', null);
+          return;
+        }
+        if (!result.ok) {
+          setWorkspaceHint(result.error || 'That workspace folder is not valid.', 'error');
+          return;
+        }
+        if (result.warning) {
+          setWorkspaceHint(result.warning, 'warning');
+          return;
+        }
+        setWorkspaceHint('', null);
+      }
+
+      function scheduleWorkspaceCheck() {
+        clearTimeout(workspaceCheckTimer);
+        workspaceCheckTimer = setTimeout(() => {
+          workspaceCheckTimer = null;
+          runWorkspaceCheck();
+        }, 180);
+      }
+
       function openSettings({ focusKey = false } = {}) {
         closeChatMenu();
         clearSettingsError();
         setKeyVisibility(false);
         els.apiKeyInput.value = state.settings.apiKey;
-        populateModelSelect(els.settingsModel, state.settings.model);
-        els.settingsReasoning.value = populateReasoningSelect(els.settingsReasoning, els.settingsModel.value, state.settings.reasoning);
         const base = state.settings.apiBase === DEFAULT_API_BASE ? '' : state.settings.apiBase;
         els.apiBaseInput.value = base;
         els.advancedDetails.open = base !== '';
         els.webEnabledInput.checked = state.settings.webEnabled;
         els.fileEnabledInput.checked = state.settings.fileEnabled;
         els.workspacePathInput.value = compactWorkspacePath(state.workspacePath);
+        setWorkspaceHint('', null);
+        runWorkspaceCheck();
         updateToolSettingsUI();
         els.clearChatsBtn.disabled = state.chats.length === 0;
-        const model = modelById(els.settingsModel.value);
-        els.settingsModelHelp.textContent = model && model.description ? model.description : 'Loaded from Isoquant’s model list.';
         els.settingsDialog.showModal();
         setTimeout(() => {
           if (focusKey || !state.settings.apiKey.trim()) els.apiKeyInput.focus();
-          else els.settingsModel.focus();
+          else els.webEnabledInput.focus();
         }, 20);
       }
 
       function closeSettings() {
+        if (workspaceCheckTimer) {
+          clearTimeout(workspaceCheckTimer);
+          workspaceCheckTimer = null;
+        }
+        workspaceCheckSeq += 1;
         if (els.settingsDialog.open) els.settingsDialog.close();
       }
 
@@ -3960,8 +4354,6 @@
         clearSettingsError();
 
         const apiKey = els.apiKeyInput.value.trim();
-        const model = els.settingsModel.value;
-        const reasoning = els.settingsReasoning.value;
         const webEnabled = els.webEnabledInput.checked;
         const fileEnabled = els.fileEnabledInput.checked;
         const rawWorkspace = els.workspacePathInput.value.trim() || '~/Documents/isochat';
@@ -3997,6 +4389,29 @@
         const before = state.settings;
         const connectionChanged = apiKey !== before.apiKey || apiBase !== before.apiBase;
         if (bridge && typeof bridge.setWorkspace === 'function') {
+          if (typeof bridge.checkWorkspace === 'function') {
+            let checked = null;
+            try {
+              checked = await bridge.checkWorkspace(rawWorkspace);
+            } catch {
+              checked = null;
+            }
+            if (checked && !checked.ok) {
+              const errorMessage = checked.error || 'That workspace folder is not valid.';
+              showSettingsError(errorMessage);
+              setWorkspaceHint(errorMessage, 'error');
+              els.workspacePathInput.focus();
+              return;
+            }
+            const workspaceChanged = rawWorkspace !== compactWorkspacePath(state.workspacePath);
+            if (checked && checked.warning && workspaceChanged) {
+              setWorkspaceHint(checked.warning, 'warning');
+              if (!window.confirm(`This workspace folder gives broad file access:\n\n${checked.warning}\n\nUse this folder anyway?`)) {
+                els.workspacePathInput.focus();
+                return;
+              }
+            }
+          }
           let savedWorkspace = null;
           try {
             savedWorkspace = await bridge.setWorkspace(rawWorkspace);
@@ -4004,11 +4419,14 @@
             savedWorkspace = null;
           }
           if (!savedWorkspace || !savedWorkspace.ok) {
-            showSettingsError((savedWorkspace && savedWorkspace.error) || 'That workspace folder is not valid.');
+            const errorMessage = (savedWorkspace && savedWorkspace.error) || 'That workspace folder is not valid.';
+            showSettingsError(errorMessage);
+            setWorkspaceHint(errorMessage, 'error');
             els.workspacePathInput.focus();
             return;
           }
           state.workspacePath = savedWorkspace.workspace;
+          if (savedWorkspace.warning) setWorkspaceHint(savedWorkspace.warning, 'warning');
         }
         if (bridge && typeof bridge.setKey === 'function') {
           // An empty key is a deliberate removal; the main process clears it.
@@ -4023,7 +4441,7 @@
             return;
           }
         }
-        state.settings = { apiKey, model, reasoning, apiBase, webEnabled, fileEnabled };
+        state.settings = { ...state.settings, apiKey, apiBase, webEnabled, fileEnabled };
         saveSettings();
         await refreshToolCatalog();
         closeSettings();
@@ -4277,7 +4695,17 @@
         });
         els.apiKeyInput.addEventListener('input', clearSettingsError);
         els.apiBaseInput.addEventListener('input', clearSettingsError);
-        els.workspacePathInput.addEventListener('input', clearSettingsError);
+        els.workspacePathInput.addEventListener('input', () => {
+          clearSettingsError();
+          scheduleWorkspaceCheck();
+        });
+        els.workspacePathInput.addEventListener('blur', () => {
+          if (workspaceCheckTimer) {
+            clearTimeout(workspaceCheckTimer);
+            workspaceCheckTimer = null;
+            runWorkspaceCheck();
+          }
+        });
         els.fileEnabledInput.addEventListener('change', updateToolSettingsUI);
         els.toolPill.addEventListener('click', () => openSettings());
         els.openWorkspaceBtn.addEventListener('click', async () => {
@@ -4294,13 +4722,12 @@
             result = null;
           }
           if (!result || !result.ok) {
-            showSettingsError((result && result.error) || 'Could not open the workspace folder.');
+            const errorMessage = (result && result.error) || 'Could not open the workspace folder.';
+            showSettingsError(errorMessage);
+            setWorkspaceHint(errorMessage, 'error');
+          } else if (result.warning) {
+            setWorkspaceHint(result.warning, 'warning');
           }
-        });
-        els.settingsModel.addEventListener('change', () => {
-          els.settingsReasoning.value = populateReasoningSelect(els.settingsReasoning, els.settingsModel.value, els.settingsReasoning.value);
-          const model = modelById(els.settingsModel.value);
-          els.settingsModelHelp.textContent = model && model.description ? model.description : 'Loaded from Isoquant’s model list.';
         });
         els.clearChatsBtn.addEventListener('click', clearAllChats);
         $$('.ext-link').forEach((link) => {

@@ -8,6 +8,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/",
+    "test:safety": "node --test tests/sandbox-safety.test.js",
     "build": "bash scripts/build.sh",
     "package": "bash scripts/build.sh"
   },

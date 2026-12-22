@@ -66,6 +66,10 @@ contextBridge.exposeInMainWorld('isochat', {
     return ipcRenderer.invoke('workspace:get');
   },
 
+  checkWorkspace(value) {
+    return ipcRenderer.invoke('workspace:check', value);
+  },
+
   setWorkspace(value) {
     return ipcRenderer.invoke('workspace:set', value);
   },

@@ -4,8 +4,8 @@ const { app, BrowserWindow, Menu, ipcMain, shell, safeStorage } = require('elect
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { extractPdfText, PdfError } = require('./lib/pdf');
-const { Workspace, resolveWorkspaceInput } = require('./lib/workspace');
+const { extractPdf, PdfError } = require('./lib/pdf');
+const { Workspace, resolveWorkspaceInput, inspectWorkspaceInput } = require('./lib/workspace');
 const { getToolDefinitions, executeTool } = require('./lib/tools');
 
 const DEFAULT_API_BASE = 'https://api.isoquant.ai/v1';
@@ -389,7 +389,7 @@ ipcMain.handle('models:list', async (event, payload = {}) => {
 ipcMain.handle('pdf:extract', async (event, data) => {
   if (!isTrustedSender(event)) return { ok: false, code: 'untrusted', message: 'Untrusted sender.' };
   try {
-    const result = await extractPdfText(data);
+    const result = await extractPdf(data);
     return { ok: true, ...result };
   } catch (error) {
     if (error instanceof PdfError) return { ok: false, code: error.code, message: error.message };
@@ -412,8 +412,8 @@ function toolsConfigPath() {
   return path.join(app.getPath('userData'), 'tools-config.json');
 }
 
-function normalizeWorkspaceInput(value) {
-  return resolveWorkspaceInput(value, {
+function inspectWorkspace(value) {
+  return inspectWorkspaceInput(value, {
     home: app.getPath('home'),
     defaultRoot: defaultWorkspaceRoot(),
   });
@@ -424,8 +424,15 @@ function loadWorkspaceRoot() {
   try {
     const json = JSON.parse(fs.readFileSync(toolsConfigPath(), 'utf8'));
     if (json && typeof json.workspaceRoot === 'string' && path.isAbsolute(json.workspaceRoot)) {
-      configuredWorkspaceRoot = path.resolve(json.workspaceRoot);
-      return configuredWorkspaceRoot;
+      try {
+        configuredWorkspaceRoot = resolveWorkspaceInput(json.workspaceRoot, {
+          home: app.getPath('home'),
+          defaultRoot: defaultWorkspaceRoot(),
+        });
+        return configuredWorkspaceRoot;
+      } catch {
+        // Saved path is unsafe or invalid; fall back to the default below.
+      }
     }
   } catch {
     // No saved workspace configuration yet.
@@ -453,12 +460,22 @@ ipcMain.handle('workspace:get', (event) => {
   return { ok: true, workspace: loadWorkspaceRoot() };
 });
 
-ipcMain.handle('workspace:set', (event, value) => {
+ipcMain.handle('workspace:check', async (event, value) => {
   if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
   try {
-    const resolved = normalizeWorkspaceInput(value);
-    saveWorkspaceRoot(resolved);
-    return { ok: true, workspace: resolved };
+    const inspection = await inspectWorkspace(value);
+    return { ok: true, workspace: inspection.workspace, warning: inspection.warning };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'That workspace folder is not valid.' };
+  }
+});
+
+ipcMain.handle('workspace:set', async (event, value) => {
+  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+  try {
+    const inspection = await inspectWorkspace(value);
+    saveWorkspaceRoot(inspection.workspace);
+    return { ok: true, workspace: inspection.workspace, warning: inspection.warning };
   } catch (error) {
     return { ok: false, error: error?.message || 'That workspace folder is not valid.' };
   }
@@ -467,15 +484,17 @@ ipcMain.handle('workspace:set', (event, value) => {
 ipcMain.handle('workspace:open', async (event, payload = {}) => {
   if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
   try {
-    const target = payload && typeof payload.path === 'string' && payload.path.trim()
-      ? normalizeWorkspaceInput(payload.path)
+    const raw = payload && typeof payload.path === 'string' && payload.path.trim()
+      ? payload.path
       : loadWorkspaceRoot();
+    const inspection = await inspectWorkspace(raw);
+    const target = inspection.workspace;
     await fs.promises.mkdir(target, { recursive: true });
     const stat = await fs.promises.stat(target);
     if (!stat.isDirectory()) return { ok: false, error: 'The workspace path is not a folder.' };
     const error = await shell.openPath(target);
     if (error) return { ok: false, error };
-    return { ok: true, workspace: target };
+    return { ok: true, workspace: target, warning: inspection.warning };
   } catch (error) {
     return { ok: false, error: error?.message || 'Could not open the workspace folder.' };
   }

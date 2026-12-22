@@ -5,7 +5,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { Workspace, WorkspaceError, resolveWorkspaceInput } = require('../lib/workspace');
+const {
+  Workspace,
+  WorkspaceError,
+  resolveWorkspaceInput,
+  workspaceAccessWarning,
+  inspectWorkspaceInput,
+} = require('../lib/workspace');
 
 function makeWorkspace() {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'isochat-ws-'));
@@ -157,6 +163,31 @@ test('read rejects files over the size limit', async () => {
   }
 });
 
+test('readBytes reads sandboxed binary files and preserves attachment limits', async () => {
+  const { base, root, outside, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    const bytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x00, 0xff]);
+    fs.writeFileSync(path.join(root, 'binary.dat'), bytes);
+    fs.writeFileSync(path.join(outside, 'secret.dat'), 'secret');
+    fs.symlinkSync(path.join(outside, 'secret.dat'), path.join(root, 'escape.dat'));
+    fs.writeFileSync(path.join(root, 'outside-name.dat'), 'inside');
+
+    const read = await ws.readBytes({ path: 'binary.dat' });
+    assert.deepEqual(read, bytes);
+    await assert.rejects(ws.readFile({ path: 'binary.dat' }), (error) => error.code === 'binary_file');
+    await assert.rejects(ws.readBytes({ path: '../outside/secret.dat' }), (error) => error instanceof WorkspaceError && error.code === 'outside_workspace');
+    await assert.rejects(ws.readBytes({ path: 'escape.dat' }), (error) => error instanceof WorkspaceError && error.code === 'outside_workspace');
+    await assert.rejects(ws.readBytes({ path: 'binary.dat', maxBytes: 3 }), (error) => error.code === 'file_too_large');
+    await assert.rejects(ws.readBytes({ path: 'outside-name.dat', maxBytes: 2 }), (error) => error.code === 'file_too_large');
+
+    fs.linkSync(path.join(root, 'outside-name.dat'), path.join(root, 'hardlink.dat'));
+    await assert.rejects(ws.readBytes({ path: 'hardlink.dat' }), (error) => error.code === 'outside_workspace');
+  } finally {
+    cleanup(base);
+  }
+});
+
 test('workspace input resolves ~ and rejects unsafe roots', () => {
   const home = '/Users/tester';
   const defaultRoot = '/Users/tester/Documents/isochat';
@@ -167,6 +198,61 @@ test('workspace input resolves ~ and rejects unsafe roots', () => {
   assert.throws(() => resolveWorkspaceInput('relative/path', { home, defaultRoot }), /absolute folder path/);
   assert.throws(() => resolveWorkspaceInput('~', { home, defaultRoot }), /not the entire home folder/);
   assert.throws(() => resolveWorkspaceInput('/', { home, defaultRoot }), /filesystem root/);
+  assert.throws(() => resolveWorkspaceInput('/Users', { home, defaultRoot }), /parent folder/);
+  assert.throws(() => resolveWorkspaceInput('/Users/tester/..', { home, defaultRoot }), /parent folder/);
+  assert.throws(() => resolveWorkspaceInput('~/..', { home, defaultRoot }), /parent folder/);
+});
+
+test('workspace access warnings flag broad folders and stay quiet for the default', () => {
+  const home = '/Users/tester';
+  const defaultRoot = '/Users/tester/Documents/isochat';
+  assert.equal(workspaceAccessWarning(defaultRoot, { home }), '');
+  assert.equal(workspaceAccessWarning('/Users/tester/Documents/work/isochat', { home }), '');
+  assert.match(workspaceAccessWarning('/Users/tester/Documents', { home }), /top-level folder/);
+  assert.match(workspaceAccessWarning('/Users/tester/isochat', { home }), /top-level folder/);
+  assert.match(workspaceAccessWarning('/tmp/workspace', { home }), /outside your home directory/);
+  assert.match(workspaceAccessWarning('/Volumes/Data', { home }), /outside your home directory/);
+});
+
+test('inspectWorkspaceInput catches symlinks to home or root and rejects files', async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'isochat-inspect-')));
+  try {
+    const home = path.join(base, 'home');
+    const documents = path.join(home, 'Documents');
+    const defaultRoot = path.join(documents, 'isochat');
+    fs.mkdirSync(defaultRoot, { recursive: true });
+    const linkHome = path.join(base, 'link-home');
+    const linkDocuments = path.join(base, 'link-documents');
+    const linkRoot = path.join(base, 'link-root');
+    const linkAncestor = path.join(base, 'link-ancestor');
+    fs.symlinkSync(home, linkHome);
+    fs.symlinkSync(documents, linkDocuments);
+    fs.symlinkSync('/', linkRoot);
+    fs.symlinkSync(base, linkAncestor);
+
+    await assert.rejects(inspectWorkspaceInput(linkHome, { home, defaultRoot }), WorkspaceError);
+    await assert.rejects(inspectWorkspaceInput(linkRoot, { home, defaultRoot }), WorkspaceError);
+    await assert.rejects(inspectWorkspaceInput(linkAncestor, { home, defaultRoot }), WorkspaceError);
+
+    const ok = await inspectWorkspaceInput('~/Documents/isochat', { home, defaultRoot });
+    assert.equal(ok.workspace, defaultRoot);
+    assert.equal(ok.warning, '');
+
+    const linked = await inspectWorkspaceInput(linkDocuments, { home, defaultRoot });
+    assert.equal(linked.workspace, documents);
+
+    const broad = await inspectWorkspaceInput('~/Documents', { home, defaultRoot });
+    assert.match(broad.warning, /top-level folder/);
+
+    const outside = await inspectWorkspaceInput(path.join(base, 'outside'), { home, defaultRoot });
+    assert.match(outside.warning, /outside your home directory/);
+
+    const file = path.join(base, 'not-a-folder');
+    fs.writeFileSync(file, 'x');
+    await assert.rejects(inspectWorkspaceInput(file, { home, defaultRoot }), /not a folder/);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
 });
 
 test('list skips .git and handles empty directories', async () => {
