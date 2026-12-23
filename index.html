@@ -633,6 +633,15 @@
     .msg-note.has-error { display: block; }
     .msg-note.warn { color: #996416; }
 
+    .compaction-marker { width: 100%; max-width: 720px; margin: 0 auto; }
+    .compaction-marker details { width: 100%; border: 1px solid var(--line); border-radius: 12px; background: rgba(28, 29, 25, 0.025); color: var(--muted); font-size: 12px; }
+    .compaction-marker summary { display: flex; align-items: center; gap: 7px; padding: 8px 12px; cursor: pointer; list-style: none; font-weight: 600; user-select: none; }
+    .compaction-marker summary::-webkit-details-marker { display: none; }
+    .compaction-marker summary::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); opacity: 0.7; }
+    .compaction-marker-body { padding: 0 12px 11px; }
+    .compaction-summary-text { padding-top: 9px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 12.5px; line-height: 1.58; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .compaction-undo { margin-top: 9px; height: 28px; padding: 0 9px; font-size: 11.5px; }
+
     .error-card { width: 100%; max-width: 640px; padding: 12px 14px 12px 15px; border: 1px solid #f0cfc4; border-left: 3px solid var(--accent); border-radius: 12px; background: #fffaf8; box-shadow: var(--shadow-sm); }
     .error-title { margin: 0; color: #7d2d18; font-size: 14px; font-weight: 600; line-height: 1.45; }
     .error-detail { margin: 4px 0 0; color: #8e6a5f; font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
@@ -783,7 +792,8 @@
     .composer-hint { display: flex; justify-content: space-between; gap: 14px; padding: 8px 13px 0; color: #9a968c; font-size: 10.5px; }
     .composer-keys { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .composer-keys kbd { font: inherit; color: #807c73; }
-    .composer-meta { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .composer-meta { flex: none; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .composer-meta.warn { color: #a04430; font-weight: 600; }
 
     .jump-btn {
       position: absolute;
@@ -848,7 +858,7 @@
     .modal-body { display: flex; flex-direction: column; gap: 17px; padding: 20px 23px 8px; }
     .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
     .field-label { color: var(--ink-2); font-size: 12.5px; font-weight: 600; }
-    .field input[type="text"], .field input[type="password"], .field input[type="url"], .field select {
+    .field input[type="text"], .field input[type="password"], .field input[type="url"], .field input[type="number"], .field select {
       width: 100%;
       height: 42px;
       padding: 0 12px;
@@ -898,6 +908,9 @@
     .workspace-row { display: flex; align-items: center; gap: 8px; }
     .workspace-row input { flex: 1; min-width: 0; }
     .workspace-open-btn { flex: none; height: 42px; padding: 0 12px; font-size: 12.5px; white-space: nowrap; }
+    .softmax-row { display: flex; align-items: center; gap: 8px; }
+    .softmax-row input { flex: 1; min-width: 0; }
+    .softmax-row .btn { flex: none; height: 42px; padding: 0 12px; font-size: 12.5px; white-space: nowrap; }
     .workspace-hint { display: block; margin-top: 7px; padding: 7px 9px; border-radius: 7px; font-size: 11.5px; line-height: 1.4; }
     .workspace-hint[hidden] { display: none; }
     .workspace-hint.is-warning { color: #744a00; background: rgba(198, 131, 0, 0.12); border: 1px solid rgba(198, 131, 0, 0.28); }
@@ -1147,6 +1160,14 @@
               <input type="url" id="apiBaseInput" placeholder="https://api.isoquant.ai/v1" autocomplete="off" spellcheck="false">
               <span class="field-help">Leave blank for Isoquant’s default endpoint. Override only for a compatible proxy.</span>
             </label>
+            <div class="field">
+              <label class="field-label" for="softMaxInput">Soft max context (tokens)</label>
+              <div class="softmax-row">
+                <input type="number" id="softMaxInput" min="8000" step="1000" placeholder="200000" inputmode="numeric" autocomplete="off">
+                <button type="button" class="btn btn-ghost btn-sm" id="compactNowBtn">Compact now</button>
+              </div>
+              <span class="field-help">Automatically summarize older turns when a chat’s context reaches this size. Default: 200,000. The most recent turn is always kept whole.</span>
+            </div>
           </details>
 
           <div class="about-row">
@@ -1222,6 +1243,17 @@
       // Constants & icons
       // ---------------------------------------------------------------------
       const DEFAULT_API_BASE = 'https://api.isoquant.ai/v1';
+      const DEFAULT_SOFT_MAX_TOKENS = 200000;
+      const MIN_SOFT_MAX_TOKENS = 8000;
+      const SUMMARY_CHUNK_TOKENS = 90000;
+      const SUMMARY_MAX_TOKENS = 8192;
+      const SUMMARY_MAX_CHARS = 32000;
+      const IMAGE_TOKEN_ESTIMATE = 1600;
+      const SUMMARY_SYSTEM_PROMPT = [
+        'You are compacting earlier conversation turns for another AI assistant that will continue the conversation.',
+        'Write a dense, accurate summary in plain text or Markdown. Preserve the user’s goals, preferences, constraints, important facts, decisions, file paths, code changes, tool calls and results that matter, errors and their resolutions, open tasks, and unresolved questions.',
+        'Do not invent details, do not answer the conversation, and do not include meta commentary. If an existing summary is supplied, merge it with the new transcript into one unified summary without losing still-relevant details.',
+      ].join(' ');
       const MAX_TOKENS = 16384;
       const MAX_CONTINUATIONS = 4;
       const MAX_ATTACHMENTS = 6;
@@ -1366,6 +1398,8 @@
         toggleKeyBtn: $('#toggleKeyBtn'),
         advancedDetails: $('#advancedDetails'),
         apiBaseInput: $('#apiBaseInput'),
+        softMaxInput: $('#softMaxInput'),
+        compactNowBtn: $('#compactNowBtn'),
         settingsError: $('#settingsError'),
         settingsVersion: $('#settingsVersion'),
         checkUpdatesBtn: $('#checkUpdatesBtn'),
@@ -1422,6 +1456,7 @@
           model: FALLBACK_MODELS[0].id,
           reasoning: 'auto',
           apiBase: DEFAULT_API_BASE,
+          softMaxTokens: DEFAULT_SOFT_MAX_TOKENS,
           webEnabled: true,
           fileEnabled: true,
         },
@@ -1432,6 +1467,7 @@
         activeId: null,
         newChatDraft: '',
         streams: new Map(),
+        compactions: new Map(),
         pendingAttachments: [],
         editingChatId: null,
         menuChatId: null,
@@ -1440,6 +1476,7 @@
 
       let pinnedToBottom = true;
       let dragDepth = 0;
+      let tokenEstimateRatio = 1;
 
       function activeChat() {
         return state.chats.find((chat) => chat.id === state.activeId) || null;
@@ -1460,6 +1497,12 @@
       // ---------------------------------------------------------------------
       // Settings persistence (localStorage)
       // ---------------------------------------------------------------------
+      function normalizeSoftMaxTokens(value) {
+        const n = Math.floor(Number(value));
+        if (!Number.isFinite(n) || n <= 0) return DEFAULT_SOFT_MAX_TOKENS;
+        return Math.max(MIN_SOFT_MAX_TOKENS, Math.min(100000000, n));
+      }
+
       function loadSettings() {
         let raw = {};
         try {
@@ -1475,6 +1518,7 @@
           model: typeof raw.model === 'string' && raw.model ? raw.model : FALLBACK_MODELS[0].id,
           reasoning: typeof raw.reasoning === 'string' && (raw.reasoning === 'auto' || known.has(raw.reasoning)) ? raw.reasoning : 'auto',
           apiBase: typeof raw.apiBase === 'string' && raw.apiBase.trim() ? raw.apiBase.trim() : DEFAULT_API_BASE,
+          softMaxTokens: raw.softMaxTokens === undefined ? DEFAULT_SOFT_MAX_TOKENS : normalizeSoftMaxTokens(raw.softMaxTokens),
           webEnabled: raw.webEnabled !== false,
           fileEnabled: raw.fileEnabled !== false,
         };
@@ -1488,6 +1532,7 @@
             model: state.settings.model,
             reasoning: state.settings.reasoning,
             apiBase: state.settings.apiBase,
+            softMaxTokens: state.settings.softMaxTokens,
             webEnabled: state.settings.webEnabled,
             fileEnabled: state.settings.fileEnabled,
           }));
@@ -1963,6 +2008,17 @@
                   const turns = sanitizeTurns(m.turns);
                   if (turns.length) msg.turns = turns;
                 }
+                if (m.usage && typeof m.usage === 'object') {
+                  const promptTokens = Number(m.usage.prompt_tokens);
+                  const completionTokens = Number(m.usage.completion_tokens);
+                  const totalTokens = Number(m.usage.total_tokens);
+                  if ([promptTokens, completionTokens, totalTokens].some((n) => Number.isFinite(n) && n >= 0)) {
+                    msg.usage = {};
+                    if (Number.isFinite(promptTokens) && promptTokens >= 0) msg.usage.prompt_tokens = Math.floor(promptTokens);
+                    if (Number.isFinite(completionTokens) && completionTokens >= 0) msg.usage.completion_tokens = Math.floor(completionTokens);
+                    if (Number.isFinite(totalTokens) && totalTokens >= 0) msg.usage.total_tokens = Math.floor(totalTokens);
+                  }
+                }
                 if (m.toolLimit === true) msg.toolLimit = true;
                 if (m.status === 'streaming') {
                   if (msg.content || msg.reasoning || (msg.toolCalls && msg.toolCalls.length)) {
@@ -1987,6 +2043,19 @@
                 return msg;
               })
           : [];
+        let compaction = null;
+        if (raw.compaction && typeof raw.compaction === 'object'
+          && typeof raw.compaction.summary === 'string' && raw.compaction.summary.trim()
+          && typeof raw.compaction.throughMessageId === 'string'
+          && messages.some((msg) => msg.id === raw.compaction.throughMessageId)) {
+          compaction = {
+            summary: raw.compaction.summary.slice(0, 400000),
+            throughMessageId: raw.compaction.throughMessageId.slice(0, 160),
+            createdAt: Number(raw.compaction.createdAt) || now,
+            model: typeof raw.compaction.model === 'string' ? raw.compaction.model.slice(0, 120) : '',
+          };
+          if (Number(raw.compaction.messageCount) > 0) compaction.messageCount = Math.floor(Number(raw.compaction.messageCount));
+        }
         return {
           id: raw.id,
           title: typeof raw.title === 'string' && raw.title.trim() ? raw.title : 'Untitled chat',
@@ -1994,6 +2063,7 @@
           updatedAt: Number(raw.updatedAt) || Number(raw.createdAt) || now,
           draft: typeof raw.draft === 'string' ? raw.draft : '',
           messages,
+          ...(compaction ? { compaction } : {}),
         };
       }
 
@@ -2089,13 +2159,55 @@
         populateReasoningSelect(els.reasoningSelect, state.settings.model, state.settings.reasoning);
         els.reasoningPicker.title = `Reasoning effort for ${active ? active.name : 'this model'}`;
         els.reasoningSelect.title = els.reasoningPicker.title;
+        els.workspaceBtn.hidden = !state.settings.fileEnabled;
+        updateComposerMeta();
+      }
+
+      function formatTokenCount(value) {
+        const n = Math.max(0, Number(value) || 0);
+        if (n >= 1000000) {
+          const v = n / 1000000;
+          const text = v >= 10 ? v.toFixed(0) : v.toFixed(1);
+          return `${text.replace(/\.0$/, '')}M`;
+        }
+        if (n >= 1000) {
+          const v = n / 1000;
+          const text = v >= 100 ? v.toFixed(0) : v.toFixed(1);
+          return `${text.replace(/\.0$/, '')}k`;
+        }
+        return String(Math.round(n));
+      }
+
+      function contextWindowForActiveModel() {
+        const model = modelById(state.settings.model) || state.models[0];
+        const value = Number(model && model.context);
+        return Number.isFinite(value) && value > 0 ? value : 1048576;
+      }
+
+      function effectiveSoftMaxTokens(windowSize = contextWindowForActiveModel()) {
+        const soft = normalizeSoftMaxTokens(state.settings.softMaxTokens);
+        const reserve = MAX_TOKENS + Math.min(8192, Math.floor(windowSize * 0.05));
+        return Math.min(soft, Math.max(2048, windowSize - reserve));
+      }
+
+      function updateComposerMeta() {
+        const active = modelById(state.settings.model);
         const model = active || state.models[0];
         const toolBits = [];
         if (state.settings.webEnabled) toolBits.push('Web');
         if (state.settings.fileEnabled) toolBits.push('Files');
-        els.workspaceBtn.hidden = !state.settings.fileEnabled;
         const toolMeta = toolBits.length ? ` · Tools: ${toolBits.join(' + ')}` : '';
-        els.composerMeta.textContent = `${model ? model.name : state.settings.model} · ${REASONING_LABELS[state.settings.reasoning] || REASONING_LABELS.auto}${toolMeta}`;
+        const chat = activeChat();
+        const windowSize = contextWindowForActiveModel();
+        const softMax = effectiveSoftMaxTokens(windowSize);
+        const tokens = chat ? estimateContextTokens(chat) : 0;
+        const compacting = Boolean(chat && state.compactions.has(chat.id));
+        const contextText = `${formatTokenCount(tokens)} / ${formatTokenCount(windowSize)}`;
+        els.composerMeta.textContent = `${model ? model.name : state.settings.model} · ${REASONING_LABELS[state.settings.reasoning] || REASONING_LABELS.auto} · ${contextText}${compacting ? ' · compacting…' : ''}${toolMeta}`;
+        els.composerMeta.classList.toggle('warn', Boolean(chat && tokens >= softMax));
+        els.composerMeta.title = chat
+          ? `Estimated context: ${tokens.toLocaleString()} tokens of ${windowSize.toLocaleString()}. Auto-compaction triggers at ${softMax.toLocaleString()} tokens (soft max setting: ${normalizeSoftMaxTokens(state.settings.softMaxTokens).toLocaleString()}).${compacting ? ' Compaction is running in the background.' : ''}`
+          : 'Estimated context usage for the active chat.';
       }
 
       async function refreshModels() {
@@ -2118,6 +2230,7 @@
         if (before !== state.settings.reasoning) changed = true;
         if (changed) saveSettings();
         syncHeaderControls();
+        queueAutoCompaction(activeChat());
         if (els.settingsDialog.open) {
           // Do not overwrite a draft the user is editing inside the modal.
         }
@@ -2304,6 +2417,7 @@
         const chat = state.chats.find((c) => c.id === id);
         if (!chat) return;
         if (!window.confirm(`Delete “${chat.title}”? This can’t be undone.`)) return;
+        cancelCompaction(id);
         if (hasStream(id)) stopStreaming(id, { discardQueued: true });
         if (draftSaveChat && draftSaveChat.id === id) cancelChatDraftSave();
         const deletingActive = state.activeId === id;
@@ -3043,6 +3157,28 @@
         return row;
       }
 
+      function buildCompactionMarker(compaction) {
+        const wrap = document.createElement('div');
+        wrap.className = 'compaction-marker';
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = 'Earlier context compacted';
+        const body = document.createElement('div');
+        body.className = 'compaction-marker-body';
+        const text = document.createElement('div');
+        text.className = 'compaction-summary-text';
+        text.textContent = compaction.summary;
+        const undo = document.createElement('button');
+        undo.type = 'button';
+        undo.className = 'btn btn-ghost btn-sm compaction-undo';
+        undo.dataset.undoCompaction = 'true';
+        undo.textContent = 'Undo compaction';
+        body.append(text, undo);
+        details.append(summary, body);
+        wrap.appendChild(details);
+        return wrap;
+      }
+
       function renderMessages({ anchor = 'bottom' } = {}) {
         const chat = activeChat();
         const wasPinned = pinnedToBottom;
@@ -3060,10 +3196,14 @@
         els.emptyState.hidden = true;
         els.messages.hidden = false;
         const fragment = document.createDocumentFragment();
+        const compaction = getCompactionInfo(chat);
         chat.messages.forEach((msg, index) => {
           const isLast = index === chat.messages.length - 1;
           const row = msg.role === 'user' ? buildUserRow(msg) : buildAssistantRow(msg, chat, isLast);
           fragment.appendChild(row);
+          if (compaction && msg.id === compaction.throughMessageId) {
+            fragment.appendChild(buildCompactionMarker(compaction));
+          }
         });
         const stream = state.streams.get(chat.id) || null;
         if (stream && Array.isArray(stream.queuedMessages)) {
@@ -3103,6 +3243,7 @@
       // ---------------------------------------------------------------------
       function streamPhaseLabel(phase) {
         if (phase === 'connecting') return 'Connecting…';
+        if (phase === 'compacting') return 'Compacting context…';
         if (phase === 'continuing') return 'Continuing…';
         if (phase === 'tools') return 'Using tools…';
         return 'Thinking…';
@@ -3190,7 +3331,17 @@
           };
           return;
         }
-        if (json.usage) stream.usage = json.usage;
+        if (json.usage) {
+          stream.usage = json.usage;
+          const promptTokens = Number(json.usage.prompt_tokens);
+          if (Number.isFinite(promptTokens) && promptTokens > 0 && stream.requestEstimateTokens > 0) {
+            const ratio = promptTokens / stream.requestEstimateTokens;
+            if (Number.isFinite(ratio) && ratio > 0.25 && ratio < 4) {
+              tokenEstimateRatio = tokenEstimateRatio * 0.5 + ratio * 0.5;
+            }
+          }
+          if (activeChat() === stream.chat) updateComposerMeta();
+        }
         const choice = Array.isArray(json.choices) ? json.choices[0] : null;
         if (!choice) return;
         if (choice.finish_reason) stream.finishReason = choice.finish_reason;
@@ -3314,12 +3465,101 @@
         return /^(?:(?:ok(?:ay)?|alright|now|and)[ ,]+)*(?:(?:can you|could you|would you|will you|please)[ ,]+)*(?:continue|go on|keep going|carry on|resume|proceed|finish(?: it| up| the answer)?)(?:[ ,]+please)?(?:[ ,]+(?:from (?:where you (?:left off|stopped)|where it stopped|the last (?:character|sentence|paragraph))|where you (?:left off|stopped)))?$/.test(normalized);
       }
 
+      function getCompactionInfo(chat) {
+        const compaction = chat && chat.compaction;
+        if (!compaction || typeof compaction !== 'object') return null;
+        if (typeof compaction.summary !== 'string' || !compaction.summary.trim()) return null;
+        if (typeof compaction.throughMessageId !== 'string') return null;
+        if (!Array.isArray(chat.messages) || !chat.messages.some((msg) => msg.id === compaction.throughMessageId)) return null;
+        return compaction;
+      }
+
+      function estimateTextTokens(text) {
+        if (!text) return 0;
+        const str = String(text);
+        let ascii = 0;
+        let other = 0;
+        for (let i = 0; i < str.length; i += 1) {
+          if (str.charCodeAt(i) < 128) ascii += 1;
+          else other += 1;
+        }
+        return Math.ceil(ascii / 4 + other * 0.9) + 1;
+      }
+
+      function estimateContentTokens(content) {
+        if (typeof content === 'string') return estimateTextTokens(content);
+        if (!Array.isArray(content)) return 0;
+        let total = 0;
+        for (const part of content) {
+          if (typeof part === 'string') total += estimateTextTokens(part);
+          else if (part && typeof part === 'object') {
+            if (part.type === 'image_url') total += IMAGE_TOKEN_ESTIMATE;
+            else if (typeof part.text === 'string') total += estimateTextTokens(part.text);
+            else if (typeof part.content === 'string') total += estimateTextTokens(part.content);
+          }
+        }
+        return total;
+      }
+
+      function estimateMessageTokens(msg) {
+        if (!msg || typeof msg !== 'object') return 0;
+        let total = 4 + estimateContentTokens(msg.content);
+        if (Array.isArray(msg.tool_calls)) {
+          for (const call of msg.tool_calls) {
+            if (!call || typeof call !== 'object') continue;
+            const fn = call.function && typeof call.function === 'object' ? call.function : {};
+            total += 8 + estimateTextTokens(`${call.id || ''} ${fn.name || ''} ${fn.arguments || ''}`);
+          }
+        }
+        return total;
+      }
+
+      function rawEstimateRequestTokens(messages, includeTools = false) {
+        let total = 0;
+        for (const msg of messages || []) total += estimateMessageTokens(msg);
+        if (includeTools && toolsAreEnabled() && state.toolDefinitions.length) {
+          total += 16 + estimateTextTokens(JSON.stringify(state.toolDefinitions));
+        }
+        return Math.ceil(total);
+      }
+
+      function estimateContextTokens(chat = activeChat()) {
+        if (!chat) return 0;
+        const stream = state.streams.get(chat.id) || null;
+        const messages = buildApiMessages(chat, stream && stream.msg ? stream.msg.id : null);
+        if (stream && stream.msg) {
+          for (const turn of stream.msg.turns || []) messages.push(clone(turn));
+          const remaining = typeof stream.content === 'string' && stream.msg.turns && stream.msg.turns.length
+            ? stream.content.slice(stream.turnStartContent || 0)
+            : stream.content;
+          if (remaining && String(remaining).trim()) messages.push({ role: 'assistant', content: remaining });
+        }
+        const raw = rawEstimateRequestTokens(messages, toolsAreEnabled() && state.toolDefinitions.length > 0);
+        return Math.ceil(raw * tokenEstimateRatio);
+      }
+
       function buildApiMessages(chat, stopBeforeId = null) {
         const messages = [{ role: 'system', content: buildSystemPrompt() }];
         let continuationContext = null;
+        const compaction = getCompactionInfo(chat);
+        const compactThroughIndex = compaction
+          ? chat.messages.findIndex((msg) => msg.id === compaction.throughMessageId)
+          : -1;
+        let summaryInserted = false;
         for (let i = 0; i < chat.messages.length; i += 1) {
           const msg = chat.messages[i];
           if (stopBeforeId && msg.id === stopBeforeId) break;
+          if (compaction && i <= compactThroughIndex) {
+            if (i === compactThroughIndex && !summaryInserted) {
+              continuationContext = null;
+              messages.push({
+                role: 'system',
+                content: `Earlier conversation summary (older turns were compacted):\n\n${compaction.summary}`,
+              });
+              summaryInserted = true;
+            }
+            continue;
+          }
           if (msg.role === 'assistant') {
             if (Array.isArray(msg.turns) && msg.turns.length) {
               continuationContext = null;
@@ -3418,6 +3658,7 @@
           awaitingTools: false,
           activeToolCallId: null,
           queuedMessages: [],
+          requestEstimateTokens: 0,
         };
       }
 
@@ -3468,6 +3709,7 @@
         stream.pendingToolCalls = [];
         stream.roundStartContent = stream.content.length;
         stream.roundStartReasoning = stream.reasoning.length;
+        stream.requestEstimateTokens = rawEstimateRequestTokens(messages, Boolean(body.tools));
 
         if (!bridge) {
           failStream(stream, { message: 'isochat needs its desktop shell for API calls. Run npm start.', status: 0 });
@@ -3496,6 +3738,7 @@
         if (Array.isArray(queuedMessages) && queuedMessages.length) {
           stream.queuedMessages = queuedMessages.slice();
         }
+        stream.phase = 'connecting';
         state.streams.set(chat.id, stream);
         if (activeChat() === chat) {
           pinnedToBottom = true;
@@ -3505,7 +3748,412 @@
         } else {
           renderSidebar();
         }
+        updateComposerMeta();
+        if (!state.settings.apiKey.trim()) {
+          failStream(stream, { message: 'Add your Isoquant API key to send this message.', status: 0 });
+          return;
+        }
+        // Never wait for background compaction: this turn uses the history that
+        // exists right now. Compaction may finish mid-turn and will be picked up
+        // by later tool rounds and following turns via buildApiMessages.
         startStreamRequest(stream, buildApiMessages(chat, msg.id));
+        if (state.streams.get(chat.id) === stream && contextExceedsSoftMax(chat)) {
+          maybeAutoCompact(chat).catch(() => false);
+        }
+      }
+
+      // ---------------------------------------------------------------------
+      // Context compaction
+      // ---------------------------------------------------------------------
+      function contextExceedsSoftMax(chat) {
+        if (!chat) return false;
+        const windowSize = contextWindowForActiveModel();
+        return estimateContextTokens(chat) >= effectiveSoftMaxTokens(windowSize);
+      }
+
+      function compactionEligibleRange(chat) {
+        if (!chat || !Array.isArray(chat.messages) || !chat.messages.length) return null;
+        const messages = chat.messages;
+        const userIndices = [];
+        for (let i = 0; i < messages.length; i += 1) {
+          if (messages[i].role === 'user') userIndices.push(i);
+        }
+        if (!userIndices.length) return null;
+        const lastUserIndex = userIndices[userIndices.length - 1];
+        const active = state.streams.get(chat.id) || null;
+        let protectedStartIndex;
+        if (active) {
+          // Protect both the turn currently being produced and the previous
+          // completed turn, so the latest context is always kept whole.
+          protectedStartIndex = userIndices.length >= 2 ? userIndices[userIndices.length - 2] : lastUserIndex;
+        } else {
+          protectedStartIndex = lastUserIndex;
+        }
+        const existing = getCompactionInfo(chat);
+        const throughIndex = existing ? messages.findIndex((msg) => msg.id === existing.throughMessageId) : -1;
+        const start = throughIndex + 1;
+        const end = protectedStartIndex;
+        if (end <= start) return null;
+        return {
+          start,
+          end,
+          existingSummary: existing ? existing.summary : '',
+          throughMessageId: messages[end - 1].id,
+          protectedStartId: messages[protectedStartIndex].id,
+        };
+      }
+
+      function contentToSummaryText(content) {
+        if (typeof content === 'string') return content;
+        if (!Array.isArray(content)) return '';
+        const parts = [];
+        for (const part of content) {
+          if (typeof part === 'string') parts.push(part);
+          else if (part && typeof part === 'object') {
+            if (part.type === 'text' && typeof part.text === 'string') parts.push(part.text);
+            else if (part.type === 'image_url') parts.push('[image attachment]');
+          }
+        }
+        return parts.join('\n');
+      }
+
+      function attachmentToSummaryText(att) {
+        if (!att || typeof att !== 'object') return '';
+        const name = String(att.name || 'file');
+        if (att.kind === 'image') {
+          const pages = Number(att.pages) || 0;
+          return `[Image attachment: ${name}${att.format === 'pdf' ? ` (PDF${pages ? `, ${pages} pages` : ''})` : ''}; image content omitted from summary input]`;
+        }
+        const text = typeof att.text === 'string' ? att.text : '';
+        const safeName = name.replace(/[<>\r\n"]/g, '_');
+        if (!text) return `[Attached file: ${name}; no text content]`;
+        return `[Attached file: ${name}]\n<file name="${safeName}">\n${text}\n</file>`;
+      }
+
+      function serializeChatMessagesForSummary(chat, start, end) {
+        const blocks = [];
+        for (let i = start; i < end; i += 1) {
+          const msg = chat.messages[i];
+          if (!msg) continue;
+          if (msg.role === 'user') {
+            const parts = ['### User'];
+            const text = contentToSummaryText(msg.content);
+            if (text.trim()) parts.push(text);
+            for (const att of msg.attachments || []) {
+              const attachmentText = attachmentToSummaryText(att);
+              if (attachmentText) parts.push(attachmentText);
+            }
+            if (parts.length > 1) blocks.push(parts.join('\n\n'));
+            continue;
+          }
+          const parts = ['### Assistant'];
+          if (Array.isArray(msg.turns) && msg.turns.length) {
+            for (const turn of msg.turns) {
+              if (!turn || typeof turn !== 'object') continue;
+              if (turn.role === 'assistant') {
+                const text = contentToSummaryText(turn.content);
+                if (text.trim()) parts.push(text);
+                for (const call of turn.tool_calls || []) {
+                  const fn = call && call.function && typeof call.function === 'object' ? call.function : {};
+                  if (fn.name) parts.push(`[Tool call: ${fn.name}]\n${fn.arguments || ''}`);
+                }
+              } else if (turn.role === 'tool') {
+                parts.push(`[Tool result]\n${turn.content || ''}`);
+              } else if (turn.role === 'user') {
+                const text = contentToSummaryText(turn.content);
+                if (text.trim()) parts.push(`[Tool attachment turn]\n${text}`);
+              }
+            }
+          } else {
+            const text = contentToSummaryText(msg.content);
+            if (text.trim()) parts.push(text);
+          }
+          if (parts.length > 1) blocks.push(parts.join('\n\n'));
+        }
+        return blocks.join('\n\n');
+      }
+
+      function splitSummaryChunks(text, maxTokens) {
+        const pieces = String(text || '').split(/\n{2,}/);
+        const chunks = [];
+        const maxChars = Math.max(4000, Math.floor(maxTokens * 2));
+        let current = '';
+        const flush = () => {
+          if (current.trim()) chunks.push(current.trim());
+          current = '';
+        };
+        const append = (piece) => {
+          const clean = String(piece || '').trim();
+          if (!clean) return;
+          if (estimateTextTokens(clean) > maxTokens) {
+            flush();
+            for (let i = 0; i < clean.length; i += maxChars) {
+              const slice = clean.slice(i, i + maxChars).trim();
+              if (slice) chunks.push(slice);
+            }
+            return;
+          }
+          const next = current ? `${current}\n\n${clean}` : clean;
+          if (current && estimateTextTokens(next) > maxTokens) {
+            flush();
+            current = clean;
+          } else {
+            current = next;
+          }
+        };
+        for (const piece of pieces) append(piece);
+        flush();
+        return chunks;
+      }
+
+      function runBackgroundSummaryRequest(body, onHandle) {
+        return new Promise((resolve, reject) => {
+          if (!bridge || typeof bridge.chat !== 'function') {
+            reject(new Error('isochat needs its desktop shell for API calls.'));
+            return;
+          }
+          let buffer = '';
+          let text = '';
+          let usage = null;
+          let remoteError = '';
+          let done = false;
+          let handle = null;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            if (remoteError) {
+              reject(new Error(remoteError));
+              return;
+            }
+            const summary = text.trim();
+            if (!summary) {
+              reject(new Error('The summarizer returned an empty summary.'));
+              return;
+            }
+            resolve({ text: summary, usage });
+          };
+          const processBlock = (block) => {
+            if (done) return;
+            const dataLines = [];
+            for (const line of block.split('\n')) {
+              if (line.startsWith(':')) continue;
+              const match = line.match(/^data:\s?(.*)$/);
+              if (match) dataLines.push(match[1]);
+            }
+            if (!dataLines.length) return;
+            const payload = dataLines.join('\n').trim();
+            if (!payload || payload === '[DONE]') return;
+            let json;
+            try {
+              json = JSON.parse(payload);
+            } catch {
+              return;
+            }
+            if (json.error) {
+              remoteError = String(json.error.message || json.error || 'The summarizer reported an error.');
+              return;
+            }
+            if (json.usage) usage = json.usage;
+            const choice = Array.isArray(json.choices) ? json.choices[0] : null;
+            if (!choice) return;
+            const obj = choice.delta || choice.message || {};
+            const piece = extractText(obj.content);
+            if (piece) text += piece;
+          };
+          try {
+            handle = bridge.chat(
+              { apiBase: state.settings.apiBase, apiKey: state.settings.apiKey.trim(), body },
+              {
+                onChunk: (chunk) => {
+                  if (done) return;
+                  buffer = (buffer + chunk).replace(/\r\n/g, '\n');
+                  let boundary;
+                  while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+                    const block = buffer.slice(0, boundary);
+                    buffer = buffer.slice(boundary + 2);
+                    if (block.trim()) processBlock(block);
+                  }
+                },
+                onDone: () => {
+                  if (done) return;
+                  if (buffer.trim()) processBlock(buffer);
+                  buffer = '';
+                  finish();
+                },
+                onError: (error) => {
+                  if (done) return;
+                  done = true;
+                  reject(new Error(error && error.message ? error.message : 'Compaction request failed.'));
+                },
+              },
+            );
+            if (typeof onHandle === 'function') {
+              onHandle(() => {
+                try {
+                  if (handle && typeof handle.cancel === 'function') handle.cancel();
+                } catch {
+                  // Ignore cancellation races.
+                }
+              });
+            }
+          } catch (error) {
+            if (!done) {
+              done = true;
+              reject(error instanceof Error ? error : new Error('Could not start compaction.'));
+            }
+          }
+        });
+      }
+
+      async function runCompaction(chat, { manual = false } = {}) {
+        if (!chat || !state.chats.includes(chat)) return false;
+        const existingRun = state.compactions.get(chat.id);
+        if (existingRun && existingRun.promise) return existingRun.promise.catch(() => false);
+        if (!state.settings.apiKey.trim() || !bridge) {
+          if (manual) toast('Add your Isoquant API key first.', 'error');
+          return false;
+        }
+        const range = compactionEligibleRange(chat);
+        if (!range) {
+          if (manual) toast('Nothing older than the latest turn is available to compact.');
+          return false;
+        }
+        const transcript = serializeChatMessagesForSummary(chat, range.start, range.end);
+        if (!transcript.trim()) {
+          if (manual) toast('Nothing older than the latest turn is available to compact.');
+          return false;
+        }
+        const modelId = state.settings.model;
+        const windowSize = contextWindowForActiveModel();
+        const chunkLimit = Math.min(SUMMARY_CHUNK_TOKENS, Math.max(8000, Math.floor(windowSize * 0.25)));
+        const chunks = splitSummaryChunks(transcript, chunkLimit);
+        const record = {
+          chatId: chat.id,
+          cancelled: false,
+          cancelRequest: null,
+          promise: null,
+          cancel() {
+            record.cancelled = true;
+            if (typeof record.cancelRequest === 'function') record.cancelRequest();
+          },
+        };
+        state.compactions.set(chat.id, record);
+        updateComposerMeta();
+        if (activeChat() === chat) updateComposerState();
+
+        record.promise = (async () => {
+          let summary = range.existingSummary.trim();
+          for (let index = 0; index < chunks.length; index += 1) {
+            if (record.cancelled) throw new Error('Compaction cancelled.');
+            const promptParts = [];
+            if (summary) {
+              promptParts.push(`Existing summary to preserve and merge:\n<existing_summary>\n${summary}\n</existing_summary>`);
+            }
+            promptParts.push(`Conversation segment ${index + 1} of ${chunks.length}:\n<transcript>\n${chunks[index]}\n</transcript>`);
+            promptParts.push(summary
+              ? 'Return one unified, updated summary that incorporates this segment. Keep every still-relevant detail from the existing summary.'
+              : 'Return a summary of this conversation segment.');
+            const messages = [
+              { role: 'system', content: SUMMARY_SYSTEM_PROMPT },
+              { role: 'user', content: promptParts.join('\n\n') },
+            ];
+            const body = {
+              model: modelId,
+              messages,
+              stream: true,
+              stream_options: { include_usage: true },
+              max_tokens: Math.min(SUMMARY_MAX_TOKENS, MAX_TOKENS),
+              reasoning_effort: 'low',
+            };
+            const result = await runBackgroundSummaryRequest(body, (cancel) => {
+              record.cancelRequest = cancel;
+            });
+            if (record.cancelled) throw new Error('Compaction cancelled.');
+            summary = result.text.trim().slice(0, SUMMARY_MAX_CHARS);
+          }
+          if (record.cancelled) return false;
+          if (!state.chats.includes(chat)) return false;
+          const throughMessage = chat.messages.find((msg) => msg.id === range.throughMessageId);
+          const protectedMessage = chat.messages.find((msg) => msg.id === range.protectedStartId);
+          if (!throughMessage || !protectedMessage
+            || chat.messages.indexOf(throughMessage) >= chat.messages.indexOf(protectedMessage)) {
+            if (activeChat() === chat) toast('Compaction skipped because the chat changed.', 'error');
+            return false;
+          }
+          chat.compaction = {
+            summary,
+            throughMessageId: range.throughMessageId,
+            createdAt: Date.now(),
+            model: modelId,
+            messageCount: range.end - range.start,
+          };
+          chat.updatedAt = Date.now();
+          await saveChat(chat);
+          if (activeChat() === chat) renderAll({ anchor: 'preserve' });
+          updateComposerMeta();
+          if (activeChat() === chat) toast('Older context compacted.');
+          return true;
+        })();
+
+        try {
+          return await record.promise;
+        } catch (error) {
+          if (!record.cancelled && state.chats.includes(chat)) {
+            const detail = error && error.message ? error.message : 'Could not compact context.';
+            if (detail !== 'Compaction cancelled.') toast(`Context compaction failed: ${detail}`, 'error');
+          }
+          return false;
+        } finally {
+          if (state.compactions.get(chat.id) === record) state.compactions.delete(chat.id);
+          if (state.chats.includes(chat)) {
+            updateComposerMeta();
+            if (activeChat() === chat) updateComposerState();
+          }
+        }
+      }
+
+      function maybeAutoCompact(chat) {
+        if (!chat || !state.chats.includes(chat)) return Promise.resolve(false);
+        const existing = state.compactions.get(chat.id);
+        if (existing && existing.promise) return existing.promise.catch(() => false);
+        if (!contextExceedsSoftMax(chat)) return Promise.resolve(false);
+        const range = compactionEligibleRange(chat);
+        if (!range) return Promise.resolve(false);
+        return runCompaction(chat);
+      }
+
+      function queueAutoCompaction(chat) {
+        if (!chat) return;
+        setTimeout(() => {
+          if (state.chats.includes(chat)) maybeAutoCompact(chat);
+        }, 0);
+      }
+
+      function cancelCompaction(chatId) {
+        const record = state.compactions.get(chatId);
+        if (!record) return;
+        record.cancel();
+        state.compactions.delete(chatId);
+        updateComposerMeta();
+      }
+
+      function undoActiveCompaction() {
+        const chat = activeChat();
+        if (!chat || !getCompactionInfo(chat)) return;
+        if (activeStream()) {
+          toast('Stop the current response before undoing compaction.');
+          return;
+        }
+        if (state.compactions.has(chat.id)) {
+          toast('Wait for compaction to finish before undoing it.');
+          return;
+        }
+        delete chat.compaction;
+        chat.updatedAt = Date.now();
+        saveChat(chat);
+        renderAll({ anchor: 'preserve' });
+        updateComposerMeta();
+        toast('Compaction undone. Full history is active again.');
       }
 
       function createUserMessage(text, attachments) {
@@ -3747,6 +4395,7 @@
         stream.activeToolCallId = null;
         stream.chat.updatedAt = Date.now();
         saveChat(stream.chat);
+        if (wasActive) updateComposerMeta();
 
         if (stream.abortedByUser) {
           stream.finished = false;
@@ -3895,7 +4544,9 @@
           updateComposerState();
           updateJumpButton();
         }
+        updateComposerMeta();
         if (queued.length) startQueuedTurn(stream.chat, queued);
+        else if (!aborted) queueAutoCompaction(stream.chat);
       }
 
       function failStream(stream, errorInfo) {
@@ -3929,7 +4580,9 @@
           updateComposerState();
           updateJumpButton();
         }
+        updateComposerMeta();
         if (queued.length) startQueuedTurn(stream.chat, queued);
+        else queueAutoCompaction(stream.chat);
       }
 
       function stopStream(stream, { discardQueued = false } = {}) {
@@ -3986,6 +4639,10 @@
           ? userMsg.attachments.map((a) => ({ ...a }))
           : [];
         chat.messages.splice(userIndex);
+        if (chat.compaction) {
+          const throughIndex = chat.messages.findIndex((m) => m.id === chat.compaction.throughMessageId);
+          if (throughIndex === -1 || throughIndex >= chat.messages.length - 1) delete chat.compaction;
+        }
         chat.updatedAt = Date.now();
         chat.draft = text;
         cancelChatDraftSave();
@@ -4562,6 +5219,7 @@
         els.apiKeyInput.value = state.settings.apiKey;
         const base = state.settings.apiBase === DEFAULT_API_BASE ? '' : state.settings.apiBase;
         els.apiBaseInput.value = base;
+        els.softMaxInput.value = String(normalizeSoftMaxTokens(state.settings.softMaxTokens));
         els.advancedDetails.open = base !== '';
         els.webEnabledInput.checked = state.settings.webEnabled;
         els.fileEnabledInput.checked = state.settings.fileEnabled;
@@ -4595,7 +5253,20 @@
         const fileEnabled = els.fileEnabledInput.checked;
         const rawWorkspace = els.workspacePathInput.value.trim() || '~/Documents/isochat';
         const rawBase = els.apiBaseInput.value.trim();
+        const rawSoftMax = els.softMaxInput.value.trim();
+        let softMaxTokens = DEFAULT_SOFT_MAX_TOKENS;
         let apiBase = DEFAULT_API_BASE;
+
+        if (rawSoftMax) {
+          const parsedSoftMax = Number(rawSoftMax);
+          if (!Number.isFinite(parsedSoftMax) || parsedSoftMax < MIN_SOFT_MAX_TOKENS || parsedSoftMax > 100000000) {
+            showSettingsError(`Soft max context must be between ${MIN_SOFT_MAX_TOKENS.toLocaleString()} and 100,000,000 tokens.`);
+            els.advancedDetails.open = true;
+            els.softMaxInput.focus();
+            return;
+          }
+          softMaxTokens = Math.floor(parsedSoftMax);
+        }
 
         if (rawBase) {
           let parsed;
@@ -4678,7 +5349,7 @@
             return;
           }
         }
-        state.settings = { ...state.settings, apiKey, apiBase, webEnabled, fileEnabled };
+        state.settings = { ...state.settings, apiKey, apiBase, softMaxTokens, webEnabled, fileEnabled };
         saveSettings();
         await refreshToolCatalog();
         closeSettings();
@@ -4686,12 +5357,15 @@
         updateEmptyState();
         updateComposerState();
         if (connectionChanged) refreshModels();
+        queueAutoCompaction(activeChat());
         toast('Settings saved.');
       }
 
       async function clearAllChats() {
         if (!state.chats.length) return;
         if (!window.confirm('Delete all chats stored on this device? This can’t be undone.')) return;
+        for (const record of Array.from(state.compactions.values())) record.cancel();
+        state.compactions.clear();
         for (const stream of Array.from(state.streams.values())) stopStream(stream, { discardQueued: true });
         cancelChatDraftSave();
         state.chats = [];
@@ -4922,6 +5596,7 @@
           saveSettings();
           if (previous !== state.settings.reasoning) toast(`Reasoning reset to Auto for ${modelById(state.settings.model)?.name || 'this model'}.`);
           syncHeaderControls();
+          queueAutoCompaction(activeChat());
         });
         els.reasoningSelect.addEventListener('change', () => {
           state.settings.reasoning = els.reasoningSelect.value;
@@ -5016,6 +5691,11 @@
             if (row) retryMessage(row.dataset.id);
             return;
           }
+          const undoCompaction = event.target.closest('[data-undo-compaction]');
+          if (undoCompaction) {
+            undoActiveCompaction();
+            return;
+          }
           const open = event.target.closest('.btn-open-settings');
           if (open) openSettings({ focusKey: true });
         });
@@ -5032,6 +5712,20 @@
         });
         els.apiKeyInput.addEventListener('input', clearSettingsError);
         els.apiBaseInput.addEventListener('input', clearSettingsError);
+        els.softMaxInput.addEventListener('input', clearSettingsError);
+        els.compactNowBtn.addEventListener('click', async () => {
+          const chat = activeChat();
+          if (!chat) {
+            toast('Open a chat to compact its context.');
+            return;
+          }
+          if (state.compactions.has(chat.id)) {
+            toast('Compaction is already running for this chat.');
+            return;
+          }
+          closeSettings();
+          await runCompaction(chat, { manual: true });
+        });
         els.workspacePathInput.addEventListener('input', () => {
           clearSettingsError();
           scheduleWorkspaceCheck();
@@ -5185,6 +5879,7 @@
         bindEvents();
         renderAll({ anchor: 'bottom' });
         autoGrow();
+        queueAutoCompaction(activeChat());
         if (bridge) {
           refreshModels();
           loadAppInfo();
