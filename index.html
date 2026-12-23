@@ -3591,6 +3591,7 @@
           '- Use clear file paths when referring to files.',
           '- Keep responses clear and concise, and avoid unnecessary technical jargon.',
           '- Do not use raw HTML tags or HTML entities for formatting; HTML is only allowed inside fenced code blocks when requested.',
+          '- If any details are unclear, you should ask the user clarifying questions upfront, instead of making assumptions.'
         ];
         if (toolsAreEnabled() && state.toolDefinitions.length) {
           const workspaceLabel = state.workspacePath || 'the workspace folder';
@@ -5808,6 +5809,14 @@
           }
         }, { passive: true });
         els.jumpBtn.addEventListener('click', () => scrollToBottom(false));
+        if (typeof ResizeObserver === 'function') {
+          const scrollStateObserver = new ResizeObserver(() => {
+            if (isNearBottom()) pinnedToBottom = true;
+            updateJumpButton();
+          });
+          scrollStateObserver.observe(els.messages);
+          scrollStateObserver.observe(els.chatScroll);
+        }
 
         // Message list delegation
         els.messages.addEventListener('click', async (event) => {

@@ -11,13 +11,13 @@ const { getToolDefinitions, executeTool, _internal } = require('../lib/tools');
 
 test('tool definitions respect file and web toggles', () => {
   const all = getToolDefinitions({ allowFiles: true, allowWeb: true }).map((tool) => tool.function.name);
-  assert.deepEqual(all, ['list_files', 'read_file', 'attach_file', 'search_files', 'write_file', 'edit_file', 'move_file', 'web_search', 'fetch_url', 'web_download']);
+  assert.deepEqual(all, ['list_files', 'read_file', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'move_file', 'web_search', 'fetch_url', 'web_download']);
 
   const webOnly = getToolDefinitions({ allowFiles: false, allowWeb: true }).map((tool) => tool.function.name);
   assert.deepEqual(webOnly, ['web_search', 'fetch_url']);
 
   const filesOnly = getToolDefinitions({ allowFiles: true, allowWeb: false }).map((tool) => tool.function.name);
-  assert.deepEqual(filesOnly, ['list_files', 'read_file', 'attach_file', 'search_files', 'write_file', 'edit_file', 'move_file']);
+  assert.deepEqual(filesOnly, ['list_files', 'read_file', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'move_file']);
 
   const none = getToolDefinitions({ allowFiles: false, allowWeb: false }).map((tool) => tool.function.name);
   assert.deepEqual(none, []);
