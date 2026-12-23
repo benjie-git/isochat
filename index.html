@@ -485,6 +485,9 @@
       box-shadow: 0 10px 26px -16px rgba(28, 29, 25, 0.55);
     }
     .user-text { font-size: 14.5px; line-height: 1.58; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .msg.user.pending .bubble { background: #3c3d37; box-shadow: none; opacity: 0.92; }
+    .pending-label { display: inline-flex; align-items: center; gap: 6px; color: rgba(246, 243, 236, 0.62); font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; }
+    .pending-label::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: chat-live-pulse 1.2s ease-in-out infinite; }
     .user-attachments { display: flex; flex-wrap: wrap; gap: 8px; }
     .user-image { overflow: hidden; max-width: 250px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; background: rgba(255, 255, 255, 0.06); }
     .user-image img { display: block; width: auto; max-width: 250px; max-height: 210px; object-fit: cover; }
@@ -736,7 +739,10 @@
     }
     .composer-icon:hover:not(:disabled) { background: rgba(28, 29, 25, 0.06); color: var(--ink); }
     .composer-icon:disabled { opacity: 0.4; cursor: default; }
+    .composer-icon[hidden] { display: none; }
     .composer-icon .btn-icon { width: 19px; height: 19px; }
+    .composer-icon.stop-btn { background: var(--ink); color: #fff; }
+    .composer-icon.stop-btn:hover:not(:disabled) { background: #32332d; color: #fff; }
     .composer textarea {
       flex: 1;
       min-width: 0;
@@ -1062,6 +1068,9 @@
               <span class="btn-icon" data-icon="paperclip"></span>
             </button>
             <textarea id="input" rows="1" placeholder="Message isochat…" aria-label="Message" spellcheck="true"></textarea>
+            <button type="button" class="composer-icon stop-btn" id="stopBtn" aria-label="Stop generating" title="Stop generating" hidden>
+              <span class="btn-icon" data-icon="stop"></span>
+            </button>
             <button type="button" class="send-btn" id="sendBtn" aria-label="Send message" title="Send message" disabled></button>
           </div>
           <div class="composer-hint">
@@ -1342,6 +1351,7 @@
         openWorkspaceBtn: $('#openWorkspaceBtn'),
         input: $('#input'),
         sendBtn: $('#sendBtn'),
+        stopBtn: $('#stopBtn'),
         attachBtn: $('#attachBtn'),
         attachmentTray: $('#attachmentTray'),
         fileInput: $('#fileInput'),
@@ -2294,7 +2304,7 @@
         const chat = state.chats.find((c) => c.id === id);
         if (!chat) return;
         if (!window.confirm(`Delete “${chat.title}”? This can’t be undone.`)) return;
-        if (hasStream(id)) stopStreaming(id);
+        if (hasStream(id)) stopStreaming(id, { discardQueued: true });
         if (draftSaveChat && draftSaveChat.id === id) cancelChatDraftSave();
         const deletingActive = state.activeId === id;
         state.chats = state.chats.filter((c) => c.id !== id);
@@ -3018,6 +3028,21 @@
         return row;
       }
 
+      function buildPendingUserRow(item) {
+        const row = buildUserRow({
+          content: (item && item.text) || '',
+          attachments: (item && item.attachments) || [],
+        });
+        row.classList.add('pending');
+        row.dataset.pending = 'true';
+        const bubble = $('.bubble', row);
+        const label = document.createElement('span');
+        label.className = 'pending-label';
+        label.textContent = 'Queued · sends at next break';
+        bubble.insertBefore(label, bubble.firstChild);
+        return row;
+      }
+
       function renderMessages({ anchor = 'bottom' } = {}) {
         const chat = activeChat();
         const wasPinned = pinnedToBottom;
@@ -3040,6 +3065,12 @@
           const row = msg.role === 'user' ? buildUserRow(msg) : buildAssistantRow(msg, chat, isLast);
           fragment.appendChild(row);
         });
+        const stream = state.streams.get(chat.id) || null;
+        if (stream && Array.isArray(stream.queuedMessages)) {
+          for (const item of stream.queuedMessages) {
+            fragment.appendChild(buildPendingUserRow(item));
+          }
+        }
         els.messages.appendChild(fragment);
 
         if (anchor === 'bottom' || wasPinned) {
@@ -3386,6 +3417,7 @@
           turnStartReasoning: 0,
           awaitingTools: false,
           activeToolCallId: null,
+          queuedMessages: [],
         };
       }
 
@@ -3459,14 +3491,74 @@
         }
       }
 
-      function beginCompletion(chat, msg) {
+      function beginCompletion(chat, msg, queuedMessages = []) {
         const stream = createStreamState(chat, msg);
+        if (Array.isArray(queuedMessages) && queuedMessages.length) {
+          stream.queuedMessages = queuedMessages.slice();
+        }
         state.streams.set(chat.id, stream);
-        pinnedToBottom = true;
-        // Render the sidebar and header immediately, so a first message in a
-        // new chat creates and selects its history row before streaming starts.
-        renderAll({ anchor: 'bottom' });
+        if (activeChat() === chat) {
+          pinnedToBottom = true;
+          // Render the sidebar and header immediately, so a first message in a
+          // new chat creates and selects its history row before streaming starts.
+          renderAll({ anchor: 'bottom' });
+        } else {
+          renderSidebar();
+        }
         startStreamRequest(stream, buildApiMessages(chat, msg.id));
+      }
+
+      function createUserMessage(text, attachments) {
+        const msg = {
+          id: uid('m'),
+          role: 'user',
+          content: text,
+          createdAt: Date.now(),
+        };
+        if (attachments && attachments.length) msg.attachments = attachments;
+        return msg;
+      }
+
+      function createAssistantMessage() {
+        return {
+          id: uid('m'),
+          role: 'assistant',
+          content: '',
+          model: state.settings.model,
+          createdAt: Date.now(),
+          status: 'streaming',
+        };
+      }
+
+      function takeQueuedMessages(stream) {
+        if (!stream || !Array.isArray(stream.queuedMessages) || !stream.queuedMessages.length) return [];
+        return stream.queuedMessages.splice(0);
+      }
+
+      function startQueuedTurn(chat, queued) {
+        if (!chat || !Array.isArray(queued) || !queued.length) return;
+        if (!state.chats.includes(chat)) return;
+        const item = queued.shift();
+        if (!state.settings.apiKey.trim()) {
+          if (activeChat() === chat) {
+            const texts = [item.text, ...queued.map((q) => q.text)].filter(Boolean);
+            if (texts.length) els.input.value = texts.join('\n');
+            const allAttachments = [item, ...queued].flatMap((q) => (q.attachments || []).map((a) => ({ ...a })));
+            if (allAttachments.length) state.pendingAttachments = allAttachments.slice(0, MAX_ATTACHMENTS);
+            autoGrow();
+            renderTray();
+            updateComposerState();
+          }
+          openSettings({ focusKey: true });
+          toast('Add your Isoquant API key to send the queued message.');
+          return;
+        }
+        const userMsg = createUserMessage(item.text || '', item.attachments || []);
+        const assistantMsg = createAssistantMessage();
+        chat.messages.push(userMsg, assistantMsg);
+        chat.updatedAt = Date.now();
+        saveChat(chat);
+        beginCompletion(chat, assistantMsg, queued);
       }
 
       function refreshSidebarAfterStream() {
@@ -3669,6 +3761,29 @@
           finishStream(stream, {});
           return;
         }
+        // A message queued by the user interrupts here, after the tool results
+        // have returned and before the next model request.
+        const queued = takeQueuedMessages(stream);
+        if (queued.length) {
+          msg.content = stream.content;
+          if (stream.reasoning) msg.reasoning = stream.reasoning;
+          if (stream.usage) msg.usage = stream.usage;
+          delete msg.finishReason;
+          delete msg.error;
+          msg.status = 'done';
+          appendFinalAssistantTurn(stream);
+          stream.chat.updatedAt = Date.now();
+          state.streams.delete(stream.chat.id);
+          saveChat(stream.chat);
+          refreshSidebarAfterStream();
+          if (wasActive) {
+            renderMessages({ anchor: 'preserve' });
+            updateComposerState();
+            updateJumpButton();
+          }
+          startQueuedTurn(stream.chat, queued);
+          return;
+        }
         stream.finished = false;
         stream.pendingToolCalls = [];
         stream.phase = 'connecting';
@@ -3713,9 +3828,11 @@
 
         // If the output limit cut off this round mid-thinking or mid-answer,
         // send the incomplete output back and continue in the same message.
+        // A queued user message takes priority over continuing at this break.
+        const hasQueuedMessage = Array.isArray(stream.queuedMessages) && stream.queuedMessages.length > 0;
         const roundGrew = stream.content.length > stream.roundStartContent
           || stream.reasoning.length > stream.roundStartReasoning;
-        if (!aborted && stream.finishReason === 'length'
+        if (!aborted && !hasQueuedMessage && stream.finishReason === 'length'
           && stream.continuations < MAX_CONTINUATIONS && roundGrew) {
           stream.continuations += 1;
           stream.phase = 'continuing';
@@ -3768,6 +3885,7 @@
           msg.status = aborted ? 'stopped' : 'done';
           delete msg.error;
         }
+        const queued = takeQueuedMessages(stream);
         stream.chat.updatedAt = Date.now();
         state.streams.delete(stream.chat.id);
         saveChat(stream.chat);
@@ -3777,6 +3895,7 @@
           updateComposerState();
           updateJumpButton();
         }
+        if (queued.length) startQueuedTurn(stream.chat, queued);
       }
 
       function failStream(stream, errorInfo) {
@@ -3800,6 +3919,7 @@
           requestId: String((errorInfo && errorInfo.requestId) || ''),
         };
         appendFinalAssistantTurn(stream);
+        const queued = takeQueuedMessages(stream);
         stream.chat.updatedAt = Date.now();
         state.streams.delete(stream.chat.id);
         saveChat(stream.chat);
@@ -3809,10 +3929,12 @@
           updateComposerState();
           updateJumpButton();
         }
+        if (queued.length) startQueuedTurn(stream.chat, queued);
       }
 
-      function stopStream(stream) {
+      function stopStream(stream, { discardQueued = false } = {}) {
         if (!stream) return;
+        if (discardQueued) stream.queuedMessages = [];
         if (stream.awaitingTools) {
           stream.abortedByUser = true;
           if (stream.activeToolCallId && bridge && typeof bridge.cancelTool === 'function') {
@@ -3836,9 +3958,9 @@
         finishStream(stream, { aborted: true });
       }
 
-      function stopStreaming(chatId = state.activeId) {
+      function stopStreaming(chatId = state.activeId, options) {
         const stream = chatId ? state.streams.get(chatId) || null : null;
-        if (stream) stopStream(stream);
+        if (stream) stopStream(stream, options);
       }
 
       function rewindMessage(msgId) {
@@ -3917,7 +4039,6 @@
       }
 
       function sendMessage() {
-        if (activeStream()) return;
         const text = els.input.value.trim();
         const attachments = state.pendingAttachments.map((a) => ({ ...a }));
         if (!text && !attachments.length) return;
@@ -3929,6 +4050,27 @@
         }
         if (!bridge) {
           toast('isochat needs its desktop shell for API calls. Run npm start.', 'error');
+          return;
+        }
+
+        const streaming = activeStream();
+        if (streaming) {
+          if (!Array.isArray(streaming.queuedMessages)) streaming.queuedMessages = [];
+          streaming.queuedMessages.push({ text, attachments });
+          const queuedChat = activeChat();
+          cancelChatDraftSave();
+          if (queuedChat) {
+            queuedChat.draft = '';
+            saveChat(queuedChat);
+          }
+          els.input.value = '';
+          autoGrow();
+          state.pendingAttachments = [];
+          renderTray();
+          pinnedToBottom = true;
+          renderMessages({ anchor: 'bottom' });
+          updateComposerState();
+          toast('Message queued — it will be sent at the next break.');
           return;
         }
 
@@ -3947,26 +4089,13 @@
           state.activeId = chat.id;
         }
 
-        const userMsg = {
-          id: uid('m'),
-          role: 'user',
-          content: text,
-          createdAt: Date.now(),
-        };
-        if (attachments.length) userMsg.attachments = attachments;
+        const userMsg = createUserMessage(text, attachments);
         const userCount = chat.messages.filter((m) => m.role === 'user').length;
         chat.messages.push(userMsg);
         if (userCount === 0) chat.title = deriveTitle(text, attachments);
         chat.updatedAt = Date.now();
 
-        const assistantMsg = {
-          id: uid('m'),
-          role: 'assistant',
-          content: '',
-          model: state.settings.model,
-          createdAt: Date.now(),
-          status: 'streaming',
-        };
+        const assistantMsg = createAssistantMessage();
         chat.messages.push(assistantMsg);
 
         cancelChatDraftSave();
@@ -4029,14 +4158,15 @@
       function updateComposerState() {
         const streaming = Boolean(activeStream());
         const hasContent = Boolean(els.input.value.trim() || state.pendingAttachments.length);
-        els.sendBtn.classList.toggle('stop', streaming);
-        els.sendBtn.disabled = streaming ? false : !hasContent;
-        els.sendBtn.innerHTML = streaming ? ICONS.stop : ICONS.arrowUp;
-        els.sendBtn.title = streaming ? 'Stop generating' : 'Send message';
-        els.sendBtn.setAttribute('aria-label', streaming ? 'Stop generating' : 'Send message');
+        els.stopBtn.hidden = !streaming;
+        els.sendBtn.classList.remove('stop');
+        els.sendBtn.disabled = !hasContent;
+        els.sendBtn.innerHTML = ICONS.arrowUp;
+        els.sendBtn.title = streaming ? 'Send message at the next break' : 'Send message';
+        els.sendBtn.setAttribute('aria-label', streaming ? 'Send message at the next break' : 'Send message');
         els.attachBtn.disabled = streaming || !bridge;
         els.attachBtn.title = streaming ? 'Stop generating before attaching files' : 'Attach images, PDFs, or text files';
-        els.input.placeholder = streaming ? 'Generating… press stop to interrupt' : 'Message isochat…';
+        els.input.placeholder = streaming ? 'Message to interject at the next break…' : 'Message isochat…';
       }
 
       function attachmentLabel(att) {
@@ -4562,7 +4692,7 @@
       async function clearAllChats() {
         if (!state.chats.length) return;
         if (!window.confirm('Delete all chats stored on this device? This can’t be undone.')) return;
-        for (const stream of Array.from(state.streams.values())) stopStream(stream);
+        for (const stream of Array.from(state.streams.values())) stopStream(stream, { discardQueued: true });
         cancelChatDraftSave();
         state.chats = [];
         state.activeId = null;
@@ -4809,13 +4939,11 @@
         els.input.addEventListener('keydown', (event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !event.altKey) {
             event.preventDefault();
-            if (!activeStream()) sendMessage();
+            sendMessage();
           }
         });
-        els.sendBtn.addEventListener('click', () => {
-          if (activeStream()) stopStreaming();
-          else sendMessage();
-        });
+        els.sendBtn.addEventListener('click', () => sendMessage());
+        els.stopBtn.addEventListener('click', () => stopStreaming());
         els.attachBtn.addEventListener('click', () => {
           if (!els.attachBtn.disabled) els.fileInput.click();
         });
