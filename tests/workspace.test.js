@@ -152,12 +152,111 @@ test('read rejects binary and invalid UTF-8; search skips binary', async () => {
   }
 });
 
-test('read rejects files over the size limit', async () => {
+test('read rejects an oversized single line', async () => {
   const { base, root, ws } = makeWorkspace();
   try {
     await ws.init();
     fs.writeFileSync(path.join(root, 'big.txt'), 'x'.repeat(2 * 1024 * 1024 + 1));
     await assert.rejects(ws.readFile({ path: 'big.txt' }), (error) => error.code === 'file_too_large');
+  } finally {
+    cleanup(base);
+  }
+});
+
+test('read streams line chunks from files larger than the read cap', async () => {
+  const { base, root, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    const lineCount = 5000;
+    const lines = Array.from({ length: lineCount }, (_, i) => `line ${String(i + 1).padStart(4, '0')} ${'x'.repeat(900)}`);
+    fs.writeFileSync(path.join(root, 'large.txt'), `${lines.join('\n')}\n`);
+
+    const first = await ws.readFile({ path: 'large.txt', offset: 1, limit: lineCount });
+    assert.match(first, /^\s*1\tline 0001 /);
+    const match = first.match(/\[Showing lines 1-(\d+)\. Chunk size limit reached \(2097152 bytes\)\. Use offset=(\d+) to read more\.\]$/);
+    assert.ok(match, 'expected a chunk-size limit hint');
+    const end = Number(match[1]);
+    assert.ok(end > 0 && end < lineCount);
+    assert.equal(Number(match[2]), end + 1);
+    const returned = first.split('\n');
+    assert.equal(returned.length, end + 1);
+    assert.match(returned[end - 1], new RegExp(`^\\s*${end}\\tline ${String(end).padStart(4, '0')} `));
+
+    const tail = await ws.readFile({ path: 'large.txt', offset: lineCount - 2, limit: 5 });
+    assert.match(tail, /^4998\tline 4998 /);
+    assert.match(tail, /5000\tline 5000 /);
+    assert.ok(!/Showing lines/.test(tail));
+
+    const past = await ws.readFile({ path: 'large.txt', offset: lineCount + 2, limit: 1 });
+    assert.equal(past, `large.txt has ${lineCount} lines; offset ${lineCount + 2} is past the end of the file.`);
+  } finally {
+    cleanup(base);
+  }
+});
+
+test('streaming read still rejects large binary files', async () => {
+  const { base, root, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    const binary = Buffer.alloc(2 * 1024 * 1024 + 1, 0x61);
+    binary[10] = 0;
+    fs.writeFileSync(path.join(root, 'large-bin.dat'), binary);
+    await assert.rejects(
+      ws.readFile({ path: 'large-bin.dat', limit: 1 }),
+      (error) => error.code === 'binary_file',
+    );
+  } finally {
+    cleanup(base);
+  }
+});
+
+test('edit streams unique and replace_all changes in large files', async () => {
+  const { base, root, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    const lines = Array.from({ length: 4000 }, (_, i) => `line ${String(i + 1).padStart(4, '0')} ${'x'.repeat(900)}`);
+    lines[2500] = lines[2500].replace('x'.repeat(20), 'NEEDLE');
+    fs.writeFileSync(path.join(root, 'large.txt'), `${lines.join('\n')}\n`);
+
+    const unique = await ws.editFile({ path: 'large.txt', old_string: 'NEEDLE', new_string: 'REPLACED' });
+    assert.match(unique, /replaced 1 occurrence/);
+    const afterUnique = fs.readFileSync(path.join(root, 'large.txt'), 'utf8');
+    assert.ok(afterUnique.includes('REPLACED'));
+    assert.ok(!afterUnique.includes('NEEDLE'));
+    assert.equal(afterUnique.split('\n').length, lines.length + 1);
+
+    const repeated = Array.from({ length: 3000 }, (_, i) => `row ${i} token ${'y'.repeat(700)}`);
+    fs.writeFileSync(path.join(root, 'many.txt'), `${repeated.join('\n')}\n`);
+    const all = await ws.editFile({ path: 'many.txt', old_string: 'token', new_string: 'TOKEN', replace_all: true });
+    assert.match(all, /replaced 3000 occurrences/);
+    const afterAll = fs.readFileSync(path.join(root, 'many.txt'), 'utf8');
+    assert.equal((afterAll.match(/TOKEN/g) || []).length, 3000);
+    assert.ok(!afterAll.includes(' token '));
+  } finally {
+    cleanup(base);
+  }
+});
+
+test('streaming edit handles matches across chunk boundaries and preserves CRLF', async () => {
+  const { base, root, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    const prefix = 'a'.repeat(65530);
+    const suffix = 'b'.repeat(3 * 1024 * 1024);
+    fs.writeFileSync(path.join(root, 'boundary.txt'), `${prefix}NEEDLE${suffix}\n`);
+    const boundary = await ws.editFile({ path: 'boundary.txt', old_string: 'NEEDLE', new_string: 'FOUND' });
+    assert.match(boundary, /replaced 1 occurrence/);
+    assert.equal(fs.readFileSync(path.join(root, 'boundary.txt'), 'utf8'), `${prefix}FOUND${suffix}\n`);
+
+    const lines = Array.from({ length: 3000 }, (_, i) => `line ${i} ${'z'.repeat(800)}`);
+    lines[1500] = 'TARGET line';
+    fs.writeFileSync(path.join(root, 'large-crlf.txt'), `${lines.join('\r\n')}\r\n`);
+    const crlf = await ws.editFile({ path: 'large-crlf.txt', old_string: 'TARGET', new_string: 'UPDATED' });
+    assert.match(crlf, /replaced 1 occurrence/);
+    const afterCrlf = fs.readFileSync(path.join(root, 'large-crlf.txt'), 'utf8');
+    assert.ok(afterCrlf.includes('UPDATED line'));
+    assert.ok(!afterCrlf.includes('TARGET'));
+    assert.ok(!/(?<!\r)\n/.test(afterCrlf));
   } finally {
     cleanup(base);
   }

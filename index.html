@@ -263,7 +263,6 @@
     .side-settings:hover { background: rgba(255, 255, 255, 0.065); color: #fff; }
     .side-settings .btn-icon { width: 17px; height: 17px; color: #9a988f; }
     .side-settings:hover .btn-icon { color: #fff; }
-    .sidebar-note { padding: 0 11px; font-size: 10.5px; line-height: 1.5; color: #6c6b64; }
 
     .sidebar-scrim { display: none; }
 
@@ -469,7 +468,8 @@
       margin: 0 auto;
       padding: 26px 30px 34px;
     }
-    .msg { display: flex; width: 100%; animation: msg-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+    .msg { display: flex; width: 100%; animation: msg-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; content-visibility: auto; contain-intrinsic-size: auto 120px; }
+    .msg.is-latest { content-visibility: visible; }
     @keyframes msg-in { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
 
     .msg.user { justify-content: flex-end; }
@@ -640,7 +640,10 @@
     .compaction-marker summary::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); opacity: 0.7; }
     .compaction-marker-body { padding: 0 12px 11px; }
     .compaction-summary-text { padding-top: 9px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 12.5px; line-height: 1.58; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .compaction-undo { margin-top: 9px; height: 28px; padding: 0 9px; font-size: 11.5px; }
+    .compaction-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+    .compaction-actions .btn { height: 28px; padding: 0 9px; font-size: 11.5px; }
+    .load-earlier-row { display: flex; justify-content: center; width: 100%; max-width: 720px; margin: 0 auto; }
+    .load-earlier-btn { height: 30px; padding: 0 11px; font-size: 11.5px; color: var(--muted); }
 
     .error-card { width: 100%; max-width: 640px; padding: 12px 14px 12px 15px; border: 1px solid #f0cfc4; border-left: 3px solid var(--accent); border-radius: 12px; background: #fffaf8; box-shadow: var(--shadow-sm); }
     .error-title { margin: 0; color: #7d2d18; font-size: 14px; font-weight: 600; line-height: 1.45; }
@@ -1011,7 +1014,6 @@
           <span class="btn-icon" data-icon="sliders"></span>
           <span>Settings</span>
         </button>
-        <p class="sidebar-note">Chats and your API key are stored on this device only.</p>
       </div>
     </aside>
 
@@ -1249,6 +1251,7 @@
       const SUMMARY_MAX_TOKENS = 8192;
       const SUMMARY_MAX_CHARS = 32000;
       const IMAGE_TOKEN_ESTIMATE = 1600;
+      const RENDER_PAGE_SIZE = 60;
       const SUMMARY_SYSTEM_PROMPT = [
         'You are compacting earlier conversation turns for another AI assistant that will continue the conversation.',
         'Write a dense, accurate summary in plain text or Markdown. Preserve the user’s goals, preferences, constraints, important facts, decisions, file paths, code changes, tool calls and results that matter, errors and their resolutions, open tasks, and unresolved questions.',
@@ -1257,7 +1260,7 @@
       const MAX_TOKENS = 16384;
       const MAX_CONTINUATIONS = 4;
       const MAX_ATTACHMENTS = 6;
-      const MAX_TOOL_ROUNDS = 50;
+      const MAX_TOOL_ROUNDS = 64;
       const MAX_TOOL_RESULT_CHARS = 100000;
       const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
       const MAX_TEXT_BYTES = 256 * 1024;
@@ -1468,6 +1471,7 @@
         newChatDraft: '',
         streams: new Map(),
         compactions: new Map(),
+        expandedCompactions: new Set(),
         pendingAttachments: [],
         editingChatId: null,
         menuChatId: null,
@@ -1477,6 +1481,10 @@
       let pinnedToBottom = true;
       let dragDepth = 0;
       let tokenEstimateRatio = 1;
+      let renderWindowChatId = null;
+      let renderWindowStartIndex = 0;
+      let scrollLoadQueued = false;
+      let scrollSettleRun = 0;
 
       function activeChat() {
         return state.chats.find((chat) => chat.id === state.activeId) || null;
@@ -2409,6 +2417,12 @@
         closeSidebar();
         if (state.editingChatId !== null) finishRename(true);
         if (id === state.activeId) {
+          const chat = activeChat();
+          if (chat && chat.messages.length) {
+            pinnedToBottom = true;
+            scrollToBottom(true);
+            settleScrollToBottom(chat.id);
+          }
           focusComposerAtEnd();
           return;
         }
@@ -3166,36 +3180,115 @@
         return row;
       }
 
-      function buildCompactionMarker(compaction) {
+      function compactionExpansionKey(chat, compaction) {
+        return `${chat.id}:${compaction.throughMessageId}`;
+      }
+
+      function firstSelectableMessageIndex(chat, compaction = getCompactionInfo(chat)) {
+        if (!compaction) return 0;
+        if (state.expandedCompactions.has(compactionExpansionKey(chat, compaction))) return 0;
+        const throughIndex = chat.messages.findIndex((msg) => msg.id === compaction.throughMessageId);
+        return throughIndex >= 0 ? throughIndex + 1 : 0;
+      }
+
+      function hasEarlierMessages() {
+        const chat = activeChat();
+        if (!chat || renderWindowChatId !== chat.id) return false;
+        return renderWindowStartIndex > firstSelectableMessageIndex(chat);
+      }
+
+      function buildCompactionMarker(chat, compaction, expanded) {
         const wrap = document.createElement('div');
         wrap.className = 'compaction-marker';
         const details = document.createElement('details');
         const summary = document.createElement('summary');
-        summary.textContent = 'Earlier context compacted';
+        summary.textContent = 'Earlier messages compacted';
         const body = document.createElement('div');
         body.className = 'compaction-marker-body';
         const text = document.createElement('div');
         text.className = 'compaction-summary-text';
         text.textContent = compaction.summary;
+        const actions = document.createElement('div');
+        actions.className = 'compaction-actions';
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'btn btn-ghost btn-sm';
+        toggle.dataset.toggleCompaction = 'true';
+        const count = Number(compaction.messageCount) || 0;
+        toggle.title = expanded
+          ? 'Hide the original messages covered by this compaction'
+          : 'Show the original messages covered by this compaction';
+        toggle.textContent = expanded
+          ? 'Hide original messages'
+          : `Show original messages${count ? ` (${count})` : ''}`;
         const undo = document.createElement('button');
         undo.type = 'button';
         undo.className = 'btn btn-ghost btn-sm compaction-undo';
         undo.dataset.undoCompaction = 'true';
         undo.title = 'Restore full history for future requests';
         undo.textContent = 'Undo compaction';
-        body.append(text, undo);
+        actions.append(toggle, undo);
+        body.append(text, actions);
         details.append(summary, body);
         wrap.appendChild(details);
         return wrap;
+      }
+
+      function buildLoadEarlierControl(firstSelectable) {
+        const wrap = document.createElement('div');
+        wrap.className = 'load-earlier-row';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-ghost btn-sm load-earlier-btn';
+        button.dataset.loadEarlier = 'true';
+        const count = Math.max(0, renderWindowStartIndex - firstSelectable);
+        button.textContent = count > 0 ? `Load earlier messages (${count})` : 'Load earlier messages';
+        button.title = count > 0
+          ? `Load ${count} earlier message${count === 1 ? '' : 's'}`
+          : 'Load earlier messages';
+        wrap.appendChild(button);
+        return wrap;
+      }
+
+      function loadEarlierMessages() {
+        const chat = activeChat();
+        if (!chat || renderWindowChatId !== chat.id) return;
+        const firstSelectable = firstSelectableMessageIndex(chat);
+        if (renderWindowStartIndex <= firstSelectable) return;
+        renderWindowStartIndex = Math.max(firstSelectable, renderWindowStartIndex - RENDER_PAGE_SIZE);
+        renderMessages({ anchor: 'window' });
+      }
+
+      function toggleCompactionExpansion() {
+        const chat = activeChat();
+        if (!chat) return;
+        const compaction = getCompactionInfo(chat);
+        if (!compaction) return;
+        const throughIndex = chat.messages.findIndex((msg) => msg.id === compaction.throughMessageId);
+        if (throughIndex === -1) return;
+        const key = compactionExpansionKey(chat, compaction);
+        if (state.expandedCompactions.has(key)) {
+          state.expandedCompactions.delete(key);
+          const firstSelectable = throughIndex + 1;
+          renderWindowStartIndex = Math.max(firstSelectable, chat.messages.length - RENDER_PAGE_SIZE);
+        } else {
+          state.expandedCompactions.add(key);
+          renderWindowStartIndex = Math.max(0, throughIndex + 1 - RENDER_PAGE_SIZE);
+        }
+        renderWindowChatId = chat.id;
+        renderMessages({ anchor: 'top' });
       }
 
       function renderMessages({ anchor = 'bottom' } = {}) {
         const chat = activeChat();
         const wasPinned = pinnedToBottom;
         const previousTop = els.chatScroll.scrollTop;
+        const previousHeight = els.chatScroll.scrollHeight;
         els.messages.innerHTML = '';
 
         if (!chat || !chat.messages.length) {
+          renderWindowChatId = null;
+          renderWindowStartIndex = 0;
           els.emptyState.hidden = false;
           els.messages.hidden = true;
           pinnedToBottom = true;
@@ -3205,16 +3298,37 @@
 
         els.emptyState.hidden = true;
         els.messages.hidden = false;
-        const fragment = document.createDocumentFragment();
         const compaction = getCompactionInfo(chat);
-        chat.messages.forEach((msg, index) => {
-          const isLast = index === chat.messages.length - 1;
+        const compactionExpanded = Boolean(compaction && state.expandedCompactions.has(compactionExpansionKey(chat, compaction)));
+        const firstSelectable = firstSelectableMessageIndex(chat, compaction);
+        const messageCount = chat.messages.length;
+        if (renderWindowChatId !== chat.id) {
+          renderWindowChatId = chat.id;
+          renderWindowStartIndex = Math.max(firstSelectable, messageCount - RENDER_PAGE_SIZE);
+        } else {
+          if (renderWindowStartIndex < firstSelectable) {
+            renderWindowStartIndex = Math.max(firstSelectable, messageCount - RENDER_PAGE_SIZE);
+          }
+          renderWindowStartIndex = Math.min(renderWindowStartIndex, Math.max(firstSelectable, messageCount - 1));
+        }
+        const followingLatest = anchor === 'bottom' || (anchor === 'preserve' && wasPinned);
+        if (followingLatest && renderWindowStartIndex < messageCount - RENDER_PAGE_SIZE) {
+          renderWindowStartIndex = Math.max(firstSelectable, messageCount - RENDER_PAGE_SIZE);
+        }
+
+        const fragment = document.createDocumentFragment();
+        if (compaction) {
+          fragment.appendChild(buildCompactionMarker(chat, compaction, compactionExpanded));
+        }
+        if (renderWindowStartIndex > firstSelectable) {
+          fragment.appendChild(buildLoadEarlierControl(firstSelectable));
+        }
+        for (let index = renderWindowStartIndex; index < messageCount; index += 1) {
+          const msg = chat.messages[index];
+          const isLast = index === messageCount - 1;
           const row = msg.role === 'user' ? buildUserRow(msg) : buildAssistantRow(msg, chat, isLast);
           fragment.appendChild(row);
-          if (compaction && msg.id === compaction.throughMessageId) {
-            fragment.appendChild(buildCompactionMarker(compaction));
-          }
-        });
+        }
         const stream = state.streams.get(chat.id) || null;
         if (stream && Array.isArray(stream.queuedMessages)) {
           for (const item of stream.queuedMessages) {
@@ -3223,12 +3337,38 @@
         }
         els.messages.appendChild(fragment);
 
-        if (anchor === 'bottom' || wasPinned) {
+        if (anchor === 'top') {
+          els.chatScroll.scrollTop = 0;
+          pinnedToBottom = false;
+        } else if (anchor === 'window') {
+          const delta = els.chatScroll.scrollHeight - previousHeight;
+          els.chatScroll.scrollTop = Math.max(0, previousTop + delta);
+          pinnedToBottom = false;
+        } else if (anchor === 'bottom' || wasPinned) {
           scrollToBottom(true);
+          if (anchor === 'bottom') settleScrollToBottom(chat.id);
         } else {
           els.chatScroll.scrollTop = Math.min(previousTop, els.chatScroll.scrollHeight);
         }
         updateJumpButton();
+      }
+
+      function settleScrollToBottom(chatId) {
+        const run = ++scrollSettleRun;
+        const align = () => {
+          if (run !== scrollSettleRun) return;
+          const chat = activeChat();
+          if (!chat || chat.id !== chatId || !pinnedToBottom) return;
+          els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+          updateJumpButton();
+        };
+        requestAnimationFrame(() => {
+          align();
+          requestAnimationFrame(() => {
+            align();
+            setTimeout(align, 90);
+          });
+        });
       }
 
       function isNearBottom() {
@@ -4165,6 +4305,8 @@
           toast('Wait for compaction to finish before undoing it.');
           return;
         }
+        const key = compactionExpansionKey(chat, chat.compaction);
+        state.expandedCompactions.delete(key);
         delete chat.compaction;
         chat.updatedAt = Date.now();
         saveChat(chat);
@@ -5383,6 +5525,7 @@
         if (!window.confirm('Delete all chats stored on this device? This can’t be undone.')) return;
         for (const record of Array.from(state.compactions.values())) record.cancel();
         state.compactions.clear();
+        state.expandedCompactions.clear();
         for (const stream of Array.from(state.streams.values())) stopStream(stream, { discardQueued: true });
         cancelChatDraftSave();
         state.chats = [];
@@ -5656,11 +5799,28 @@
         els.chatScroll.addEventListener('scroll', () => {
           pinnedToBottom = isNearBottom();
           updateJumpButton();
+          if (els.chatScroll.scrollTop < 140 && hasEarlierMessages() && !scrollLoadQueued) {
+            scrollLoadQueued = true;
+            requestAnimationFrame(() => {
+              scrollLoadQueued = false;
+              if (els.chatScroll.scrollTop < 140) loadEarlierMessages();
+            });
+          }
         }, { passive: true });
         els.jumpBtn.addEventListener('click', () => scrollToBottom(false));
 
         // Message list delegation
         els.messages.addEventListener('click', async (event) => {
+          const loadEarlier = event.target.closest('[data-load-earlier]');
+          if (loadEarlier) {
+            loadEarlierMessages();
+            return;
+          }
+          const toggleCompaction = event.target.closest('[data-toggle-compaction]');
+          if (toggleCompaction) {
+            toggleCompactionExpansion();
+            return;
+          }
           const anchor = event.target.closest('a[href]');
           if (anchor) {
             event.preventDefault();
