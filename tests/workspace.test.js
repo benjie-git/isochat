@@ -188,6 +188,109 @@ test('readBytes reads sandboxed binary files and preserves attachment limits', a
   }
 });
 
+test('writeBytes and writeStream save binary data atomically with overwrite and size rules', async () => {
+  const { base, root, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    const binary = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0x10]);
+    const saved = await ws.writeBytes({ path: 'media/clip.png', data: binary, overwrite: false });
+    assert.match(saved, /^Saved media\/clip\.png \(7 bytes\)\.$/);
+    assert.deepEqual(fs.readFileSync(path.join(root, 'media/clip.png')), binary);
+
+    await assert.rejects(
+      ws.writeBytes({ path: 'media/clip.png', data: Buffer.from('new'), overwrite: false }),
+      (error) => error.code === 'already_exists',
+    );
+    assert.deepEqual(fs.readFileSync(path.join(root, 'media/clip.png')), binary);
+    const replaced = await ws.writeBytes({ path: 'media/clip.png', data: Buffer.from('new'), overwrite: true });
+    assert.match(replaced, /replaced existing file/);
+    assert.equal(fs.readFileSync(path.join(root, 'media/clip.png'), 'utf8'), 'new');
+    await assert.rejects(
+      ws.writeBytes({ path: 'media/too-big.bin', data: Buffer.alloc(5), maxBytes: 4 }),
+      (error) => error.code === 'file_too_large',
+    );
+    assert.equal(fs.existsSync(path.join(root, 'media/too-big.bin')), false);
+
+    async function* chunks() {
+      yield Buffer.from([1, 2]);
+      yield new Uint8Array([3, 4]);
+      yield 'hi';
+    }
+    const streamed = await ws.writeStream({ path: 'video/clip.mp4', source: chunks(), overwrite: false });
+    assert.deepEqual(streamed, { rel: 'video/clip.mp4', bytes: 6, replaced: false });
+    assert.deepEqual(fs.readFileSync(path.join(root, 'video/clip.mp4')), Buffer.from([1, 2, 3, 4, 104, 105]));
+
+    async function* failing() {
+      yield Buffer.from('partial');
+      throw new Error('network failed');
+    }
+    await assert.rejects(
+      ws.writeStream({ path: 'video/clip.mp4', source: failing(), overwrite: true }),
+      /network failed/,
+    );
+    assert.deepEqual(fs.readFileSync(path.join(root, 'video/clip.mp4')), Buffer.from([1, 2, 3, 4, 104, 105]));
+
+    async function* oversized() {
+      yield Buffer.alloc(5);
+    }
+    await assert.rejects(
+      ws.writeStream({ path: 'video/too-big.bin', source: oversized(), maxBytes: 4, overwrite: false }),
+      (error) => error.code === 'file_too_large',
+    );
+    assert.equal(fs.existsSync(path.join(root, 'video/too-big.bin')), false);
+    assert.deepEqual(fs.readdirSync(path.join(root, 'video')).filter((name) => name.startsWith('.isochat-')), []);
+  } finally {
+    cleanup(base);
+  }
+});
+
+test('moveFile renames files, creates parents, and respects overwrite', async () => {
+  const { base, root, outside, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    fs.mkdirSync(path.join(root, 'media'));
+    fs.writeFileSync(path.join(root, 'media/clip.bin'), Buffer.from([0x00, 0x01, 0xff]));
+    const moved = await ws.moveFile({ source: 'media/clip.bin', destination: 'archive/2026/clip.bin' });
+    assert.equal(moved, 'Moved media/clip.bin to archive/2026/clip.bin (3 bytes).');
+    assert.equal(fs.existsSync(path.join(root, 'media/clip.bin')), false);
+    assert.deepEqual(fs.readFileSync(path.join(root, 'archive/2026/clip.bin')), Buffer.from([0x00, 0x01, 0xff]));
+
+    fs.writeFileSync(path.join(root, 'source.txt'), 'new');
+    fs.writeFileSync(path.join(root, 'target.txt'), 'old');
+    await assert.rejects(
+      ws.moveFile({ source: 'source.txt', destination: 'target.txt' }),
+      (error) => error.code === 'already_exists',
+    );
+    assert.equal(fs.readFileSync(path.join(root, 'target.txt'), 'utf8'), 'old');
+    assert.match(
+      await ws.moveFile({ source: 'source.txt', destination: 'target.txt', overwrite: true }),
+      /^Moved source\.txt to target\.txt/,
+    );
+    assert.equal(fs.readFileSync(path.join(root, 'target.txt'), 'utf8'), 'new');
+    assert.equal(fs.existsSync(path.join(root, 'source.txt')), false);
+
+    await assert.rejects(
+      ws.moveFile({ source: 'target.txt', destination: 'target.txt', overwrite: true }),
+      (error) => error.code === 'invalid_arguments' && /same file/.test(error.message),
+    );
+    await assert.rejects(
+      ws.moveFile({ source: 'archive', destination: 'archive2' }),
+      (error) => error.code === 'is_directory',
+    );
+    await assert.rejects(
+      ws.moveFile({ source: 'missing.txt', destination: 'other.txt' }),
+      (error) => error.code === 'not_found',
+    );
+    await assert.rejects(
+      ws.moveFile({ source: 'target.txt', destination: '../outside/target.txt' }),
+      (error) => error.code === 'outside_workspace',
+    );
+    assert.equal(fs.existsSync(path.join(outside, 'target.txt')), false);
+  } finally {
+    cleanup(base);
+  }
+});
+
 test('workspace input resolves ~ and rejects unsafe roots', () => {
   const home = '/Users/tester';
   const defaultRoot = '/Users/tester/Documents/isochat';

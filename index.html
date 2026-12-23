@@ -1101,14 +1101,14 @@
               <input type="checkbox" id="webEnabledInput">
               <span>
                 <span class="check-label">Enable Web Search</span>
-                <span class="field-help">Adds web_search and fetch_url so the model can search and read public web pages.</span>
+                <span class="field-help">Adds web_search, fetch_url, and (with File Access) web_download so the model can search, read, and download public web files.</span>
               </span>
             </label>
             <label class="check-row">
               <input type="checkbox" id="fileEnabledInput">
               <span>
                 <span class="check-label">Enable File Access</span>
-                <span class="field-help">Adds list, read, search, attach, write, and edit tools restricted to the workspace folder below.</span>
+                <span class="field-help">Adds list, read, search, attach, write, edit, and move tools restricted to the workspace folder below. Enables web_download when Web Search is also on.</span>
               </span>
             </label>
             <div class="file-options" id="fileOptions">
@@ -2637,6 +2637,12 @@
       function summarizeToolCall(call) {
         const args = parseToolArguments(call.arguments);
         if (args && typeof args === 'object') {
+          if (call.name === 'move_file') {
+            return clampText(`${args.source || ''} → ${args.destination || ''}`, 90);
+          }
+          if (call.name === 'web_download') {
+            return clampText(`${args.url || ''} → ${args.path || ''}`, 90);
+          }
           const value = args.query || args.path || args.url || args.pattern || args.content;
           if (typeof value === 'string' && value.trim()) {
             if (call.name === 'web_search' || call.name === 'fetch_url') return clampText(value, 90);
@@ -3214,10 +3220,10 @@
           const instructions = [
             'Tools are available for this conversation.',
             state.settings.fileEnabled
-              ? `File tools only work inside the workspace folder at ${workspaceLabel}. Use relative paths for file tools (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. Use list_files or search_files to find files instead of guessing. Use attach_file when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
+              ? `File tools only work inside the workspace folder at ${workspaceLabel}. Use relative paths for file tools (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. Use list_files or search_files to find files instead of guessing. Use move_file to rename or reorganize workspace files without changing their contents. Use attach_file when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
               : '',
             state.settings.webEnabled
-              ? 'Use web_search for current information and fetch_url to read a page when snippets are not enough; cite the URLs you relied on.'
+              ? `Use web_search for current information and fetch_url to read a page when snippets are not enough${state.settings.fileEnabled ? '; use web_download to save a public file (text, image, video, or any other binary) to a specific workspace path' : ''}. Cite the URLs you relied on.`
               : '',
             'Use tools purposefully rather than mechanically, and explain results in normal prose. If a tool returns an error, read the message and adjust your arguments.',
           ].filter(Boolean);

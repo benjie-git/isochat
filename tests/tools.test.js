@@ -5,18 +5,19 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { Workspace } = require('../lib/workspace');
+const dns = require('node:dns').promises;
+const { Workspace, MAX_DOWNLOAD_BYTES } = require('../lib/workspace');
 const { getToolDefinitions, executeTool, _internal } = require('../lib/tools');
 
 test('tool definitions respect file and web toggles', () => {
   const all = getToolDefinitions({ allowFiles: true, allowWeb: true }).map((tool) => tool.function.name);
-  assert.deepEqual(all, ['list_files', 'read_file', 'attach_file', 'search_files', 'write_file', 'edit_file', 'web_search', 'fetch_url']);
+  assert.deepEqual(all, ['list_files', 'read_file', 'attach_file', 'search_files', 'write_file', 'edit_file', 'move_file', 'web_search', 'fetch_url', 'web_download']);
 
   const webOnly = getToolDefinitions({ allowFiles: false, allowWeb: true }).map((tool) => tool.function.name);
   assert.deepEqual(webOnly, ['web_search', 'fetch_url']);
 
   const filesOnly = getToolDefinitions({ allowFiles: true, allowWeb: false }).map((tool) => tool.function.name);
-  assert.deepEqual(filesOnly, ['list_files', 'read_file', 'attach_file', 'search_files', 'write_file', 'edit_file']);
+  assert.deepEqual(filesOnly, ['list_files', 'read_file', 'attach_file', 'search_files', 'write_file', 'edit_file', 'move_file']);
 
   const none = getToolDefinitions({ allowFiles: false, allowWeb: false }).map((tool) => tool.function.name);
   assert.deepEqual(none, []);
@@ -37,6 +38,16 @@ test('executeTool dispatches file tools and enforces permission groups', async (
     assert.equal(read.ok, true);
     assert.match(read.content, /hello world/);
 
+    const moved = await executeTool('move_file', { source: 'a.txt', destination: 'notes/b.txt' }, { workspace });
+    assert.equal(moved.ok, true);
+    assert.match(moved.content, /^Moved a\.txt to notes\/b\.txt/);
+    assert.match(moved.content, /File link: \[b\.txt\]\(file:\/\/[^)]*\/notes\/b\.txt\)/);
+    assert.equal((await executeTool('read_file', { path: 'notes/b.txt' }, { workspace })).content, '1\thello world');
+
+    const blockedMove = await executeTool('move_file', { source: 'notes/b.txt', destination: 'c.txt' }, { workspace, allowFiles: false });
+    assert.equal(blockedMove.ok, false);
+    assert.match(blockedMove.error, /disabled/);
+
     const blocked = await executeTool('write_file', { path: 'b.txt', content: 'x' }, { workspace, allowFiles: false });
     assert.equal(blocked.ok, false);
     assert.match(blocked.error, /disabled/);
@@ -45,12 +56,12 @@ test('executeTool dispatches file tools and enforces permission groups', async (
     assert.equal(blockedRead.ok, false);
     assert.match(blockedRead.error, /disabled/);
 
-    const attachedText = await executeTool('attach_file', { path: 'a.txt' }, { workspace });
+    const attachedText = await executeTool('attach_file', { path: 'notes/b.txt' }, { workspace });
     assert.equal(attachedText.ok, true);
     assert.match(attachedText.content, /hello world/);
     assert.equal(attachedText.attachments, undefined);
 
-    const blockedAttach = await executeTool('attach_file', { path: 'a.txt' }, { workspace, allowFiles: false });
+    const blockedAttach = await executeTool('attach_file', { path: 'notes/b.txt' }, { workspace, allowFiles: false });
     assert.equal(blockedAttach.ok, false);
     assert.match(blockedAttach.error, /disabled/);
 
@@ -66,6 +77,118 @@ test('executeTool dispatches file tools and enforces permission groups', async (
     assert.equal(missing.ok, false);
     assert.match(missing.error, /not found/i);
   } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('web_download saves arbitrary content, follows safe redirects, and enforces overwrite and URL safety', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'isochat-download-'));
+  const workspace = new Workspace(path.join(base, 'workspace'));
+  const outside = path.join(base, 'outside');
+  const originalLookup = dns.lookup;
+  const originalFetch = global.fetch;
+  const calls = [];
+  let mode = 'normal';
+  dns.lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+  global.fetch = async (url) => {
+    calls.push(String(url));
+    if (mode === 'private-redirect') {
+      return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/secret' } });
+    }
+    if (mode === 'too-large') {
+      return new Response('x', { status: 200, headers: { 'content-length': String(MAX_DOWNLOAD_BYTES + 1) } });
+    }
+    if (mode === 'error') {
+      return new Response('nope', { status: 404, statusText: 'Not Found' });
+    }
+    const target = String(url);
+    if (target === 'https://example.com/redirect') {
+      return new Response(null, { status: 302, headers: { location: 'https://cdn.example.com/clip.mp4' } });
+    }
+    if (target === 'https://cdn.example.com/clip.mp4') {
+      const video = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0xff]);
+      return new Response(video, { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': String(video.length) } });
+    }
+    if (target === 'https://example.com/text.txt') {
+      return new Response('hello text\n', { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+    }
+    return new Response('not found', { status: 404, statusText: 'Not Found' });
+  };
+  try {
+    await workspace.init();
+    fs.mkdirSync(outside);
+    const videoPath = path.join(base, 'workspace/media/clip.mp4');
+    const video = await executeTool('web_download', { url: 'https://example.com/redirect', path: 'media/clip.mp4' }, { workspace });
+    assert.equal(video.ok, true, video.error);
+    assert.match(video.content, /^Downloaded https:\/\/cdn\.example\.com\/clip\.mp4 \(video\/mp4\) to media\/clip\.mp4 \(9 bytes\)\./);
+    assert.match(video.content, /File link: \[clip\.mp4\]\(file:\/\/[^)]*\/media\/clip\.mp4\)/);
+    assert.deepEqual(fs.readFileSync(videoPath), Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0xff]));
+    assert.deepEqual(calls, ['https://example.com/redirect', 'https://cdn.example.com/clip.mp4']);
+
+    const textPath = path.join(base, 'workspace/notes/readme.txt');
+    const text = await executeTool('web_download', { url: 'https://example.com/text.txt', path: 'notes/readme.txt' }, { workspace });
+    assert.equal(text.ok, true, text.error);
+    assert.match(text.content, /text\/plain/);
+    assert.equal(fs.readFileSync(textPath, 'utf8'), 'hello text\n');
+
+    const callsBeforeConflict = calls.length;
+    const conflict = await executeTool('web_download', { url: 'https://example.com/text.txt', path: 'notes/readme.txt' }, { workspace });
+    assert.equal(conflict.ok, false);
+    assert.match(conflict.error, /already exists/);
+    assert.equal(calls.length, callsBeforeConflict);
+
+    const overwritten = await executeTool('web_download', { url: 'https://example.com/text.txt', path: 'notes/readme.txt', overwrite: true }, { workspace });
+    assert.equal(overwritten.ok, true, overwritten.error);
+    assert.match(overwritten.content, /replaced existing file/);
+
+    const callsBeforePrivate = calls.length;
+    const privateUrl = await executeTool('web_download', { url: 'http://127.0.0.1/secret', path: 'private.bin' }, { workspace });
+    assert.equal(privateUrl.ok, false);
+    assert.match(privateUrl.error, /blocked|private|local/i);
+    assert.equal(calls.length, callsBeforePrivate);
+
+    mode = 'private-redirect';
+    const privateRedirect = await executeTool('web_download', { url: 'https://example.com/private-redirect', path: 'private-redirect.bin' }, { workspace });
+    assert.equal(privateRedirect.ok, false);
+    assert.match(privateRedirect.error, /blocked|private|local/i);
+
+    mode = 'too-large';
+    const tooLarge = await executeTool('web_download', { url: 'https://example.com/huge', path: 'huge.bin' }, { workspace });
+    assert.equal(tooLarge.ok, false);
+    assert.match(tooLarge.error, /too large|limit/i);
+    assert.equal(fs.existsSync(path.join(base, 'workspace/huge.bin')), false);
+
+    mode = 'error';
+    const httpError = await executeTool('web_download', { url: 'https://example.com/missing', path: 'missing.bin' }, { workspace });
+    assert.equal(httpError.ok, false);
+    assert.match(httpError.error, /HTTP 404/);
+
+    mode = 'normal';
+    const callsBeforeTraversal = calls.length;
+    const traversal = await executeTool('web_download', { url: 'https://example.com/text.txt', path: '../outside/escape.txt' }, { workspace });
+    assert.equal(traversal.ok, false);
+    assert.match(traversal.error, /relative|escapes|outside/i);
+    assert.equal(calls.length, callsBeforeTraversal);
+    assert.equal(fs.existsSync(path.join(outside, 'escape.txt')), false);
+
+    const noFiles = await executeTool('web_download', { url: 'https://example.com/text.txt', path: 'x.txt' }, {
+      workspace,
+      allowFiles: false,
+      allowWeb: true,
+    });
+    assert.equal(noFiles.ok, false);
+    assert.match(noFiles.error, /File access is disabled/);
+
+    const noWeb = await executeTool('web_download', { url: 'https://example.com/text.txt', path: 'x.txt' }, {
+      workspace,
+      allowFiles: true,
+      allowWeb: false,
+    });
+    assert.equal(noWeb.ok, false);
+    assert.match(noWeb.error, /Web search is disabled/);
+  } finally {
+    dns.lookup = originalLookup;
+    global.fetch = originalFetch;
     fs.rmSync(base, { recursive: true, force: true });
   }
 });

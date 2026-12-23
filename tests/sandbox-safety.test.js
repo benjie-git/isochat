@@ -106,11 +106,24 @@ test('traversal, absolute paths, and malformed paths never touch outside files',
       '  ../outside/secret.txt  ',
     ];
 
+    async function* oneChunk() {
+      yield Buffer.from('PWNED');
+    }
     for (const bad of badPaths) {
       await assertBlocked(fx.ws.readFile({ path: bad }), ['outside_workspace', 'invalid_path']);
       await assertBlocked(fx.ws.writeFile({ path: bad, content: 'PWNED' }), ['outside_workspace', 'invalid_path']);
+      await assertBlocked(fx.ws.writeBytes({ path: bad, data: Buffer.from('PWNED'), overwrite: true }), ['outside_workspace', 'invalid_path']);
+      await assertBlocked(fx.ws.writeStream({ path: bad, source: oneChunk(), overwrite: true }), ['outside_workspace', 'invalid_path']);
       await assertBlocked(
         fx.ws.editFile({ path: bad, old_string: 'TOP', new_string: 'PWNED' }),
+        ['outside_workspace', 'invalid_path'],
+      );
+      await assertBlocked(
+        fx.ws.moveFile({ source: bad, destination: 'moved-inside.txt' }),
+        ['outside_workspace', 'invalid_path', 'not_found'],
+      );
+      await assertBlocked(
+        fx.ws.moveFile({ source: 'real/note.txt', destination: bad }),
         ['outside_workspace', 'invalid_path'],
       );
       await assertBlocked(fx.ws.listFiles({ path: bad }), ['outside_workspace', 'invalid_path']);
@@ -119,6 +132,7 @@ test('traversal, absolute paths, and malformed paths never touch outside files',
         ['outside_workspace', 'invalid_path'],
       );
     }
+    assert.equal(fs.existsSync(path.join(fx.root, 'moved-inside.txt')), false);
 
     // "~" is not expanded by the workspace layer; it is just a literal
     // relative name that cannot resolve outside the root.
@@ -137,10 +151,17 @@ test('non-string and empty paths are rejected without touching the filesystem', 
   try {
     await fx.ws.init();
     const before = snapshotTree(fx.outside);
+    async function* oneChunk() {
+      yield Buffer.from('x');
+    }
     for (const bad of [null, undefined, 42, {}, [], true]) {
       await assertBlocked(fx.ws.readFile({ path: bad }), 'invalid_arguments');
       await assertBlocked(fx.ws.writeFile({ path: bad, content: 'x' }), 'invalid_arguments');
+      await assertBlocked(fx.ws.writeBytes({ path: bad, data: Buffer.from('x'), overwrite: true }), 'invalid_arguments');
+      await assertBlocked(fx.ws.writeStream({ path: bad, source: oneChunk(), overwrite: true }), 'invalid_arguments');
       await assertBlocked(fx.ws.editFile({ path: bad, old_string: 'a', new_string: 'b' }), 'invalid_arguments');
+      await assertBlocked(fx.ws.moveFile({ source: bad, destination: 'moved.txt' }), 'invalid_arguments');
+      await assertBlocked(fx.ws.moveFile({ source: 'real/note.txt', destination: bad }), 'invalid_arguments');
       if (bad !== undefined) {
         // list/search default an omitted path to the workspace root, but
         // reject other non-string values.
@@ -151,7 +172,11 @@ test('non-string and empty paths are rejected without touching the filesystem', 
     for (const empty of ['', '   ']) {
       await assertBlocked(fx.ws.readFile({ path: empty }), 'invalid_arguments');
       await assertBlocked(fx.ws.writeFile({ path: empty, content: 'x' }), 'invalid_arguments');
+      await assertBlocked(fx.ws.writeBytes({ path: empty, data: Buffer.from('x'), overwrite: true }), 'invalid_arguments');
+      await assertBlocked(fx.ws.writeStream({ path: empty, source: oneChunk(), overwrite: true }), 'invalid_arguments');
       await assertBlocked(fx.ws.editFile({ path: empty, old_string: 'a', new_string: 'b' }), 'invalid_arguments');
+      await assertBlocked(fx.ws.moveFile({ source: empty, destination: 'moved.txt' }), 'invalid_arguments');
+      await assertBlocked(fx.ws.moveFile({ source: 'real/note.txt', destination: empty }), 'invalid_arguments');
     }
     // Empty path is allowed for list/search and means the workspace root.
     assert.match(await fx.ws.listFiles({ path: '' }), /real\//);
@@ -218,6 +243,28 @@ test('symlink escapes and dangling symlinks are blocked for all file tools', asy
     );
     await assertBlocked(fx.ws.writeFile({ path: 'loop.txt', content: 'PWNED' }), 'outside_workspace');
 
+    async function* oneChunk() {
+      yield Buffer.from('PWNED');
+    }
+    // Moving and streaming writes refuse symlinks, dangling symlinks, loops,
+    // and paths through symlinked directories, both as sources and targets.
+    for (const link of ['out-file.txt', 'rel-file.txt', 'chain.txt', 'dangling-out.txt', 'loop.txt', 'file-in.txt', 'dir-in/note.txt']) {
+      await assertBlocked(fx.ws.moveFile({ source: link, destination: 'moved.txt' }), ['outside_workspace', 'not_found']);
+    }
+    for (const link of ['out-file.txt', 'rel-file.txt', 'dangling-out.txt', 'loop.txt', 'out-dir/new.txt', 'rel-dir/new.txt', 'dangling-dir/new.txt']) {
+      await assertBlocked(fx.ws.moveFile({ source: 'real/note.txt', destination: link, overwrite: true }), ['outside_workspace', 'not_found']);
+      await assertBlocked(fx.ws.writeBytes({ path: link, data: Buffer.from('PWNED'), overwrite: true }), 'outside_workspace');
+      await assertBlocked(fx.ws.writeStream({ path: link, source: oneChunk(), overwrite: true }), 'outside_workspace');
+    }
+    // Moving a real file onto itself through an inside symlink is still a
+    // move through a symlink and is refused.
+    await assertBlocked(
+      fx.ws.moveFile({ source: 'real/note.txt', destination: 'dir-in/note.txt', overwrite: true }),
+      ['outside_workspace', 'invalid_arguments'],
+    );
+    assert.equal(fs.existsSync(path.join(fx.root, 'moved.txt')), false);
+    assert.equal(fs.readFileSync(path.join(fx.root, 'real', 'note.txt'), 'utf8'), 'inside note\n');
+
     // Listing and searching the root must not follow symlinks or leak targets.
     const listing = await fx.ws.listFiles({ path: '' });
     assert.match(listing, /out-dir -> \[symlink, not followed\]/);
@@ -261,6 +308,8 @@ test('hard-linked files cannot be read, edited, or searched through', async (t) 
       fx.ws.editFile({ path: 'hardlink.txt', old_string: 'TOP', new_string: 'PWNED' }),
       'outside_workspace',
     );
+    await assertBlocked(fx.ws.moveFile({ source: 'hardlink.txt', destination: 'moved.txt' }), 'outside_workspace');
+    assert.equal(fs.existsSync(path.join(fx.root, 'moved.txt')), false);
     const searched = await fx.ws.searchFiles({ pattern: 'TOP-SECRET', path: '' });
     assert.match(searched, /No matches/);
     assertNoSecret(searched, 'search leaked hard-linked outside content');
@@ -327,6 +376,9 @@ test('tool dispatch enforces the same sandbox and permission gates', async () =>
       ['search_files', { pattern: 'TOP', path: '../outside' }],
       ['read_file', { path: fx.outsideSecret }],
       ['write_file', { path: path.join(fx.outside, 'pwned2.txt'), content: 'PWNED' }],
+      ['move_file', { source: '../outside/secret.txt', destination: 'pwned.txt' }],
+      ['move_file', { source: 'real/note.txt', destination: '../outside/pwned.txt' }],
+      ['move_file', { source: 'real/note.txt', destination: fx.outsideSecret, overwrite: true }],
     ];
     for (const [name, args] of attempts) {
       const result = await executeTool(name, args, context);
@@ -360,6 +412,29 @@ test('tool dispatch enforces the same sandbox and permission gates', async () =>
     });
     assert.equal(webDisabled.ok, false);
     assert.match(webDisabled.error, /disabled/i);
+
+    const webContext = { workspace: fx.ws, allowFiles: true, allowWeb: true };
+    const privateDownload = await executeTool('web_download', { url: 'http://127.0.0.1/secret', path: 'download.bin' }, webContext);
+    assert.equal(privateDownload.ok, false);
+    assert.match(privateDownload.error, /blocked|private|local/i);
+    const traversalDownload = await executeTool('web_download', { url: 'https://example.com/file.bin', path: '../outside/pwned.bin' }, webContext);
+    assert.equal(traversalDownload.ok, false);
+    assert.match(traversalDownload.error, /relative|escapes|outside/i);
+    const downloadNoFiles = await executeTool('web_download', { url: 'https://example.com/file.bin', path: 'download.bin' }, {
+      workspace: fx.ws,
+      allowFiles: false,
+      allowWeb: true,
+    });
+    assert.equal(downloadNoFiles.ok, false);
+    assert.match(downloadNoFiles.error, /File access is disabled/i);
+    const downloadNoWeb = await executeTool('web_download', { url: 'https://example.com/file.bin', path: 'download.bin' }, {
+      workspace: fx.ws,
+      allowFiles: true,
+      allowWeb: false,
+    });
+    assert.equal(downloadNoWeb.ok, false);
+    assert.match(downloadNoWeb.error, /Web search is disabled/i);
+    assert.equal(fs.existsSync(path.join(fx.root, 'download.bin')), false);
 
     const unknown = await executeTool('delete_file', { path: 'real/note.txt' }, context);
     assert.equal(unknown.ok, false);
