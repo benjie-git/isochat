@@ -899,6 +899,10 @@
     .settings-error { margin: 0; padding: 9px 11px; border-radius: 9px; background: var(--red-soft); color: var(--red); font-size: 12.5px; line-height: 1.45; }
     .modal-foot { display: flex; align-items: center; gap: 7px; padding: 17px 23px 21px; }
     .modal-foot .spacer { flex: 1; }
+    .about-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+    .about-row .about-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .update-lead { margin: 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.55; }
+    .update-lead strong { color: var(--ink); }
 
     /* ---------- Popover menu ---------- */
     .popover-menu { position: fixed; z-index: 100; display: flex; flex-direction: column; min-width: 150px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: var(--shadow-md); animation: menu-in 0.12s ease both; }
@@ -1136,6 +1140,14 @@
             </label>
           </details>
 
+          <div class="about-row">
+            <div class="about-text">
+              <span class="field-label">isochat <span id="settingsVersion">—</span></span>
+              <span class="field-help">Checks GitHub for the latest release.</span>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="checkUpdatesBtn">Check for updates</button>
+          </div>
+
           <p class="settings-error" id="settingsError" role="alert" hidden></p>
         </div>
 
@@ -1146,6 +1158,31 @@
           <button type="submit" class="btn btn-primary" id="saveSettingsBtn">Save changes</button>
         </div>
       </form>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="updateDialog" aria-labelledby="updateTitle">
+    <div class="modal-shell">
+      <div class="modal-card">
+        <div class="modal-head">
+          <div>
+            <p class="modal-kicker">Update available</p>
+            <h2 id="updateTitle">A new isochat is ready</h2>
+          </div>
+          <button type="button" class="modal-close" id="closeUpdateBtn" aria-label="Close update notice">
+            <span class="btn-icon" data-icon="x"></span>
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="update-lead">isochat <strong id="updateLatestVersion"></strong> is available on GitHub. You’re running <span id="updateCurrentVersion"></span>.</p>
+          <p class="field-help">Open the latest release page to download the new version.</p>
+        </div>
+        <div class="modal-foot">
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-ghost" id="dismissUpdateBtn">Later</button>
+          <button type="button" class="btn btn-primary" id="openUpdateReleaseBtn">Open GitHub Release</button>
+        </div>
+      </div>
     </div>
   </dialog>
 
@@ -1320,7 +1357,15 @@
         advancedDetails: $('#advancedDetails'),
         apiBaseInput: $('#apiBaseInput'),
         settingsError: $('#settingsError'),
+        settingsVersion: $('#settingsVersion'),
+        checkUpdatesBtn: $('#checkUpdatesBtn'),
         clearChatsBtn: $('#clearChatsBtn'),
+        updateDialog: $('#updateDialog'),
+        closeUpdateBtn: $('#closeUpdateBtn'),
+        dismissUpdateBtn: $('#dismissUpdateBtn'),
+        openUpdateReleaseBtn: $('#openUpdateReleaseBtn'),
+        updateLatestVersion: $('#updateLatestVersion'),
+        updateCurrentVersion: $('#updateCurrentVersion'),
         chatMenu: $('#chatMenu'),
         toastHost: $('#toastHost'),
         dropOverlay: $('#dropOverlay'),
@@ -4532,6 +4577,88 @@
       }
 
       // ---------------------------------------------------------------------
+      // App version and update checks
+      // ---------------------------------------------------------------------
+      let appVersion = '';
+      let pendingReleaseUrl = '';
+      let updateCheckInFlight = false;
+      let promptedRelease = '';
+
+      function formatVersion(version) {
+        const raw = String(version || '').trim();
+        if (!raw) return '';
+        return /^v/i.test(raw) ? raw : `v${raw}`;
+      }
+
+      function setAppVersion(version) {
+        if (!version) return;
+        appVersion = String(version);
+        if (els.settingsVersion) els.settingsVersion.textContent = formatVersion(appVersion);
+      }
+
+      async function loadAppInfo() {
+        if (!bridge || typeof bridge.appInfo !== 'function') return;
+        try {
+          const info = await bridge.appInfo();
+          if (info && info.version) setAppVersion(info.version);
+        } catch {
+          // The version is a nicety; the app still works without it.
+        }
+      }
+
+      function closeUpdateDialog() {
+        if (els.updateDialog.open) els.updateDialog.close();
+      }
+
+      function showUpdateDialog(result) {
+        pendingReleaseUrl = result.releaseUrl || '';
+        if (!pendingReleaseUrl) return;
+        els.updateLatestVersion.textContent = formatVersion(result.latestVersion);
+        els.updateCurrentVersion.textContent = formatVersion(result.currentVersion || appVersion);
+        if (!els.updateDialog.open) els.updateDialog.showModal();
+      }
+
+      async function runUpdateCheck({ manual = false } = {}) {
+        if (!bridge || typeof bridge.checkForUpdate !== 'function') {
+          if (manual) toast('Update checks are only available in the desktop app.', 'error');
+          return;
+        }
+        if (updateCheckInFlight) return;
+        updateCheckInFlight = true;
+        if (manual) {
+          els.checkUpdatesBtn.disabled = true;
+          els.checkUpdatesBtn.textContent = 'Checking…';
+        }
+        let result = null;
+        try {
+          result = await bridge.checkForUpdate();
+        } catch {
+          result = null;
+        }
+        updateCheckInFlight = false;
+        if (manual) {
+          els.checkUpdatesBtn.disabled = false;
+          els.checkUpdatesBtn.textContent = 'Check for updates';
+        }
+        if (!result || !result.ok) {
+          if (manual) toast((result && result.error) || 'Could not check for updates.', 'error');
+          return;
+        }
+        if (result.currentVersion) setAppVersion(result.currentVersion);
+        if (result.updateAvailable && result.releaseUrl) {
+          const key = `${result.latestVersion}|${result.releaseUrl}`;
+          // One automatic notice per release per launch; a manual check can open it again.
+          if (!manual && promptedRelease === key) return;
+          promptedRelease = key;
+          showUpdateDialog(result);
+          return;
+        }
+        if (manual) {
+          toast(`isochat ${formatVersion(appVersion)} is up to date.`);
+        }
+      }
+
+      // ---------------------------------------------------------------------
       // Toasts
       // ---------------------------------------------------------------------
       function toast(message, tone = 'default') {
@@ -4828,6 +4955,23 @@
           }
         });
         els.clearChatsBtn.addEventListener('click', clearAllChats);
+        els.checkUpdatesBtn.addEventListener('click', () => runUpdateCheck({ manual: true }));
+        els.closeUpdateBtn.addEventListener('click', closeUpdateDialog);
+        els.dismissUpdateBtn.addEventListener('click', closeUpdateDialog);
+        els.updateDialog.addEventListener('click', (event) => {
+          if (!event.target.closest('.modal-card')) closeUpdateDialog();
+        });
+        els.openUpdateReleaseBtn.addEventListener('click', async () => {
+          const url = pendingReleaseUrl;
+          closeUpdateDialog();
+          if (!url || !bridge || typeof bridge.openExternal !== 'function') return;
+          try {
+            const opened = await bridge.openExternal(url);
+            if (!opened) toast('Could not open the GitHub release page.', 'error');
+          } catch {
+            toast('Could not open the GitHub release page.', 'error');
+          }
+        });
         $$('.ext-link').forEach((link) => {
           link.addEventListener('click', (event) => {
             event.preventDefault();
@@ -4913,7 +5057,11 @@
         bindEvents();
         renderAll({ anchor: 'bottom' });
         autoGrow();
-        if (bridge) refreshModels();
+        if (bridge) {
+          refreshModels();
+          loadAppInfo();
+          setTimeout(() => runUpdateCheck(), 1200);
+        }
         els.input.focus();
       }
 

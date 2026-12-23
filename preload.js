@@ -89,4 +89,8 @@ contextBridge.exposeInMainWorld('isochat', {
   appInfo() {
     return ipcRenderer.invoke('app:info');
   },
+
+  checkForUpdate() {
+    return ipcRenderer.invoke('app:check-update');
+  },
 });

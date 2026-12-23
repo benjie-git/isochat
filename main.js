@@ -7,6 +7,7 @@ const { pathToFileURL, fileURLToPath } = require('node:url');
 const { extractPdf, PdfError } = require('./lib/pdf');
 const { Workspace, resolveWorkspaceInput, inspectWorkspaceInput } = require('./lib/workspace');
 const { getToolDefinitions, executeTool } = require('./lib/tools');
+const { checkForUpdate } = require('./lib/update');
 
 const DEFAULT_API_BASE = 'https://api.isoquant.ai/v1';
 const BLOCKED_OPEN_EXTENSIONS = new Set([
@@ -593,6 +594,11 @@ ipcMain.handle('app:info', (event) => {
     platform: process.platform,
     electron: process.versions.electron,
   };
+});
+
+ipcMain.handle('app:check-update', async (event) => {
+  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+  return checkForUpdate({ currentVersion: app.getVersion() });
 });
 
 ipcMain.handle('key:load', (event) => {
