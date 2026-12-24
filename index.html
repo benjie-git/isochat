@@ -1151,9 +1151,9 @@
         <div class="empty-state" id="emptyState">
           <div class="empty-inner">
             <div class="hero-mark" data-icon="mark"></div>
-            <p class="empty-eyebrow">Local desktop chat for Isoquant</p>
+            <p class="empty-eyebrow">Desktop chat for Isoquant</p>
             <h2 class="empty-title">Where should we begin?</h2>
-            <p class="empty-sub" id="emptySub">Add your Isoquant API key to start. Everything stays on this device.</p>
+            <p class="empty-sub" id="emptySub">Add your Isoquant API key to start.</p>
 
             <div class="setup-card" id="setupCard" hidden>
               <span class="setup-icon" data-icon="key"></span>
@@ -3256,8 +3256,8 @@
         const hasKey = Boolean(state.settings.hasKey);
         els.setupCard.hidden = hasKey;
         els.emptySub.textContent = hasKey
-          ? 'Pick a model, ask anything, or bring in a file. Everything stays on this device.'
-          : 'Add your Isoquant API key to start. Everything stays on this device.';
+          ? 'Pick a model, ask anything, or bring a file. Zero Data Retention servers.'
+          : 'Add your Isoquant API key to start. Zero Data Retention servers.';
       }
 
       // ---------------------------------------------------------------------
