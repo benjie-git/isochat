@@ -101,6 +101,51 @@ test('checkSyntax reports useful HTML validation, CSV quote, override, and trunc
   assert.match(formatSyntaxResult('table.csv', truncated), new RegExp(`Diagnostics truncated after ${MAX_DIAGNOSTICS}`));
 });
 
+test('checkSyntax validates inline HTML scripts and styles with file-relative positions', () => {
+  const valid = [
+    '<!DOCTYPE html>',
+    '<html lang="en"><head><title>Hello</title><style>body { color: #123; }</style></head>',
+    '<body><script>const value = 1;</script>',
+    '<script type="module">export const answer = 42;</script>',
+    '<script type="application/json">{"ok": true}</script>',
+    '<script src="app.js">const ignored = ;</script>',
+    '</body></html>',
+  ].join('\n');
+  const validResult = check('page.html', valid);
+  assert.equal(validResult.errorCount, 0, JSON.stringify(validResult.diagnostics));
+
+  const badScript = [
+    '<!DOCTYPE html>',
+    '<html lang="en"><head><title>Hello</title></head>',
+    '<body>',
+    '<script>',
+    '  const ok = 1;',
+    '  const broken = ;',
+    '</script>',
+    '</body></html>',
+  ].join('\n');
+  const script = check('page.html', badScript);
+  assert.equal(script.errorCount, 1);
+  assert.equal(script.diagnostics[0].line, 6);
+  assert.ok(script.diagnostics[0].column > 1);
+  assert.match(script.diagnostics[0].message, /Inline script/);
+  assert.match(script.diagnostics[0].code, /^html-inline-script:/);
+
+  const badStyle = [
+    '<!DOCTYPE html>',
+    '<html lang="en"><head><title>Hello</title>',
+    '<style>',
+    'body {',
+    '  color: red;',
+    '</style>',
+    '</head><body></body></html>',
+  ].join('\n');
+  const style = check('page.html', badStyle);
+  assert.ok(style.errorCount > 0);
+  assert.ok(style.diagnostics.some((item) => item.line >= 4 && /Inline style/.test(item.message)));
+  assert.ok(style.diagnostics.some((item) => /^html-inline-style:/.test(item.code || '')));
+});
+
 test('check_syntax tool reads workspace files, enforces file access, size, UTF-8, and sandbox checks', async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'isochat-syntax-'));
   try {
