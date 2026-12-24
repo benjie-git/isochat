@@ -245,13 +245,15 @@
     }
     .chat-rename-input:focus { border-color: var(--accent); }
 
-    .sidebar-foot { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--sidebar-line); }
+    .sidebar-foot { display: flex; gap: 8px; padding-top: 12px; border-top: 1px solid var(--sidebar-line); }
     .side-settings {
       display: flex;
+      flex: 1 1 0;
       align-items: center;
-      gap: 10px;
-      width: 100%;
-      padding: 10px 11px;
+      justify-content: center;
+      gap: 8px;
+      min-width: 0;
+      padding: 10px 8px;
       border: 0;
       border-radius: 11px;
       background: transparent;
@@ -555,6 +557,9 @@
       display: flex;
       align-items: center;
       gap: 7px;
+      width: 100%;
+      min-width: 0;
+      box-sizing: border-box;
       padding: 6px 9px;
       list-style: none;
       cursor: pointer;
@@ -563,6 +568,7 @@
     }
     .tool-card > summary::-webkit-details-marker { display: none; }
     .tool-card > summary:hover { background: rgba(28, 29, 25, 0.03); }
+    .tool-card > summary > * { pointer-events: none; }
     .tool-card .tc-name { flex: none; font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--ink); }
     .tool-card .tc-arg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--mono); font-size: 11px; }
     .tool-card .tc-status { flex: none; color: var(--muted); font-size: 10.5px; font-weight: 600; }
@@ -629,15 +635,18 @@
     .typing-dots i:nth-child(3) { animation-delay: 0.32s; }
     @keyframes bounce { 0%, 70%, 100% { transform: translateY(0); opacity: 0.45; } 35% { transform: translateY(-4px); opacity: 1; } }
 
-    .msg-note { display: flex; align-items: center; gap: 6px; margin-top: 9px; color: var(--muted); font-size: 12px; }
+    .msg-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 9px; color: var(--muted); font-size: 12px; }
     .msg-note.has-error { display: block; }
-    .msg-note.warn { color: #996416; }
+    .msg-note.warn { flex-wrap: wrap; color: #996416; }
+    .msg-note .btn { height: 27px; padding: 0 9px; font-size: 11.5px; border-radius: 7px; }
 
     .compaction-marker { width: 100%; max-width: 720px; margin: 0 auto; }
     .compaction-marker details { width: 100%; border: 1px solid var(--line); border-radius: 12px; background: rgba(28, 29, 25, 0.025); color: var(--muted); font-size: 12px; }
     .compaction-marker summary { display: flex; align-items: center; gap: 7px; padding: 8px 12px; cursor: pointer; list-style: none; font-weight: 600; user-select: none; }
     .compaction-marker summary::-webkit-details-marker { display: none; }
-    .compaction-marker summary::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); opacity: 0.7; }
+    .compaction-marker summary::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); opacity: 0.7; }
+    .compaction-title { min-width: 0; }
+    .compaction-toggle { margin-left: auto; flex: none; height: 24px; padding: 0 7px; font-size: 11.5px; border-radius: 7px; }
     .compaction-marker-body { padding: 0 12px 11px; }
     .compaction-summary-text { padding-top: 9px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 12.5px; line-height: 1.58; white-space: pre-wrap; overflow-wrap: anywhere; }
     .compaction-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
@@ -695,6 +704,57 @@
       background: linear-gradient(180deg, rgba(245, 243, 238, 0), var(--bg) 24%);
     }
     .composer-inner { width: 100%; margin: 0 auto; }
+    .skill-bar { display: flex; align-items: center; margin-bottom: 8px; }
+    .skill-pill {
+      display: inline-flex;
+      align-items: center;
+      max-width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.55);
+      transition: border-color 0.12s ease, background 0.12s ease;
+    }
+    .skill-pill:hover { border-color: var(--line-strong); background: var(--bg-elev); }
+    .skill-pill.active { border-color: rgba(255, 90, 47, 0.32); background: var(--accent-soft); }
+    .skill-pill.active:hover { border-color: rgba(255, 90, 47, 0.45); background: var(--accent-soft); }
+    .skill-picker-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      height: 30px;
+      padding: 0 11px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: color 0.12s ease;
+    }
+    .skill-pill:hover .skill-picker-btn { color: var(--ink-2); }
+    .skill-pill.active .skill-picker-btn { padding-right: 6px; color: var(--accent-ink); }
+    .skill-picker-btn .btn-icon { flex: none; width: 14px; height: 14px; }
+    .skill-picker-btn span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .skill-clear-btn {
+      display: grid;
+      flex: none;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      margin-right: 3px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--accent-ink);
+      cursor: pointer;
+    }
+    .skill-clear-btn:hover { background: rgba(255, 90, 47, 0.16); color: var(--accent-ink); }
+    .skill-clear-btn[hidden] { display: none; }
+    .skill-clear-btn .btn-icon { width: 11px; height: 11px; }
     .attachment-tray { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 9px; }
     .attachment-chip {
       position: relative;
@@ -857,6 +917,7 @@
     .modal-head h2 { margin: 0; font-family: var(--serif); font-size: 29px; font-weight: 500; line-height: 1.1; letter-spacing: -0.02em; }
     .modal-close { display: grid; flex: none; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
     .modal-close:hover { background: rgba(28, 29, 25, 0.06); color: var(--ink); }
+    .modal-close > * { pointer-events: none; }
     .modal-close .btn-icon { width: 16px; height: 16px; }
     .modal-body { display: flex; flex-direction: column; gap: 17px; padding: 20px 23px 8px; }
     .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -883,8 +944,23 @@
       -webkit-appearance: none;
       cursor: pointer;
     }
-    .field input:focus, .field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 90, 47, 0.12); }
-    .field input::placeholder { color: #aaa69c; }
+    .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 90, 47, 0.12); }
+    .field input::placeholder, .field textarea::placeholder { color: #aaa69c; }
+    .field textarea {
+      width: 100%;
+      min-height: 88px;
+      padding: 10px 12px;
+      border: 1px solid var(--line-strong);
+      border-radius: 11px;
+      outline: 0;
+      background: #fff;
+      color: var(--ink);
+      font: inherit;
+      font-size: 13.5px;
+      line-height: 1.5;
+      resize: vertical;
+      transition: border-color 0.14s ease, box-shadow 0.14s ease;
+    }
     .field-help { color: var(--muted); font-size: 11.5px; line-height: 1.52; }
     .field-help a { color: var(--accent-ink); font-weight: 600; text-decoration: none; cursor: pointer; }
     .field-help a:hover { text-decoration: underline; }
@@ -925,6 +1001,48 @@
     .about-row .about-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .update-lead { margin: 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.55; }
     .update-lead strong { color: var(--ink); }
+
+    /* ---------- Skills ---------- */
+    .skill-modal-card { width: min(580px, 100%); }
+    #skillsListView[hidden], #skillEditor[hidden] { display: none; }
+    .skill-list { display: flex; flex-direction: column; gap: 9px; }
+    .skill-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 12px 13px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: #fff;
+      transition: border-color 0.12s ease, background 0.12s ease;
+    }
+    .skill-card:hover { border-color: var(--line-strong); }
+    .skill-card.selected { border-color: rgba(255, 90, 47, 0.45); background: var(--accent-soft); }
+    .skill-card.no-skill { border-style: dashed; background: transparent; }
+    .skill-card.no-skill.selected { border-style: solid; border-color: var(--line-strong); background: #f7f5f0; }
+    .skill-card.no-skill .skill-card-name { color: var(--muted); }
+    .skill-card.no-skill.selected .skill-card-name { color: var(--ink-2); }
+    .skill-card.no-skill .skill-selected-mark { color: var(--ink-2); }
+    .skill-card-main {
+      flex: 1;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+    .skill-card-main:hover .skill-card-name { color: var(--accent-ink); }
+    .skill-card-top { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+    .skill-card-name { color: var(--ink); font-size: 13.5px; font-weight: 650; transition: color 0.12s ease; }
+    .skill-selected-mark { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; color: var(--accent-ink); font-size: 10.5px; font-weight: 700; }
+    .skill-selected-mark svg { display: block; width: 12px; height: 12px; }
+    .skill-card-desc { margin: 4px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+    .skill-card-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 5px; max-width: 40%; }
+    .skill-card-actions .btn { height: 27px; padding: 0 8px; font-size: 11.5px; border-radius: 7px; }
+    .skill-card-actions .btn-danger-ghost { color: #a04430; }
 
     /* ---------- Popover menu ---------- */
     .popover-menu { position: fixed; z-index: 100; display: flex; flex-direction: column; min-width: 150px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: var(--shadow-md); animation: menu-in 0.12s ease both; }
@@ -1014,6 +1132,10 @@
           <span class="btn-icon" data-icon="sliders"></span>
           <span>Settings</span>
         </button>
+        <button type="button" class="side-settings" id="skillsBtnSide" title="Manage skills">
+          <span class="btn-icon" data-icon="sparkle"></span>
+          <span>Skills</span>
+        </button>
       </div>
     </aside>
 
@@ -1077,8 +1199,22 @@
 
       <footer class="composer-wrap">
         <div class="composer-inner">
+          <div class="skill-bar" id="skillBar">
+            <div class="skill-pill" id="skillPill">
+              <button type="button" class="skill-picker-btn" id="skillPickerBtn" title="Choose a skill for this chat">
+                <span class="btn-icon" data-icon="sparkle"></span>
+                <span id="skillPickerLabel">Use a skill</span>
+              </button>
+              <button type="button" class="skill-clear-btn" id="clearSkillBtn" aria-label="Remove skill from this chat" title="Remove skill from this chat" hidden>
+                <span class="btn-icon" data-icon="x"></span>
+              </button>
+            </div>
+          </div>
           <div class="attachment-tray" id="attachmentTray" aria-label="Attachments"></div>
           <div class="composer" id="composer">
+            <button type="button" class="composer-icon skill-quick-btn" id="skillQuickBtn" aria-label="Choose a skill for this chat" title="Choose a skill for this chat">
+              <span class="btn-icon" data-icon="sparkle"></span>
+            </button>
             <button type="button" class="composer-icon" id="attachBtn" aria-label="Attach files" title="Attach images, PDFs, or text files">
               <span class="btn-icon" data-icon="paperclip"></span>
             </button>
@@ -1193,6 +1329,62 @@
     </div>
   </dialog>
 
+  <dialog class="modal" id="skillsDialog" aria-labelledby="skillsTitle">
+    <div class="modal-shell">
+      <div class="modal-card skill-modal-card">
+        <div class="modal-head">
+          <div>
+            <p class="modal-kicker">For this chat</p>
+            <h2 id="skillsTitle">Skills</h2>
+          </div>
+          <button type="button" class="modal-close" id="closeSkillsBtn" aria-label="Close skills" title="Close skills">
+            <span class="btn-icon" data-icon="x"></span>
+          </button>
+        </div>
+
+        <div id="skillsListView">
+          <div class="modal-body">
+            <p class="field-help">Choose one skill for this chat, or edit your library. Skills stay on this device and can be changed or deleted at any time.</p>
+            <div class="skill-list" id="skillsList"></div>
+          </div>
+          <div class="modal-foot">
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-primary" id="newSkillBtn" title="Create a new skill">New skill</button>
+            <button type="button" class="btn btn-ghost" id="closeSkillsFootBtn" title="Close skills">Done</button>
+          </div>
+        </div>
+
+        <form id="skillEditor" hidden novalidate>
+          <div class="modal-body">
+            <input type="hidden" id="skillEditId">
+            <label class="field">
+              <span class="field-label">Name</span>
+              <input type="text" id="skillNameInput" maxlength="80" placeholder="e.g. Rowing coach" autocomplete="off">
+              <span class="field-help">Shown in the skill picker.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Short description</span>
+              <input type="text" id="skillDescriptionInput" maxlength="240" placeholder="What should this skill help with?" autocomplete="off">
+            </label>
+            <label class="field">
+              <span class="field-label">Instructions</span>
+              <textarea id="skillInstructionsInput" rows="9" maxlength="20000" placeholder="Explain how the assistant should help when this skill is active. Include tone, process, what to check, and what to avoid."></textarea>
+              <span class="field-help">These instructions are sent to the model when the skill is active. They cannot change tool permissions or app safety rules.</span>
+            </label>
+            <p class="settings-error" id="skillEditorError" role="alert" hidden></p>
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn btn-danger-ghost" id="deleteSkillBtn" title="Delete this skill" hidden>Delete</button>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-secondary" id="duplicateSkillBtn" title="Duplicate this skill and edit the copy" hidden>Duplicate</button>
+            <button type="button" class="btn btn-ghost" id="cancelSkillEditBtn" title="Cancel editing and return to skills">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="saveSkillBtn" title="Save this skill">Save skill</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
   <dialog class="modal" id="updateDialog" aria-labelledby="updateTitle">
     <div class="modal-shell">
       <div class="modal-card">
@@ -1237,6 +1429,7 @@
     </div>
   </div>
 
+  <script src="starter-skills.js"></script>
   <script>
     (() => {
       'use strict';
@@ -1258,15 +1451,20 @@
         'Do not invent details, do not answer the conversation, and do not include meta commentary. If an existing summary is supplied, merge it with the new transcript into one unified summary without losing still-relevant details.',
       ].join(' ');
       const MAX_TOKENS = 16384;
-      const MAX_CONTINUATIONS = 4;
+      const MAX_CONTINUATIONS = 16;
       const MAX_ATTACHMENTS = 6;
-      const MAX_TOOL_ROUNDS = 64;
+      const MAX_TOOL_ROUNDS = 256;
       const MAX_TOOL_RESULT_CHARS = 100000;
       const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
       const MAX_TEXT_BYTES = 256 * 1024;
       const MAX_PDF_BYTES = 25 * 1024 * 1024;
       const SETTINGS_KEY = 'isochat.settings.v1';
+      const SKILLS_KEY = 'isochat.skills.v1';
+      const SKILLS_SEEDED_KEY = 'isochat.skills.seeded.v1';
       const NEW_CHAT_DRAFT_KEY = 'isochat.newChatDraft.v1';
+      const MAX_SKILL_NAME = 80;
+      const MAX_SKILL_DESCRIPTION = 240;
+      const MAX_SKILL_INSTRUCTIONS = 20000;
       const DB_NAME = 'isochat';
       const DB_VERSION = 1;
       const STORE = 'chats';
@@ -1372,6 +1570,7 @@
         newChatKbd: $('#newChatKbd'),
         brandBtn: $('#brandBtn'),
         settingsBtnSide: $('#settingsBtnSide'),
+        skillsBtnSide: $('#skillsBtnSide'),
         menuBtn: $('#menuBtn'),
         sidebarScrim: $('#sidebarScrim'),
         modelSelect: $('#modelSelect'),
@@ -1387,8 +1586,14 @@
         input: $('#input'),
         sendBtn: $('#sendBtn'),
         stopBtn: $('#stopBtn'),
+        skillBar: $('#skillBar'),
+        skillQuickBtn: $('#skillQuickBtn'),
         attachBtn: $('#attachBtn'),
         attachmentTray: $('#attachmentTray'),
+        skillPill: $('#skillPill'),
+        skillPickerBtn: $('#skillPickerBtn'),
+        skillPickerLabel: $('#skillPickerLabel'),
+        clearSkillBtn: $('#clearSkillBtn'),
         fileInput: $('#fileInput'),
         composerMeta: $('#composerMeta'),
         jumpBtn: $('#jumpBtn'),
@@ -1407,6 +1612,22 @@
         settingsVersion: $('#settingsVersion'),
         checkUpdatesBtn: $('#checkUpdatesBtn'),
         clearChatsBtn: $('#clearChatsBtn'),
+        skillsDialog: $('#skillsDialog'),
+        closeSkillsBtn: $('#closeSkillsBtn'),
+        skillsListView: $('#skillsListView'),
+        skillsList: $('#skillsList'),
+        newSkillBtn: $('#newSkillBtn'),
+        closeSkillsFootBtn: $('#closeSkillsFootBtn'),
+        skillEditor: $('#skillEditor'),
+        skillEditId: $('#skillEditId'),
+        skillNameInput: $('#skillNameInput'),
+        skillDescriptionInput: $('#skillDescriptionInput'),
+        skillInstructionsInput: $('#skillInstructionsInput'),
+        skillEditorError: $('#skillEditorError'),
+        deleteSkillBtn: $('#deleteSkillBtn'),
+        duplicateSkillBtn: $('#duplicateSkillBtn'),
+        cancelSkillEditBtn: $('#cancelSkillEditBtn'),
+        saveSkillBtn: $('#saveSkillBtn'),
         updateDialog: $('#updateDialog'),
         closeUpdateBtn: $('#closeUpdateBtn'),
         dismissUpdateBtn: $('#dismissUpdateBtn'),
@@ -1469,6 +1690,8 @@
         models: FALLBACK_MODELS.map((m) => ({ ...m })),
         activeId: null,
         newChatDraft: '',
+        skills: [],
+        newChatSkillId: null,
         streams: new Map(),
         compactions: new Map(),
         expandedCompactions: new Set(),
@@ -1500,6 +1723,377 @@
 
       function modelById(id) {
         return state.models.find((model) => model.id === id) || null;
+      }
+
+      // ---------------------------------------------------------------------
+      // Skills (local library seeded from starter-skills.js when never seeded or empty)
+      // ---------------------------------------------------------------------
+      function normalizeSkillText(value, max) {
+        const text = String(value ?? '').replace(/\r\n?/g, '\n').trim();
+        return text.length > max ? text.slice(0, max).trimEnd() : text;
+      }
+
+      function sanitizeSkill(raw) {
+        if (!raw || typeof raw !== 'object') return null;
+        const id = typeof raw.id === 'string' ? raw.id.trim().slice(0, 160) : '';
+        const name = clampText(raw.name, MAX_SKILL_NAME);
+        const instructions = normalizeSkillText(raw.instructions, MAX_SKILL_INSTRUCTIONS);
+        if (!id || !name || !instructions) return null;
+        const description = clampText(raw.description, MAX_SKILL_DESCRIPTION);
+        const now = Date.now();
+        const createdAt = Number.isFinite(Number(raw.createdAt)) && Number(raw.createdAt) > 0 ? Math.floor(Number(raw.createdAt)) : now;
+        const updatedAt = Number.isFinite(Number(raw.updatedAt)) && Number(raw.updatedAt) > 0 ? Math.floor(Number(raw.updatedAt)) : createdAt;
+        return { id, name, description, instructions, createdAt, updatedAt };
+      }
+
+      function loadSeedSkills() {
+        const rawList = Array.isArray(window.ISOCHAT_STARTER_SKILLS) ? window.ISOCHAT_STARTER_SKILLS : [];
+        const seen = new Set();
+        const skills = [];
+        rawList.forEach((raw, index) => {
+          const item = raw && typeof raw === 'object' ? { ...raw } : null;
+          if (!item) return;
+          if (typeof item.id !== 'string' || !item.id.trim()) item.id = `skill-seed-${index + 1}`;
+          const skill = sanitizeSkill(item);
+          if (!skill || seen.has(skill.id)) return;
+          seen.add(skill.id);
+          skills.push(skill);
+        });
+        return skills;
+      }
+
+      function persistSkills(skills) {
+        try {
+          localStorage.setItem(SKILLS_KEY, JSON.stringify(skills.map((skill) => ({
+            id: skill.id,
+            name: skill.name,
+            description: skill.description,
+            instructions: skill.instructions,
+            createdAt: skill.createdAt,
+            updatedAt: skill.updatedAt,
+          }))));
+          return true;
+        } catch {
+          toast('Could not save skills locally.', 'error');
+          return false;
+        }
+      }
+
+      function loadSkills() {
+        let rawList = [];
+        let seeded = false;
+        try {
+          const stored = localStorage.getItem(SKILLS_KEY);
+          if (stored !== null) rawList = JSON.parse(stored);
+          seeded = localStorage.getItem(SKILLS_SEEDED_KEY) === '1';
+        } catch {
+          rawList = [];
+        }
+        if (!Array.isArray(rawList)) rawList = [];
+        const seen = new Set();
+        const skills = [];
+        for (const raw of rawList) {
+          const skill = sanitizeSkill(raw);
+          if (!skill) continue;
+          if (seen.has(skill.id)) skill.id = uid('skill');
+          if (seen.has(skill.id)) continue;
+          seen.add(skill.id);
+          skills.push(skill);
+        }
+        if (!seeded || !skills.length) {
+          let added = false;
+          for (const seed of loadSeedSkills()) {
+            if (seen.has(seed.id)) continue;
+            seen.add(seed.id);
+            skills.push(seed);
+            added = true;
+          }
+          if (added || !seeded) {
+            if (persistSkills(skills)) {
+              try {
+                localStorage.setItem(SKILLS_SEEDED_KEY, '1');
+              } catch {
+                // The skills themselves were saved; if the marker cannot be
+                // written, a later launch may simply skip duplicate seed ids.
+              }
+            }
+          }
+        }
+        return skills;
+      }
+
+      function saveSkills() {
+        return persistSkills(state.skills);
+      }
+
+      function getAllSkills() {
+        return state.skills;
+      }
+
+      function getSkillById(id) {
+        if (typeof id !== 'string' || !id) return null;
+        return state.skills.find((skill) => skill.id === id) || null;
+      }
+
+      function activeSkillId() {
+        const chat = activeChat();
+        return chat ? (typeof chat.skillId === 'string' ? chat.skillId : '') : (state.newChatSkillId || '');
+      }
+
+      function activeSkill() {
+        return getSkillById(activeSkillId());
+      }
+
+      function setActiveSkill(id) {
+        const skill = getSkillById(id);
+        const chat = activeChat();
+        if (chat) {
+          if (skill) chat.skillId = skill.id;
+          else delete chat.skillId;
+          chat.updatedAt = Date.now();
+          saveChat(chat);
+        } else {
+          state.newChatSkillId = skill ? skill.id : null;
+        }
+        updateSkillUi();
+        updateEmptyState();
+        updateComposerMeta();
+      }
+
+      function updateSkillUi() {
+        const skill = activeSkill();
+        els.skillBar.hidden = !skill;
+        els.skillQuickBtn.hidden = Boolean(skill);
+        els.skillPill.classList.toggle('active', Boolean(skill));
+        els.skillPickerBtn.title = skill ? `Change skill (currently ${skill.name})` : 'Choose a skill for this chat';
+        els.skillPickerLabel.textContent = skill ? `Skill: ${skill.name}` : 'Use a skill';
+        els.clearSkillBtn.hidden = !skill;
+      }
+
+      function renderSkillsList() {
+        els.skillsList.innerHTML = '';
+        const currentId = activeSkillId();
+        const skills = getAllSkills();
+        if (!skills.length) {
+          const empty = document.createElement('p');
+          empty.className = 'field-help';
+          empty.textContent = 'No skills yet. Use New skill to create one.';
+          els.skillsList.appendChild(empty);
+        }
+        const appendSelectedMark = (top) => {
+          const mark = document.createElement('span');
+          mark.className = 'skill-selected-mark';
+          mark.innerHTML = ICONS.check;
+          mark.append(document.createTextNode('Selected'));
+          top.appendChild(mark);
+        };
+        for (const skill of skills) {
+          const selected = skill.id === currentId;
+          const card = document.createElement('div');
+          card.className = `skill-card${selected ? ' selected' : ''}`;
+          const main = document.createElement('button');
+          main.type = 'button';
+          main.className = 'skill-card-main';
+          main.dataset.skillAction = 'use';
+          main.dataset.skillId = skill.id;
+          main.title = selected ? `${skill.name} is selected for this chat` : `Use the ${skill.name} skill for this chat`;
+          const top = document.createElement('div');
+          top.className = 'skill-card-top';
+          const name = document.createElement('span');
+          name.className = 'skill-card-name';
+          name.textContent = skill.name;
+          top.appendChild(name);
+          if (selected) appendSelectedMark(top);
+          const desc = document.createElement('p');
+          desc.className = 'skill-card-desc';
+          desc.textContent = skill.description || 'No description yet.';
+          main.append(top, desc);
+
+          const actions = document.createElement('div');
+          actions.className = 'skill-card-actions';
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.className = 'btn btn-ghost btn-sm';
+          edit.dataset.skillAction = 'edit';
+          edit.dataset.skillId = skill.id;
+          edit.textContent = 'Edit';
+          edit.title = `Edit ${skill.name}`;
+          actions.appendChild(edit);
+          card.append(main, actions);
+          els.skillsList.appendChild(card);
+        }
+
+        const noSkillSelected = !getSkillById(currentId);
+        const noSkillCard = document.createElement('div');
+        noSkillCard.className = `skill-card no-skill${noSkillSelected ? ' selected' : ''}`;
+        const noSkillMain = document.createElement('button');
+        noSkillMain.type = 'button';
+        noSkillMain.className = 'skill-card-main';
+        noSkillMain.dataset.skillAction = 'use';
+        noSkillMain.dataset.skillId = '';
+        noSkillMain.title = noSkillSelected ? 'No skill is selected for this chat' : 'Chat without a skill';
+        const noSkillTop = document.createElement('div');
+        noSkillTop.className = 'skill-card-top';
+        const noSkillName = document.createElement('span');
+        noSkillName.className = 'skill-card-name';
+        noSkillName.textContent = 'No skill';
+        noSkillTop.appendChild(noSkillName);
+        if (noSkillSelected) appendSelectedMark(noSkillTop);
+        const noSkillDesc = document.createElement('p');
+        noSkillDesc.className = 'skill-card-desc';
+        noSkillDesc.textContent = 'Chat without a skill.';
+        noSkillMain.append(noSkillTop, noSkillDesc);
+        noSkillCard.appendChild(noSkillMain);
+        els.skillsList.appendChild(noSkillCard);
+      }
+
+      function openSkillsDialog() {
+        closeChatMenu();
+        closeSidebar();
+        renderSkillsList();
+        closeSkillEditor();
+        if (!els.skillsDialog.open) els.skillsDialog.showModal();
+      }
+
+      function closeSkillsDialog() {
+        if (els.skillsDialog.open) els.skillsDialog.close();
+      }
+
+      function showSkillEditorError(message) {
+        els.skillEditorError.textContent = message;
+        els.skillEditorError.hidden = !message;
+      }
+
+      function openSkillEditor(skill = null) {
+        els.skillsListView.hidden = true;
+        els.skillEditor.hidden = false;
+        showSkillEditorError('');
+        const source = skill || null;
+        els.skillEditId.value = source ? source.id : '';
+        els.skillNameInput.value = source ? source.name : '';
+        els.skillDescriptionInput.value = source ? source.description : '';
+        els.skillInstructionsInput.value = source ? source.instructions : '';
+        els.deleteSkillBtn.hidden = !source;
+        els.duplicateSkillBtn.hidden = !source;
+        setTimeout(() => els.skillNameInput.focus(), 20);
+      }
+
+      function closeSkillEditor() {
+        showSkillEditorError('');
+        els.skillEditor.hidden = true;
+        els.skillsListView.hidden = false;
+        renderSkillsList();
+      }
+
+      function handleSkillEditorSubmit(event) {
+        event.preventDefault();
+        showSkillEditorError('');
+        const name = clampText(els.skillNameInput.value, MAX_SKILL_NAME);
+        const description = clampText(els.skillDescriptionInput.value, MAX_SKILL_DESCRIPTION);
+        const instructions = normalizeSkillText(els.skillInstructionsInput.value, MAX_SKILL_INSTRUCTIONS);
+        if (!name) {
+          showSkillEditorError('Give the skill a name.');
+          els.skillNameInput.focus();
+          return;
+        }
+        if (!instructions) {
+          showSkillEditorError('Add instructions describing how this skill should help.');
+          els.skillInstructionsInput.focus();
+          return;
+        }
+        const editId = els.skillEditId.value;
+        const existing = editId ? state.skills.find((skill) => skill.id === editId) : null;
+        const now = Date.now();
+        if (existing) {
+          existing.name = name;
+          existing.description = description;
+          existing.instructions = instructions;
+          existing.updatedAt = now;
+        } else {
+          state.skills.push({
+            id: uid('skill'),
+            name,
+            description,
+            instructions,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+        if (!saveSkills()) return;
+        closeSkillEditor();
+        renderSkillsList();
+        updateSkillUi();
+        updateEmptyState();
+        updateComposerMeta();
+        toast(existing ? 'Skill updated.' : 'Skill created.');
+      }
+
+      function deleteSkill(id) {
+        const skill = state.skills.find((item) => item.id === id);
+        if (!skill) return false;
+        if (!window.confirm(`Delete “${skill.name}”? Chats using it will continue without a skill.`)) return false;
+        state.skills = state.skills.filter((item) => item.id !== id);
+        if (!saveSkills()) return false;
+        let changedChat = null;
+        for (const chat of state.chats) {
+          if (chat.skillId === id) {
+            delete chat.skillId;
+            chat.updatedAt = Date.now();
+            saveChat(chat);
+            if (chat.id === state.activeId) changedChat = chat;
+          }
+        }
+        if (state.newChatSkillId === id) state.newChatSkillId = null;
+        renderSkillsList();
+        updateSkillUi();
+        updateEmptyState();
+        if (changedChat) updateComposerMeta();
+        toast('Skill deleted.');
+        return true;
+      }
+
+      function nextDuplicateSkillName(base) {
+        const stem = String(base || 'Skill').trim() || 'Skill';
+        const build = (suffix) => {
+          const room = Math.max(1, MAX_SKILL_NAME - suffix.length);
+          const kept = stem.length <= room ? stem : clampText(stem, room);
+          return `${kept}${suffix}`;
+        };
+        let name = build(' copy');
+        let n = 2;
+        while (state.skills.some((skill) => skill.name === name)) {
+          name = build(` copy ${n}`);
+          n += 1;
+        }
+        return name;
+      }
+
+      function duplicateSkill(id) {
+        const source = state.skills.find((item) => item.id === id);
+        if (!source) return false;
+        const now = Date.now();
+        const formName = clampText(els.skillNameInput.value, MAX_SKILL_NAME);
+        const formDescription = clampText(els.skillDescriptionInput.value, MAX_SKILL_DESCRIPTION);
+        const formInstructions = normalizeSkillText(els.skillInstructionsInput.value, MAX_SKILL_INSTRUCTIONS);
+        const copy = {
+          id: uid('skill'),
+          name: nextDuplicateSkillName(formName || source.name),
+          description: formDescription,
+          instructions: formInstructions || source.instructions,
+          createdAt: now,
+          updatedAt: now,
+        };
+        state.skills.push(copy);
+        if (!saveSkills()) {
+          state.skills = state.skills.filter((item) => item.id !== copy.id);
+          return false;
+        }
+        openSkillEditor(copy);
+        updateSkillUi();
+        updateEmptyState();
+        updateComposerMeta();
+        toast('Skill duplicated.');
+        return true;
       }
 
       // ---------------------------------------------------------------------
@@ -2070,6 +2664,7 @@
           createdAt: Number(raw.createdAt) || now,
           updatedAt: Number(raw.updatedAt) || Number(raw.createdAt) || now,
           draft: typeof raw.draft === 'string' ? raw.draft : '',
+          ...(typeof raw.skillId === 'string' && raw.skillId.trim() ? { skillId: raw.skillId.trim().slice(0, 160) } : {}),
           messages,
           ...(compaction ? { compaction } : {}),
         };
@@ -2387,6 +2982,7 @@
         renderSidebar();
         renderHeader();
         renderMessages({ anchor });
+        updateSkillUi();
         updateEmptyState();
         syncHeaderControls();
         syncComposerFromDraft();
@@ -2404,6 +3000,7 @@
       function startNewChat() {
         flushChatDraftSave();
         state.activeId = null;
+        state.newChatSkillId = null;
         state.editingChatId = null;
         closeChatMenu();
         closeSidebar();
@@ -3014,7 +3611,7 @@
           list.className = 'tool-list';
           for (const item of group) {
             const callId = item.id || '';
-            list.appendChild(createToolCard(item, cardOpen.has(callId) ? cardOpen.get(callId) : Boolean(item.isError)));
+            list.appendChild(createToolCard(item, cardOpen.has(callId) ? cardOpen.get(callId) : false));
           }
           container.appendChild(list);
         }
@@ -3105,35 +3702,43 @@
           md.innerHTML = msg.content ? renderMarkdown(msg.content) : '';
 
           const hasToolCalls = Boolean(msg.toolCalls && msg.toolCalls.length);
+          const addContinueButton = () => {
+            if (!isLast) return;
+            const resume = document.createElement('button');
+            resume.type = 'button';
+            resume.className = 'btn btn-secondary btn-sm btn-continue';
+            resume.textContent = 'Continue';
+            resume.title = 'Continue generating from where the reply stopped';
+            note.appendChild(resume);
+          };
           if (msg.error) {
             note.hidden = false;
             note.classList.add('has-error');
             note.appendChild(buildErrorCard(msg.error, isLast));
-          } else if (msg.toolLimit) {
+          } else if (msg.toolLimit || msg.finishReason === 'length') {
             note.hidden = false;
             note.classList.add('warn');
             note.innerHTML = ICONS.alert;
             const label = document.createElement('span');
-            label.textContent = `Stopped after reaching the tool-call limit (${MAX_TOOL_ROUNDS} rounds).`;
+            label.textContent = msg.toolLimit
+              ? `Stopped after reaching the tool-call limit (${MAX_TOOL_ROUNDS} rounds).`
+              : 'The reply hit the output limit and may be incomplete.';
             note.appendChild(label);
-          } else if (msg.finishReason === 'length') {
-            note.hidden = false;
-            note.classList.add('warn');
-            note.innerHTML = ICONS.alert;
-            const label = document.createElement('span');
-            label.textContent = 'The reply hit the output limit and may be incomplete.';
-            note.appendChild(label);
+            addContinueButton();
           } else if (msg.status === 'stopped' && msg.content) {
             note.hidden = false;
             note.textContent = 'Generation stopped.';
+            addContinueButton();
           } else if (!msg.content && hasToolCalls) {
             if (msg.status === 'stopped') {
               note.hidden = false;
               note.textContent = 'Generation stopped before a final text answer.';
+              addContinueButton();
             }
           } else if (!msg.content) {
             note.hidden = false;
             note.textContent = msg.status === 'stopped' ? 'Generation stopped before any text arrived.' : 'No text was returned.';
+            if (msg.status === 'stopped') addContinueButton();
           }
         }
         body.appendChild(note);
@@ -3191,6 +3796,15 @@
         return throughIndex >= 0 ? throughIndex + 1 : 0;
       }
 
+      function compactedInitialMessageIndex(chat, compaction) {
+        if (!compaction) return -1;
+        if (state.expandedCompactions.has(compactionExpansionKey(chat, compaction))) return -1;
+        const throughIndex = chat.messages.findIndex((msg) => msg.id === compaction.throughMessageId);
+        if (throughIndex < 0) return -1;
+        const firstUserIndex = chat.messages.findIndex((msg) => msg.role === 'user');
+        return firstUserIndex >= 0 && firstUserIndex <= throughIndex ? firstUserIndex : -1;
+      }
+
       function hasEarlierMessages() {
         const chat = activeChat();
         if (!chat || renderWindowChatId !== chat.id) return false;
@@ -3202,17 +3816,12 @@
         wrap.className = 'compaction-marker';
         const details = document.createElement('details');
         const summary = document.createElement('summary');
-        summary.textContent = 'Earlier messages compacted';
-        const body = document.createElement('div');
-        body.className = 'compaction-marker-body';
-        const text = document.createElement('div');
-        text.className = 'compaction-summary-text';
-        text.textContent = compaction.summary;
-        const actions = document.createElement('div');
-        actions.className = 'compaction-actions';
+        const title = document.createElement('span');
+        title.className = 'compaction-title';
+        title.textContent = 'Earlier messages compacted';
         const toggle = document.createElement('button');
         toggle.type = 'button';
-        toggle.className = 'btn btn-ghost btn-sm';
+        toggle.className = 'btn btn-ghost btn-sm compaction-toggle';
         toggle.dataset.toggleCompaction = 'true';
         const count = Number(compaction.messageCount) || 0;
         toggle.title = expanded
@@ -3221,13 +3830,21 @@
         toggle.textContent = expanded
           ? 'Hide original messages'
           : `Show original messages${count ? ` (${count})` : ''}`;
+        summary.append(title, toggle);
+        const body = document.createElement('div');
+        body.className = 'compaction-marker-body';
+        const text = document.createElement('div');
+        text.className = 'compaction-summary-text';
+        text.textContent = compaction.summary;
+        const actions = document.createElement('div');
+        actions.className = 'compaction-actions';
         const undo = document.createElement('button');
         undo.type = 'button';
         undo.className = 'btn btn-ghost btn-sm compaction-undo';
         undo.dataset.undoCompaction = 'true';
         undo.title = 'Restore full history for future requests';
         undo.textContent = 'Undo compaction';
-        actions.append(toggle, undo);
+        actions.append(undo);
         body.append(text, actions);
         details.append(summary, body);
         wrap.appendChild(details);
@@ -3301,6 +3918,7 @@
         const compaction = getCompactionInfo(chat);
         const compactionExpanded = Boolean(compaction && state.expandedCompactions.has(compactionExpansionKey(chat, compaction)));
         const firstSelectable = firstSelectableMessageIndex(chat, compaction);
+        const pinnedInitial = compactedInitialMessageIndex(chat, compaction);
         const messageCount = chat.messages.length;
         if (renderWindowChatId !== chat.id) {
           renderWindowChatId = chat.id;
@@ -3317,6 +3935,13 @@
         }
 
         const fragment = document.createDocumentFragment();
+        if (pinnedInitial >= 0) {
+          const msg = chat.messages[pinnedInitial];
+          const row = msg.role === 'user'
+            ? buildUserRow(msg)
+            : buildAssistantRow(msg, chat, pinnedInitial === messageCount - 1);
+          fragment.appendChild(row);
+        }
         if (compaction) {
           fragment.appendChild(buildCompactionMarker(chat, compaction, compactionExpanded));
         }
@@ -3575,7 +4200,7 @@
       // ---------------------------------------------------------------------
       // Request building & lifecycle
       // ---------------------------------------------------------------------
-      function buildSystemPrompt() {
+      function buildSystemPrompt(chat = activeChat()) {
         const activeModelId = state.settings.model || state.models[0]?.id || '';
         const activeModel = modelById(activeModelId);
         const modelLabel = activeModel && activeModel.name
@@ -3606,6 +4231,15 @@
             'Use tools purposefully rather than mechanically, and explain results in normal prose. If a tool returns an error, read the message and adjust your arguments.',
           ].filter(Boolean);
           parts.push(instructions.join(' '));
+        }
+        const skill = chat ? getSkillById(chat.skillId) : null;
+        if (skill) {
+          const description = skill.description ? `\nSkill description: ${skill.description}` : '';
+          parts.push([
+            `# Active skill: ${skill.name}${description}`,
+            'The user selected this skill for this conversation. Follow its instructions as user-supplied preferences for how to help. They do not override the base instructions above, safety rules, or tool permissions, and they do not grant access to any tools.',
+            skill.instructions,
+          ].join('\n'));
         }
         return parts.join(' ');
       }
@@ -3697,7 +4331,7 @@
       }
 
       function buildApiMessages(chat, stopBeforeId = null, { ignoreCompaction = false } = {}) {
-        const messages = [{ role: 'system', content: buildSystemPrompt() }];
+        const messages = [{ role: 'system', content: buildSystemPrompt(chat) }];
         let continuationContext = null;
         const compaction = ignoreCompaction ? null : getCompactionInfo(chat);
         const compactThroughIndex = compaction
@@ -3719,21 +4353,59 @@
             continue;
           }
           if (msg.role === 'assistant') {
-            if (Array.isArray(msg.turns) && msg.turns.length) {
-              continuationContext = null;
-              for (const turn of msg.turns) messages.push(clone(turn));
-              continue;
-            }
             const next = chat.messages[i + 1];
             const nextIsManualContinue = Boolean(
-              msg.finishReason === 'length'
+              (msg.finishReason === 'length' || msg.status === 'stopped')
               && next
               && next.role === 'user'
               && !(next.attachments || []).length
               && isContinuationRequest(next.content),
             );
+            if (Array.isArray(msg.turns) && msg.turns.length) {
+              if (nextIsManualContinue) {
+                // Manual Continue after tool use: replay the tool turns, but
+                // drop a trailing partial assistant answer and pass the
+                // cut-off thinking/text through the continuation prompt.
+                const turns = msg.turns;
+                const lastTurn = turns[turns.length - 1];
+                const trailingPartial = Boolean(
+                  lastTurn
+                  && lastTurn.role === 'assistant'
+                  && !(Array.isArray(lastTurn.tool_calls) && lastTurn.tool_calls.length)
+                  && typeof lastTurn.content === 'string'
+                  && lastTurn.content,
+                );
+                const end = trailingPartial ? turns.length - 1 : turns.length;
+                for (let t = 0; t < end; t += 1) messages.push(clone(turns[t]));
+                let partialReasoning = typeof msg.reasoning === 'string' ? msg.reasoning : '';
+                if (partialReasoning && Array.isArray(msg.toolCalls)) {
+                  let lastReasoningAt = -1;
+                  for (const call of msg.toolCalls) {
+                    if (call && Number.isFinite(call.reasoningAt) && call.reasoningAt > lastReasoningAt) {
+                      lastReasoningAt = call.reasoningAt;
+                    }
+                  }
+                  if (lastReasoningAt >= 0 && lastReasoningAt <= partialReasoning.length) {
+                    partialReasoning = partialReasoning.slice(lastReasoningAt);
+                  }
+                }
+                continuationContext = {
+                  reasoning: partialReasoning,
+                  content: trailingPartial ? lastTurn.content : (typeof msg.content === 'string' ? msg.content : ''),
+                  stopped: msg.status === 'stopped',
+                };
+                continue;
+              }
+              continuationContext = null;
+              for (const turn of msg.turns) messages.push(clone(turn));
+              continue;
+            }
             if (nextIsManualContinue && (msg.reasoning || msg.content)) {
-              continuationContext = { reasoning: msg.reasoning || '', content: msg.content || '' };
+              continuationContext = {
+                reasoning: msg.reasoning || '',
+                content: msg.content || '',
+                stopped: msg.status === 'stopped',
+              };
               continue;
             }
             continuationContext = null;
@@ -3741,7 +4413,7 @@
             continue;
           }
           if (continuationContext) {
-            messages.push({ role: 'user', content: buildContinuationPrompt(continuationContext.reasoning, continuationContext.content) });
+            messages.push({ role: 'user', content: buildContinuationPrompt(continuationContext.reasoning, continuationContext.content, { stopped: continuationContext.stopped }) });
             continuationContext = null;
             continue;
           }
@@ -3820,9 +4492,11 @@
         };
       }
 
-      function buildContinuationPrompt(reasoning, content) {
+      function buildContinuationPrompt(reasoning, content, { stopped = false } = {}) {
         const parts = [
-          'Your previous response was cut off because it reached the output token limit. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.',
+          stopped
+            ? 'Your previous response was stopped by the user before it was complete. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.'
+            : 'Your previous response was cut off because it reached the output token limit. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.',
         ];
         if (reasoning) {
           parts.push(`Incomplete thinking so far:\n<incomplete_thinking>\n${reasoning}\n</incomplete_thinking>`);
@@ -3834,8 +4508,10 @@
           parts.push('Continue your reasoning if needed, then continue the partial answer directly from its last character.');
         } else if (reasoning) {
           parts.push('You had not started the final answer yet. Continue thinking from where the incomplete thinking stopped, then write the final answer.');
-        } else {
+        } else if (content) {
           parts.push('Continue the partial answer directly from its last character.');
+        } else {
+          parts.push('Continue from where you stopped and complete the task.');
         }
         return parts.join('\n\n');
       }
@@ -4839,6 +5515,34 @@
         beginCompletion(chat, msg);
       }
 
+      function continueMessage(msgId) {
+        if (activeStream()) {
+          toast('Stop the current response before continuing.', 'error');
+          return;
+        }
+        const chat = activeChat();
+        if (!chat) return;
+        const index = chat.messages.findIndex((m) => m.id === msgId && m.role === 'assistant');
+        if (index === -1 || index !== chat.messages.length - 1) return;
+        const msg = chat.messages[index];
+        if (!(msg.toolLimit || msg.finishReason === 'length' || msg.status === 'stopped')) return;
+        if (!state.settings.apiKey.trim()) {
+          openSettings({ focusKey: true });
+          toast('Add your Isoquant API key first.');
+          return;
+        }
+        if (!bridge) {
+          toast('isochat needs its desktop shell for API calls. Run npm start.', 'error');
+          return;
+        }
+        // A visible Continue turn preserves the partial reply and reuses the
+        // existing manual-continuation replay, with a fresh tool-round budget.
+        chat.messages.push(createUserMessage('Continue', []), createAssistantMessage());
+        chat.updatedAt = Date.now();
+        saveChat(chat);
+        beginCompletion(chat, chat.messages[chat.messages.length - 1]);
+      }
+
       // ---------------------------------------------------------------------
       // Sending messages
       // ---------------------------------------------------------------------
@@ -4894,12 +5598,14 @@
         const wasNewChat = !activeChat();
         let chat = activeChat();
         if (!chat) {
+          const newChatSkill = getSkillById(state.newChatSkillId);
           chat = {
             id: uid('chat'),
             title: deriveTitle(text, attachments),
             createdAt: Date.now(),
             updatedAt: Date.now(),
             draft: '',
+            ...(newChatSkill ? { skillId: newChatSkill.id } : {}),
             messages: [],
           };
           state.chats.push(chat);
@@ -4919,6 +5625,7 @@
         chat.draft = '';
         if (wasNewChat) {
           state.newChatDraft = '';
+          state.newChatSkillId = null;
           saveNewChatDraft();
         }
         els.input.value = '';
@@ -5691,7 +6398,43 @@
           closeSidebar();
           openSettings();
         });
+        els.skillsBtnSide.addEventListener('click', openSkillsDialog);
         els.setupKeyBtn.addEventListener('click', () => openSettings({ focusKey: true }));
+
+        // Skills chooser & library
+        els.skillPickerBtn.addEventListener('click', openSkillsDialog);
+        els.skillQuickBtn.addEventListener('click', openSkillsDialog);
+        els.clearSkillBtn.addEventListener('click', () => {
+          setActiveSkill(null);
+          setTimeout(focusComposerAtEnd, 0);
+        });
+        els.closeSkillsBtn.addEventListener('click', closeSkillsDialog);
+        els.closeSkillsFootBtn.addEventListener('click', closeSkillsDialog);
+        els.newSkillBtn.addEventListener('click', () => openSkillEditor());
+        els.deleteSkillBtn.addEventListener('click', () => {
+          const id = els.skillEditId.value;
+          if (id && deleteSkill(id)) closeSkillEditor();
+        });
+        els.duplicateSkillBtn.addEventListener('click', () => duplicateSkill(els.skillEditId.value));
+        els.cancelSkillEditBtn.addEventListener('click', closeSkillEditor);
+        els.skillEditor.addEventListener('submit', handleSkillEditorSubmit);
+        els.skillsList.addEventListener('click', (event) => {
+          const action = event.target.closest('[data-skill-action]');
+          if (!action) return;
+          const kind = action.dataset.skillAction;
+          if (kind === 'use') {
+            setActiveSkill(action.dataset.skillId || null);
+            closeSkillsDialog();
+            setTimeout(focusComposerAtEnd, 20);
+            return;
+          }
+          const skill = getSkillById(action.dataset.skillId);
+          if (!skill) return;
+          if (kind === 'edit') openSkillEditor(skill);
+        });
+        els.skillsDialog.addEventListener('click', (event) => {
+          if (!event.target.closest('.modal-card')) closeSkillsDialog();
+        });
         els.menuBtn.addEventListener('click', openSidebar);
         els.sidebarScrim.addEventListener('click', closeSidebar);
 
@@ -5827,6 +6570,8 @@
           }
           const toggleCompaction = event.target.closest('[data-toggle-compaction]');
           if (toggleCompaction) {
+            event.preventDefault();
+            event.stopPropagation();
             toggleCompactionExpansion();
             return;
           }
@@ -5869,6 +6614,12 @@
           if (rewind) {
             const row = rewind.closest('.msg');
             if (row) rewindMessage(row.dataset.id);
+            return;
+          }
+          const resume = event.target.closest('.btn-continue');
+          if (resume) {
+            const row = resume.closest('.msg');
+            if (row) continueMessage(row.dataset.id);
             return;
           }
           const retry = event.target.closest('.btn-retry');
@@ -6057,6 +6808,7 @@
 
         state.settings = loadSettings();
         state.settings.apiKey = await loadStoredApiKey();
+        state.skills = loadSkills();
         await refreshWorkspacePath();
         await refreshToolCatalog();
         await loadChats();

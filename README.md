@@ -25,6 +25,14 @@ Your conversations, drafts, and API key stay on your device. There is no account
 - Chat session history is stored locally, with rename, delete, and clear-all.
 - Older turns are automatically compacted in the background, above a configurable, soft context size limit.
 
+### Skills
+
+- **Skills** are reusable instructions for a type of task. Choose at most one active skill per chat with the sparkle button left of the paperclip in the composer; once chosen, a skill pill appears above the composer and stays with that chat, and can be changed or removed at any time (the × inside the pill clears it).
+- Two example skills—**Build a website** and **Copy-edit a screenplay**—are added to the library automatically once, on first launch. The copy-editing skill leaves the original script untouched and writes a separate HTML report of typos, grammar, duplicated words, name inconsistencies, formatting, clarity, and continuity issues with proposed fixes. Deleted examples are not re-added while any skills remain, but if you delete every skill, the initial examples are restored on the next app launch.
+- The sparkle button, skill pill, and **Skills** in the sidebar open the same chooser and library. The active skill is marked **Selected**; click a skill to use it for the current chat, or choose the **No skill** row at the bottom to chat without one. Click **Edit** to change a skill, or to **Delete** it or **Duplicate** it from the edit panel. Each skill has a name, a short description, and instructions.
+- Skills are stored in the app on this device, not in the workspace. Selecting a skill affects only the system prompt and context estimate for that chat; it cannot grant tool permissions or change app safety rules.
+- Skills are selected manually only; isochat never auto-applies a skill.
+
 ### Attachments
 
 - Attach up to 6 images (PNG, JPEG, WebP, GIF), PDFs, or plain text/code files per message.
@@ -44,7 +52,7 @@ Tools are enabled by default and controlled by two independent switches in **Set
 - `check_syntax` validates a workspace file without executing it and returns file, line, column, and severity for each problem. It supports JavaScript/JSX, TypeScript/TSX, JSON/JSONC, HTML (using `html-validate` rules), CSS, Python, YAML, XML/SVG, and CSV/TSV, inferred from the extension or an optional language override. It checks syntax and basic HTML structure only, not runtime behavior, imports, or tests.
 - `attach_file` lets the model view a workspace PDF, image, or text file. PDFs with selectable text come back as text; images and scanned PDFs are added to the conversation as images after the tool result.
 - `move_file` renames or moves a regular file, creates missing parent folders, and refuses to overwrite an existing destination unless `overwrite` is true.
-- Tool calls appear live as collapsible cards inside the assistant's reasoning section and are saved with the chat history. Up to 50 tool-call rounds are allowed per assistant reply. Stop cancels both the network request and any active tool.
+- Tool calls appear live as collapsible cards inside the assistant's reasoning section and are saved with the chat history. Up to 64 tool-call rounds are allowed per assistant reply. Stop cancels both the network request and any active tool. If a reply stops at the output limit or the tool-call limit, or you stop it manually, the latest assistant message offers a **Continue** button that starts a fresh response from where it stopped (with a new tool-call budget).
 - File tools use paths relative to the workspace, reject absolute paths, `..`, binary files where text is expected, symlink escapes, and hard-linked files, and never expose shell or delete operations. The workspace cannot be the filesystem root, your home directory, or an ancestor of your home directory; broad folders show a warning before saving.
 - `read_file` streams large files and returns up to a 2 MB chunk of lines per call using `offset` and `limit`; `edit_file` streams large files and rewrites them atomically, up to 50 MB. New text files created with `write_file` are capped at 2 MB. `check_syntax` reads the whole file and is capped at 5 MB. Text attachments are capped at 256 KB, PDF attachments at 25 MB, image attachments at 8 MB, and web downloads at 500 MB. Search/list results are capped.
 - Web tools block localhost, private, link-local, and metadata addresses, including across redirects. `web_download` requires both web and file access.
