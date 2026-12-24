@@ -24,6 +24,21 @@ let mainWindow = null;
 
 app.setName('isochat');
 
+function normalizeLocalPort(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+  if (!/^\d+$/.test(raw)) throw new Error('Local server port must be a whole number between 1 and 65535.');
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('Local server port must be between 1 and 65535.');
+  }
+  return port;
+}
+
+function localApiBase(port) {
+  return `http://127.0.0.1:${port}/v1`;
+}
+
 function normalizeApiBase(value) {
   let raw = String(value || '').trim() || DEFAULT_API_BASE;
   if (!/^https?:\/\//i.test(raw)) raw = `https://${raw}`;
@@ -300,22 +315,32 @@ ipcMain.on('chat:start', async (event, envelope) => {
   };
 
   let base;
+  let isLocal = false;
   try {
-    base = normalizeApiBase(payload.apiBase);
+    const localPort = normalizeLocalPort(payload.localPort);
+    if (localPort) {
+      base = localApiBase(localPort);
+      isLocal = true;
+    } else {
+      base = normalizeApiBase(payload.apiBase);
+    }
   } catch (error) {
     send({ type: 'error', status: 0, message: error.message });
     return;
   }
 
-  const storedKey = readStoredKey();
-  if (!storedKey.ok) {
-    send({ type: 'error', status: 401, code: 'missing_api_key', message: storedKey.message || 'Add your Isoquant API key in Settings.' });
-    return;
-  }
-  const apiKey = String(storedKey.key || '').trim();
-  if (!apiKey) {
-    send({ type: 'error', status: 401, code: 'missing_api_key', message: 'Add your Isoquant API key in Settings.' });
-    return;
+  let apiKey = '';
+  if (!isLocal) {
+    const storedKey = readStoredKey();
+    if (!storedKey.ok) {
+      send({ type: 'error', status: 401, code: 'missing_api_key', message: storedKey.message || 'Add your Isoquant API key in Settings.' });
+      return;
+    }
+    apiKey = String(storedKey.key || '').trim();
+    if (!apiKey) {
+      send({ type: 'error', status: 401, code: 'missing_api_key', message: 'Add your Isoquant API key in Settings.' });
+      return;
+    }
   }
 
   const controller = new AbortController();
@@ -329,14 +354,17 @@ ipcMain.on('chat:start', async (event, envelope) => {
   };
 
   try {
+    const headers = {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+    };
+    if (!isLocal) {
+      headers.Authorization = `Bearer ${apiKey}`;
+      headers['Isoquant-ZDR'] = 'required';
+    }
     const res = await fetch(`${base}/chat/completions`, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
-        'Isoquant-ZDR': 'required',
-      },
+      headers,
       body: JSON.stringify(payload.body || {}),
       signal: controller.signal,
     });
@@ -399,6 +427,37 @@ ipcMain.handle('models:list', async (event, payload = {}) => {
     return { ok: true, data: Array.isArray(json?.data) ? json.data : [] };
   } catch (error) {
     return { ok: false, status: 0, error: error?.message || 'Could not load models.' };
+  }
+});
+
+ipcMain.handle('models:list-local', async (event, payload = {}) => {
+  if (!isTrustedSender(event)) return { ok: false, status: 0, error: 'Untrusted sender.' };
+  let port;
+  try {
+    port = normalizeLocalPort(payload && typeof payload === 'object' ? payload.port : payload);
+  } catch (error) {
+    return { ok: false, status: 0, error: error?.message || 'Invalid local server port.' };
+  }
+  if (!port) return { ok: true, data: [], port: null };
+  try {
+    const base = localApiBase(port);
+    const res = await fetch(`${base}/models`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) {
+      const error = await readError(res);
+      return { ok: false, status: res.status, error: error.message };
+    }
+    const json = await res.json();
+    const data = Array.isArray(json?.data)
+      ? json.data
+      : Array.isArray(json?.models)
+        ? json.models
+        : [];
+    return { ok: true, data, port };
+  } catch (error) {
+    return { ok: false, status: 0, error: error?.message || 'Could not reach local inference server.' };
   }
 });
 

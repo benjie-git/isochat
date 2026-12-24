@@ -1274,6 +1274,11 @@
               <input type="url" id="apiBaseInput" placeholder="https://api.isoquant.ai/v1" autocomplete="off" spellcheck="false">
               <span class="field-help">Leave blank for Isoquant’s default endpoint. Override only for a compatible proxy.</span>
             </label>
+            <label class="field">
+              <span class="field-label">Local server port</span>
+              <input type="number" id="localPortInput" min="1" max="65535" step="1" placeholder="e.g. 8000" inputmode="numeric" autocomplete="off">
+              <span class="field-help">Optional localhost port for an OpenAI-compatible inference server. Leave blank to disable.</span>
+            </label>
             <div class="field">
               <label class="field-label" for="softMaxInput">Soft max context (tokens)</label>
               <div class="softmax-row">
@@ -1587,6 +1592,7 @@
         toggleKeyBtn: $('#toggleKeyBtn'),
         advancedDetails: $('#advancedDetails'),
         apiBaseInput: $('#apiBaseInput'),
+        localPortInput: $('#localPortInput'),
         softMaxInput: $('#softMaxInput'),
         compactNowBtn: $('#compactNowBtn'),
         settingsError: $('#settingsError'),
@@ -1661,6 +1667,7 @@
           model: FALLBACK_MODELS[0].id,
           reasoning: 'auto',
           apiBase: DEFAULT_API_BASE,
+          localPort: '',
           softMaxTokens: DEFAULT_SOFT_MAX_TOKENS,
           webEnabled: true,
           fileEnabled: true,
@@ -2086,6 +2093,14 @@
         return Math.max(MIN_SOFT_MAX_TOKENS, Math.min(100000000, n));
       }
 
+      function normalizeLocalPort(value) {
+        const raw = String(value ?? '').trim();
+        if (!raw || !/^\d+$/.test(raw)) return '';
+        const port = Number(raw);
+        if (!Number.isInteger(port) || port < 1 || port > 65535) return '';
+        return String(port);
+      }
+
       function loadSettings() {
         let raw = {};
         try {
@@ -2101,6 +2116,7 @@
           model: typeof raw.model === 'string' && raw.model ? raw.model : FALLBACK_MODELS[0].id,
           reasoning: typeof raw.reasoning === 'string' && (raw.reasoning === 'auto' || known.has(raw.reasoning)) ? raw.reasoning : 'auto',
           apiBase: typeof raw.apiBase === 'string' && raw.apiBase.trim() ? raw.apiBase.trim() : DEFAULT_API_BASE,
+          localPort: normalizeLocalPort(raw.localPort),
           softMaxTokens: raw.softMaxTokens === undefined ? DEFAULT_SOFT_MAX_TOKENS : normalizeSoftMaxTokens(raw.softMaxTokens),
           webEnabled: raw.webEnabled !== false,
           fileEnabled: raw.fileEnabled !== false,
@@ -2115,6 +2131,7 @@
             model: state.settings.model,
             reasoning: state.settings.reasoning,
             apiBase: state.settings.apiBase,
+            localPort: state.settings.localPort,
             softMaxTokens: state.settings.softMaxTokens,
             webEnabled: state.settings.webEnabled,
             fileEnabled: state.settings.fileEnabled,
@@ -2822,16 +2839,126 @@
         }
       }
 
+      function normalizeLocalModels(rawData, port) {
+        const seen = new Set();
+        const models = [];
+        for (const item of Array.isArray(rawData) ? rawData : []) {
+          const rawId = item && typeof item.id === 'string' && item.id.trim()
+            ? item.id.trim()
+            : item && typeof item.name === 'string' && item.name.trim()
+              ? item.name.trim()
+              : '';
+          if (!rawId || seen.has(rawId)) continue;
+          const displayName = (item && typeof item.name === 'string' && item.name.trim()) || rawId;
+          const rawContext = Number(
+            item.context_length
+            || item.max_model_len
+            || (item.meta && item.meta.n_ctx_train)
+            || 0,
+          );
+          const rawMaxOut = Number(item.max_output_tokens || item.max_completion_tokens || 0);
+          models.push({
+            id: `local:${rawId}`,
+            apiId: rawId,
+            name: `${displayName} (Local)`,
+            description: `Local model on 127.0.0.1:${port}`,
+            efforts: ['low', 'high', 'max'],
+            context: Number.isFinite(rawContext) && rawContext > 0 ? Math.floor(rawContext) : null,
+            maxOutput: Number.isFinite(rawMaxOut) && rawMaxOut > 0 ? Math.floor(rawMaxOut) : DEFAULT_MAX_OUTPUT_TOKENS,
+            isLocal: true,
+            localPort: String(port),
+          });
+          seen.add(rawId);
+        }
+        return models;
+      }
+
+      function chatTargetForModel(modelId = state.settings.model) {
+        const model = modelById(modelId);
+        if (model && model.isLocal && model.localPort) {
+          return {
+            isLocal: true,
+            localPort: model.localPort,
+            apiModel: model.apiId || model.id,
+            apiBase: '',
+          };
+        }
+        return {
+          isLocal: false,
+          localPort: '',
+          apiModel: model ? (model.apiId || model.id) : modelId,
+          apiBase: state.settings.apiBase,
+        };
+      }
+
+      function canSendWithCurrentModel() {
+        return Boolean(state.settings.hasKey) || chatTargetForModel().isLocal;
+      }
+
+      let localModelsRefreshPromise = null;
+
+      function localModelsSignature(models) {
+        return models.map((m) => `${m.id}\0${m.name}\0${m.localPort || ''}`).join('\n');
+      }
+
+      async function refreshLocalModels() {
+        if (!bridge || typeof bridge.listLocalModels !== 'function') return;
+        const localPort = normalizeLocalPort(state.settings.localPort);
+        if (!localPort) return;
+        if (localModelsRefreshPromise) return localModelsRefreshPromise;
+        localModelsRefreshPromise = (async () => {
+          let localResult = null;
+          try {
+            localResult = await bridge.listLocalModels(localPort);
+          } catch {
+            return;
+          }
+          if (normalizeLocalPort(state.settings.localPort) !== localPort) return;
+          const nextLocal = localResult && localResult.ok && Array.isArray(localResult.data)
+            ? normalizeLocalModels(localResult.data, localPort)
+            : [];
+          const prevLocal = state.models.filter((m) => m.isLocal);
+          if (localModelsSignature(prevLocal) === localModelsSignature(nextLocal)) return;
+          const remoteModels = state.models.filter((m) => !m.isLocal);
+          const baseModels = remoteModels.length ? remoteModels : FALLBACK_MODELS.map((m) => ({ ...m }));
+          state.models = baseModels.concat(nextLocal);
+          let changed = false;
+          if (!state.models.some((m) => m.id === state.settings.model)) {
+            state.settings.model = state.models[0].id;
+            changed = true;
+          }
+          const before = state.settings.reasoning;
+          ensureReasoningSupported();
+          if (before !== state.settings.reasoning) changed = true;
+          if (changed) saveSettings();
+          syncHeaderControls();
+        })().finally(() => {
+          localModelsRefreshPromise = null;
+        });
+        return localModelsRefreshPromise;
+      }
+
       async function refreshModels() {
         if (!bridge) return;
-        let result;
-        try {
-          result = await bridge.listModels({ apiBase: state.settings.apiBase });
-        } catch {
-          return;
-        }
-        if (!result || !result.ok || !Array.isArray(result.data) || !result.data.length) return;
-        state.models = normalizeModels(result.data);
+        const localPort = normalizeLocalPort(state.settings.localPort);
+        const [remoteOutcome, localOutcome] = await Promise.allSettled([
+          bridge.listModels({ apiBase: state.settings.apiBase }),
+          localPort && typeof bridge.listLocalModels === 'function'
+            ? bridge.listLocalModels(localPort)
+            : Promise.resolve({ ok: true, data: [], port: null }),
+        ]);
+
+        const remoteResult = remoteOutcome.status === 'fulfilled' ? remoteOutcome.value : null;
+        const localResult = localOutcome.status === 'fulfilled' ? localOutcome.value : null;
+        const remoteModels = remoteResult && remoteResult.ok && Array.isArray(remoteResult.data) && remoteResult.data.length
+          ? normalizeModels(remoteResult.data)
+          : state.models.filter((m) => !m.isLocal);
+        const baseModels = remoteModels.length ? remoteModels : FALLBACK_MODELS.map((m) => ({ ...m }));
+        const localModels = localPort && localResult && localResult.ok && Array.isArray(localResult.data)
+          ? normalizeLocalModels(localResult.data, localPort)
+          : [];
+
+        state.models = baseModels.concat(localModels);
         let changed = false;
         if (!state.models.some((m) => m.id === state.settings.model)) {
           state.settings.model = state.models[0].id;
@@ -4668,8 +4795,9 @@
       function startStreamRequest(stream, messages) {
         const settings = state.settings;
         const chat = stream.chat;
+        const target = chatTargetForModel(settings.model);
         const body = {
-          model: settings.model,
+          model: target.apiModel,
           messages,
           stream: true,
           stream_options: { include_usage: true },
@@ -4700,8 +4828,11 @@
         }
 
         try {
+          const requestPayload = target.isLocal
+            ? { localPort: target.localPort, body }
+            : { apiBase: target.apiBase, body };
           stream.handle = bridge.chat(
-            { apiBase: settings.apiBase, body },
+            requestPayload,
             {
               onChunk: (data) => {
                 if (state.streams.get(chat.id) !== stream) return;
@@ -4732,7 +4863,7 @@
           renderSidebar();
         }
         updateComposerMeta();
-        if (!state.settings.hasKey) {
+        if (!canSendWithCurrentModel()) {
           failStream(stream, { message: 'Add your Isoquant API key to send this message.', status: 0 });
           return;
         }
@@ -4944,8 +5075,13 @@
             if (piece) text += piece;
           };
           try {
+            const target = chatTargetForModel(body && body.model ? body.model : state.settings.model);
+            const requestBody = body ? { ...body, model: target.apiModel } : body;
+            const requestPayload = target.isLocal
+              ? { localPort: target.localPort, body: requestBody }
+              : { apiBase: target.apiBase, body: requestBody };
             handle = bridge.chat(
-              { apiBase: state.settings.apiBase, body },
+              requestPayload,
               {
                 onChunk: (chunk) => {
                   if (done) return;
@@ -4992,7 +5128,7 @@
         if (!chat || !state.chats.includes(chat)) return false;
         const existingRun = state.compactions.get(chat.id);
         if (existingRun && existingRun.promise) return existingRun.promise.catch(() => false);
-        if (!state.settings.hasKey || !bridge) {
+        if (!canSendWithCurrentModel() || !bridge) {
           if (manual) toast('Add your Isoquant API key first.', 'error');
           return false;
         }
@@ -5172,7 +5308,7 @@
         if (!chat || !Array.isArray(queued) || !queued.length) return;
         if (!state.chats.includes(chat)) return;
         const item = queued.shift();
-        if (!state.settings.hasKey) {
+        if (!canSendWithCurrentModel()) {
           if (activeChat() === chat) {
             const texts = [item.text, ...queued.map((q) => q.text)].filter(Boolean);
             if (texts.length) els.input.value = texts.join('\n');
@@ -5665,7 +5801,7 @@
         if (!chat) return;
         const msg = chat.messages.find((m) => m.id === msgId);
         if (!msg || msg.role !== 'assistant') return;
-        if (!state.settings.hasKey) {
+        if (!canSendWithCurrentModel()) {
           openSettings({ focusKey: true });
           toast('Add your Isoquant API key first.');
           return;
@@ -5696,7 +5832,7 @@
         if (index === -1 || index !== chat.messages.length - 1) return;
         const msg = chat.messages[index];
         if (!(msg.toolLimit || msg.finishReason === 'length' || msg.status === 'stopped')) return;
-        if (!state.settings.hasKey) {
+        if (!canSendWithCurrentModel()) {
           openSettings({ focusKey: true });
           toast('Add your Isoquant API key first.');
           return;
@@ -5734,7 +5870,7 @@
         const attachments = state.pendingAttachments.map((a) => ({ ...a }));
         if (!text && !attachments.length) return;
 
-        if (!state.settings.hasKey) {
+        if (!canSendWithCurrentModel()) {
           openSettings({ focusKey: true });
           toast('Add your Isoquant API key first.');
           return;
@@ -6305,8 +6441,9 @@
           : 'Paste your API key';
         const base = state.settings.apiBase === DEFAULT_API_BASE ? '' : state.settings.apiBase;
         els.apiBaseInput.value = base;
+        els.localPortInput.value = state.settings.localPort || '';
         els.softMaxInput.value = String(normalizeSoftMaxTokens(state.settings.softMaxTokens));
-        els.advancedDetails.open = base !== '';
+        els.advancedDetails.open = base !== '' || Boolean(state.settings.localPort);
         els.webEnabledInput.checked = state.settings.webEnabled;
         els.fileEnabledInput.checked = state.settings.fileEnabled;
         els.workspacePathInput.value = compactWorkspacePath(state.workspacePath);
@@ -6339,9 +6476,22 @@
         const fileEnabled = els.fileEnabledInput.checked;
         const rawWorkspace = els.workspacePathInput.value.trim() || '~/Documents/isochat';
         const rawBase = els.apiBaseInput.value.trim();
+        const rawLocalPort = els.localPortInput.value.trim();
         const rawSoftMax = els.softMaxInput.value.trim();
         let softMaxTokens = DEFAULT_SOFT_MAX_TOKENS;
         let apiBase = DEFAULT_API_BASE;
+        let localPort = '';
+
+        if (rawLocalPort) {
+          const normalized = normalizeLocalPort(rawLocalPort);
+          if (!normalized) {
+            showSettingsError('Local server port must be a whole number between 1 and 65535.');
+            els.advancedDetails.open = true;
+            els.localPortInput.focus();
+            return;
+          }
+          localPort = normalized;
+        }
 
         if (rawSoftMax) {
           const parsedSoftMax = Number(rawSoftMax);
@@ -6382,7 +6532,7 @@
 
         const before = state.settings;
         const keyEntered = apiKey.length > 0;
-        const connectionChanged = keyEntered || apiBase !== before.apiBase;
+        const connectionChanged = keyEntered || apiBase !== before.apiBase || localPort !== before.localPort;
         if (bridge && typeof bridge.setWorkspace === 'function') {
           if (typeof bridge.checkWorkspace === 'function') {
             let checked = null;
@@ -6440,7 +6590,7 @@
             toast('OS secure storage is unavailable; the API key was saved in a user-only file.', 'error');
           }
         }
-        state.settings = { ...state.settings, hasKey, apiBase, softMaxTokens, webEnabled, fileEnabled };
+        state.settings = { ...state.settings, hasKey, apiBase, localPort, softMaxTokens, webEnabled, fileEnabled };
         saveSettings();
         await refreshToolCatalog();
         closeSettings();
@@ -6732,6 +6882,15 @@
         };
         bindPickerSurface(els.modelPicker, els.modelSelect);
         bindPickerSurface(els.reasoningPicker, els.reasoningSelect);
+        els.modelPicker.addEventListener('pointerdown', () => {
+          if (state.settings.localPort) refreshLocalModels();
+        });
+        els.modelSelect.addEventListener('keydown', (event) => {
+          if (!state.settings.localPort) return;
+          if (event.key === ' ' || event.key === 'Enter' || event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            refreshLocalModels();
+          }
+        });
         els.modelSelect.addEventListener('change', () => {
           state.settings.model = els.modelSelect.value;
           const previous = state.settings.reasoning;

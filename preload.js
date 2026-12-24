@@ -46,6 +46,10 @@ contextBridge.exposeInMainWorld('isochat', {
     return ipcRenderer.invoke('models:list', payload);
   },
 
+  listLocalModels(port) {
+    return ipcRenderer.invoke('models:list-local', { port });
+  },
+
   extractPdf(data) {
     return ipcRenderer.invoke('pdf:extract', data);
   },
