@@ -373,28 +373,6 @@
     .reasoning-icon { display: grid; flex: none; place-items: center; width: 14px; height: 14px; color: var(--accent-ink); pointer-events: none; }
     .reasoning-icon svg { display: block; width: 100%; height: 100%; }
     .reasoning-picker select { width: 60px; max-width: none; }
-    .workspace-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      height: 38px;
-      padding: 0 13px;
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      background: var(--bg-elev);
-      color: var(--ink-2);
-      font-size: 13px;
-      font-weight: 600;
-      box-shadow: var(--shadow-sm);
-      cursor: pointer;
-      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
-    }
-    .workspace-pill[hidden] { display: none; }
-    .workspace-pill:hover { border-color: var(--line-strong); background: #fff; color: var(--ink); }
-    .workspace-pill .btn-icon { width: 15px; height: 15px; color: var(--muted); }
-    .workspace-pill:hover .btn-icon { color: var(--ink-2); }
-    .workspace-pill .btn-icon svg { display: block; width: 100%; height: 100%; }
-    .workspace-pill > * { pointer-events: none; }
     .mobile-only { display: none !important; }
 
     /* ---------- Chat scroll ---------- */
@@ -574,7 +552,7 @@
     .tool-card .tc-name { flex: none; font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--ink); }
     .tool-card .tc-arg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--mono); font-size: 11px; }
     .tool-card .tc-status { flex: none; color: var(--muted); font-size: 10.5px; font-weight: 600; }
-    .tool-card.running .tc-status { color: var(--accent-ink); }
+    .tool-card.running .tc-status, .tool-card.preparing .tc-status { color: var(--accent-ink); }
     .tool-card.error .tc-status { color: var(--red); }
     .tool-card-body { display: flex; flex-direction: column; gap: 7px; padding: 8px 10px 9px; border-top: 1px solid var(--line); }
     .tc-k { margin-bottom: 3px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -1134,9 +1112,9 @@
           <span class="btn-icon" data-icon="sliders"></span>
           <span>Settings</span>
         </button>
-        <button type="button" class="side-settings" id="skillsBtnSide" title="Manage skills">
-          <span class="btn-icon" data-icon="sparkle"></span>
-          <span>Skills</span>
+        <button type="button" class="side-settings" id="workspaceBtn" title="Open the isochat workspace folder in Finder" hidden>
+          <span class="btn-icon" data-icon="folder"></span>
+          <span>Workspace</span>
         </button>
       </div>
     </aside>
@@ -1156,9 +1134,6 @@
           <h1 id="chatTitle">New chat</h1>
         </div>
         <div class="topbar-actions">
-          <button type="button" class="workspace-pill" id="workspaceBtn" title="Open the isochat workspace folder in Finder" hidden>
-            <span class="btn-icon" data-icon="folder"></span><span>Workspace</span>
-          </button>
           <label class="model-picker" id="modelPicker" title="Choose a model served by Isoquant">
             <span class="model-dot"></span>
             <select id="modelSelect" aria-label="Model"></select>
@@ -1451,7 +1426,10 @@
         'Write a dense, accurate summary in plain text or Markdown. Preserve the user’s goals, preferences, constraints, important facts, decisions, file paths, code changes, tool calls and results that matter, errors and their resolutions, open tasks, and unresolved questions.',
         'Do not invent details, do not answer the conversation, and do not include meta commentary. If an existing summary is supplied, merge it with the new transcript into one unified summary without losing still-relevant details.',
       ].join(' ');
+      // Fallback output reserve used when capping the soft context trigger
+      // (and for compaction summaries) when a model has no known max_output.
       const MAX_TOKENS = 16384;
+      const DEFAULT_MAX_OUTPUT_TOKENS = 131072;
       const MAX_CONTINUATIONS = 16;
       const MAX_ATTACHMENTS = 6;
       const MAX_TOOL_ROUNDS = 256;
@@ -1479,6 +1457,7 @@
           description: 'DeepSeek V4.1 Flash for reasoning, coding, and vision.',
           efforts: ['none', 'low', 'high', 'max'],
           context: 1048576,
+          maxOutput: 393216,
         },
         {
           id: 'glm-5.3-flash',
@@ -1486,6 +1465,7 @@
           description: 'A multimodal model for coding, reasoning, and multi-step agent workflows.',
           efforts: ['low', 'high', 'max'],
           context: 1048576,
+          maxOutput: 131072,
         },
       ];
 
@@ -1571,7 +1551,6 @@
         newChatKbd: $('#newChatKbd'),
         brandBtn: $('#brandBtn'),
         settingsBtnSide: $('#settingsBtnSide'),
-        skillsBtnSide: $('#skillsBtnSide'),
         menuBtn: $('#menuBtn'),
         sidebarScrim: $('#sidebarScrim'),
         modelPicker: $('#modelPicker'),
@@ -2612,6 +2591,17 @@
                   const turns = sanitizeTurns(m.turns);
                   if (turns.length) msg.turns = turns;
                 }
+                if (Array.isArray(m.partialToolCalls)) {
+                  const partial = m.partialToolCalls
+                    .filter((call) => call && typeof call === 'object')
+                    .slice(0, 32)
+                    .map((call) => ({
+                      name: typeof call.name === 'string' ? call.name.slice(0, 200) : '',
+                      arguments: typeof call.arguments === 'string' ? call.arguments.slice(0, 500000) : '',
+                    }))
+                    .filter((call) => call.name || call.arguments);
+                  if (partial.length) msg.partialToolCalls = partial;
+                }
                 if (m.usage && typeof m.usage === 'object') {
                   const promptTokens = Number(m.usage.prompt_tokens);
                   const completionTokens = Number(m.usage.completion_tokens);
@@ -2708,12 +2698,17 @@
             || (typeof item.name === 'string' && item.name.trim())
             || (fallback && fallback.name)
             || item.id;
+          const reportedMaxOutput = isoquant ? Number(isoquant.max_output_tokens || isoquant.max_completion_tokens) : 0;
+          const maxOutput = Number.isFinite(reportedMaxOutput) && reportedMaxOutput > 0
+            ? Math.floor(reportedMaxOutput)
+            : (fallback ? fallback.maxOutput : DEFAULT_MAX_OUTPUT_TOKENS);
           models.push({
             id: item.id,
             name,
             description: (isoquant && typeof isoquant.description === 'string' && isoquant.description) || (fallback && fallback.description) || '',
             efforts: effortValues && effortValues.length ? effortValues : (fallback ? fallback.efforts : ['low', 'high', 'max']),
             context: (isoquant && Number(isoquant.context_length)) || (fallback && fallback.context) || null,
+            maxOutput,
           });
           seen.add(item.id);
         }
@@ -2789,9 +2784,15 @@
         return Number.isFinite(value) && value > 0 ? value : 1048576;
       }
 
+      function maxOutputTokensForModel(model = modelById(state.settings.model) || state.models[0]) {
+        const value = Number(model && model.maxOutput);
+        return Number.isFinite(value) && value > 0 ? Math.floor(value) : DEFAULT_MAX_OUTPUT_TOKENS;
+      }
+
       function effectiveSoftMaxTokens(windowSize = contextWindowForActiveModel()) {
         const soft = normalizeSoftMaxTokens(state.settings.softMaxTokens);
-        const reserve = MAX_TOKENS + Math.min(8192, Math.floor(windowSize * 0.05));
+        const output = Math.min(maxOutputTokensForModel(), Math.max(2048, Math.floor(windowSize * 0.5)));
+        const reserve = output + Math.min(8192, Math.floor(windowSize * 0.05));
         return Math.min(soft, Math.max(2048, windowSize - reserve));
       }
 
@@ -3496,9 +3497,37 @@
         return parts.length ? { role: 'user', content: parts } : null;
       }
 
+      function pendingToolCallUiEntries(stream) {
+        const entries = stream && Array.isArray(stream.pendingToolCalls) ? stream.pendingToolCalls : [];
+        const out = [];
+        for (let index = 0; index < entries.length; index += 1) {
+          const entry = entries[index];
+          if (!entry || typeof entry !== 'object') continue;
+          const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+          const args = typeof entry.arguments === 'string' ? entry.arguments : '';
+          if (!name && !args) continue;
+          out.push({
+            id: entry.id ? `pending-${entry.id}` : `pending-${index}`,
+            name: name || 'Tool call',
+            arguments: args,
+            result: '',
+            status: 'preparing',
+            isError: false,
+            reasoningAt: stream.reasoning ? stream.reasoning.length : 0,
+          });
+        }
+        return out;
+      }
+
+      function displayToolCallsForStream(stream) {
+        const base = stream && stream.msg && Array.isArray(stream.msg.toolCalls) ? stream.msg.toolCalls : [];
+        return base.concat(pendingToolCallUiEntries(stream));
+      }
+
       function createToolCard(call, isOpen) {
         const card = document.createElement('details');
-        card.className = `tool-card ${call.status === 'running' ? 'running' : ''}${call.isError ? ' error' : ''}`;
+        const activeClass = call.status === 'running' || call.status === 'preparing' ? call.status : '';
+        card.className = `tool-card ${activeClass}${call.isError ? ' error' : ''}`;
         card.dataset.callId = call.id || '';
         card.open = Boolean(isOpen);
 
@@ -3511,7 +3540,9 @@
         argEl.textContent = summarizeToolCall(call);
         const statusEl = document.createElement('span');
         statusEl.className = 'tc-status';
-        statusEl.textContent = call.status === 'running' ? 'Running…' : call.isError ? 'Failed' : 'Done';
+        statusEl.textContent = call.status === 'preparing'
+          ? 'Preparing…'
+          : call.status === 'running' ? 'Running…' : call.isError ? 'Failed' : 'Done';
         csum.append(nameEl, argEl, statusEl);
         card.appendChild(csum);
 
@@ -3529,7 +3560,9 @@
           body.appendChild(wrap);
         };
         addSection('Arguments', formatToolArgs(call.arguments));
-        if (call.status !== 'running' || call.result) addSection('Result', previewToolResult(call.result || '(no output)'));
+        if ((call.status !== 'running' && call.status !== 'preparing') || call.result) {
+          addSection('Result', previewToolResult(call.result || '(no output)'));
+        }
         const images = [];
         for (const att of call.attachments || []) {
           for (const image of attachmentImageList(att)) images.push(image);
@@ -3554,9 +3587,11 @@
         const callSig = calls
           .map((c) => [
             c.id || '',
+            c.name || '',
             c.status || '',
             c.isError ? 1 : 0,
             Number.isFinite(c.reasoningAt) ? c.reasoningAt : '',
+            (c.arguments || '').length,
             (c.beforeText || '').length,
             (c.result || '').length,
             (c.attachments || []).map((a) => attachmentImageList(a).length).join(','),
@@ -3679,19 +3714,25 @@
             activeStream.reasoningPinned = reasoningBodyAtBottom(reasoningBody);
           }, { passive: true });
           const hasReasoning = Boolean(msg.reasoning);
-          const toolCalls = msg.toolCalls || [];
+          const toolCalls = displayToolCallsForStream(stream);
+          const preparingCall = toolCalls.find((call) => call.status === 'preparing');
           const hasRunningTool = toolCalls.some((call) => call.status === 'running');
+          const hasActiveTool = hasRunningTool || Boolean(preparingCall);
           reasoning.hidden = !hasReasoning && !toolCalls.length;
           renderReasoningActivity(reasoningBody, msg.reasoning || '', toolCalls);
           const label = $('.r-label', summary);
-          label.textContent = !hasReasoning && toolCalls.length
-            ? hasRunningTool ? 'Using tools…' : 'Tool use'
-            : stream.phase === 'continuing' ? 'Continuing…' : 'Thinking…';
+          label.textContent = preparingCall
+            ? preparingCall.name && preparingCall.name !== 'Tool call' ? `Preparing ${preparingCall.name}…` : 'Preparing tool call…'
+            : hasRunningTool
+              ? 'Using tools…'
+              : !hasReasoning && toolCalls.length
+                ? 'Tool use'
+                : stream.phase === 'continuing' ? 'Continuing…' : 'Thinking…';
           reasoning.classList.add('streaming');
           reasoning.open = Boolean(stream.reasoningOpen);
           md.classList.toggle('streaming', Boolean(msg.content));
           md.innerHTML = msg.content ? renderMarkdown(msg.content) : '';
-          typing.hidden = hasReasoning || Boolean(msg.content) || hasRunningTool;
+          typing.hidden = hasReasoning || Boolean(msg.content) || hasActiveTool;
           $('.typing-label', typing).textContent = streamPhaseLabel(stream.phase);
         } else {
           const hasReasoning = Boolean(msg.reasoning);
@@ -4037,18 +4078,22 @@
         const typing = $('.typing', row);
         const typingLabel = $('.typing-label', typing);
 
-        const toolCalls = stream.msg.toolCalls || [];
+        const toolCalls = displayToolCallsForStream(stream);
         const hasReasoning = Boolean(stream.reasoning);
         const hasContent = Boolean(stream.content);
+        const preparingCall = toolCalls.find((call) => call.status === 'preparing');
         const hasRunningTools = toolCalls.some((call) => call.status === 'running');
+        const hasActiveTools = hasRunningTools || Boolean(preparingCall);
 
         reasoning.hidden = !hasReasoning && !toolCalls.length;
         if (hasReasoning || toolCalls.length) {
-          reasoningLabel.textContent = hasRunningTools
-            ? 'Using tools…'
-            : !hasReasoning
-              ? 'Tool use'
-              : stream.phase === 'continuing' ? 'Continuing…' : 'Thinking…';
+          reasoningLabel.textContent = preparingCall
+            ? preparingCall.name && preparingCall.name !== 'Tool call' ? `Preparing ${preparingCall.name}…` : 'Preparing tool call…'
+            : hasRunningTools
+              ? 'Using tools…'
+              : !hasReasoning && toolCalls.length
+                ? 'Tool use'
+                : stream.phase === 'continuing' ? 'Continuing…' : 'Thinking…';
           reasoning.classList.add('streaming');
           const pinned = stream.reasoningPinned !== false;
           const previousScrollTop = reasoningBody.scrollTop;
@@ -4059,7 +4104,7 @@
 
         md.innerHTML = hasContent ? renderMarkdown(stream.content) : '';
         md.classList.toggle('streaming', hasContent);
-        typing.hidden = hasReasoning || hasContent || hasRunningTools;
+        typing.hidden = hasReasoning || hasContent || hasActiveTools;
         typingLabel.textContent = streamPhaseLabel(stream.phase);
 
         if (pinnedToBottom) els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
@@ -4298,6 +4343,12 @@
             total += 8 + estimateTextTokens(`${call.id || ''} ${fn.name || ''} ${fn.arguments || ''}`);
           }
         }
+        if (Array.isArray(msg.partialToolCalls)) {
+          for (const call of msg.partialToolCalls) {
+            if (!call || typeof call !== 'object') continue;
+            total += 8 + estimateTextTokens(`${call.name || ''} ${call.arguments || ''}`);
+          }
+        }
         return total;
       }
 
@@ -4363,6 +4414,7 @@
               && !(next.attachments || []).length
               && isContinuationRequest(next.content),
             );
+            const partialTools = partialToolCallsForPrompt(msg.partialToolCalls);
             if (Array.isArray(msg.turns) && msg.turns.length) {
               if (nextIsManualContinue) {
                 // Manual Continue after tool use: replay the tool turns, but
@@ -4395,6 +4447,7 @@
                   reasoning: partialReasoning,
                   content: trailingPartial ? lastTurn.content : (typeof msg.content === 'string' ? msg.content : ''),
                   stopped: msg.status === 'stopped',
+                  toolCalls: partialTools,
                 };
                 continue;
               }
@@ -4402,11 +4455,12 @@
               for (const turn of msg.turns) messages.push(clone(turn));
               continue;
             }
-            if (nextIsManualContinue && (msg.reasoning || msg.content)) {
+            if (nextIsManualContinue && (msg.reasoning || msg.content || partialTools.length)) {
               continuationContext = {
                 reasoning: msg.reasoning || '',
                 content: msg.content || '',
                 stopped: msg.status === 'stopped',
+                toolCalls: partialTools,
               };
               continue;
             }
@@ -4415,7 +4469,13 @@
             continue;
           }
           if (continuationContext) {
-            messages.push({ role: 'user', content: buildContinuationPrompt(continuationContext.reasoning, continuationContext.content, { stopped: continuationContext.stopped }) });
+            messages.push({
+              role: 'user',
+              content: buildContinuationPrompt(continuationContext.reasoning, continuationContext.content, {
+                stopped: continuationContext.stopped,
+                toolCalls: continuationContext.toolCalls || [],
+              }),
+            });
             continuationContext = null;
             continue;
           }
@@ -4494,7 +4554,7 @@
         };
       }
 
-      function buildContinuationPrompt(reasoning, content, { stopped = false } = {}) {
+      function buildContinuationPrompt(reasoning, content, { stopped = false, toolCalls = [] } = {}) {
         const parts = [
           stopped
             ? 'Your previous response was stopped by the user before it was complete. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.'
@@ -4506,7 +4566,16 @@
         if (content) {
           parts.push(`Partial answer already written:\n<partial_answer>\n${content}\n</partial_answer>`);
         }
-        if (reasoning && content) {
+        const incompleteTools = partialToolCallsForPrompt(toolCalls);
+        if (incompleteTools.length) {
+          const callsText = incompleteTools.map((call, index) => {
+            return `Tool call ${index + 1}: ${call.name}\n<incomplete_tool_arguments>\n${call.arguments}\n</incomplete_tool_arguments>`;
+          }).join('\n\n');
+          parts.push(`A tool call was interrupted before its arguments were complete:\n${callsText}`);
+        }
+        if (incompleteTools.length) {
+          parts.push('Your earlier reasoning is already complete; do not reconsider the task or produce more reasoning. Continue immediately from the tool-call argument cutoff. Finish the remaining arguments, then emit the tool call with its complete arguments, using the partial arguments above as the prefix. If there were multiple tool calls, emit the complete set once all are ready.');
+        } else if (reasoning && content) {
           parts.push('Continue your reasoning if needed, then continue the partial answer directly from its last character.');
         } else if (reasoning) {
           parts.push('You had not started the final answer yet. Continue thinking from where the incomplete thinking stopped, then write the final answer.');
@@ -4526,7 +4595,7 @@
           messages,
           stream: true,
           stream_options: { include_usage: true },
-          max_tokens: MAX_TOKENS,
+          max_tokens: maxOutputTokensForModel(),
           include_reasoning: true,
         };
         const effort = effectiveEffort();
@@ -5089,6 +5158,18 @@
         return list;
       }
 
+      function partialToolCallsForPrompt(entries) {
+        const out = [];
+        for (const entry of Array.isArray(entries) ? entries : []) {
+          if (!entry || typeof entry !== 'object') continue;
+          const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+          const args = typeof entry.arguments === 'string' ? entry.arguments : '';
+          if (!name && !args) continue;
+          out.push({ name: name || 'unknown_tool', arguments: args });
+        }
+        return out;
+      }
+
       function usedToolCallIds(msg) {
         const used = new Set();
         for (const turn of msg.turns || []) {
@@ -5106,6 +5187,7 @@
         const wasActive = activeChat() === stream.chat;
         stream.awaitingTools = true;
         stream.phase = 'tools';
+        stream.pendingToolCalls = [];
 
         if (!Array.isArray(msg.turns)) msg.turns = [];
         if (!Array.isArray(msg.toolCalls)) msg.toolCalls = [];
@@ -5317,8 +5399,10 @@
         // send the incomplete output back and continue in the same message.
         // A queued user message takes priority over continuing at this break.
         const hasQueuedMessage = Array.isArray(stream.queuedMessages) && stream.queuedMessages.length > 0;
+        const pendingToolDrafts = partialToolCallsForPrompt(stream.pendingToolCalls);
         const roundGrew = stream.content.length > stream.roundStartContent
-          || stream.reasoning.length > stream.roundStartReasoning;
+          || stream.reasoning.length > stream.roundStartReasoning
+          || pendingToolDrafts.length > 0;
         if (!aborted && !hasQueuedMessage && stream.finishReason === 'length'
           && stream.continuations < MAX_CONTINUATIONS && roundGrew) {
           stream.continuations += 1;
@@ -5332,7 +5416,10 @@
           const messages = buildStreamMessages(stream);
           const partialReasoning = stream.reasoning.slice(stream.turnStartReasoning);
           const partialContent = stream.content.slice(stream.turnStartContent);
-          messages.push({ role: 'user', content: buildContinuationPrompt(partialReasoning, partialContent) });
+          messages.push({
+            role: 'user',
+            content: buildContinuationPrompt(partialReasoning, partialContent, { toolCalls: pendingToolDrafts }),
+          });
           startStreamRequest(stream, messages);
           return;
         }
@@ -5352,6 +5439,8 @@
           return;
         }
 
+        if (pendingToolDrafts.length) msg.partialToolCalls = pendingToolDrafts;
+        else delete msg.partialToolCalls;
         if (stream.finishReason) msg.finishReason = stream.finishReason;
         let error = null;
         if (!aborted) {
@@ -5510,6 +5599,7 @@
         delete msg.usage;
         delete msg.turns;
         delete msg.toolCalls;
+        delete msg.partialToolCalls;
         delete msg.toolLimit;
         msg.status = 'streaming';
         msg.model = state.settings.model;
@@ -6446,7 +6536,6 @@
           closeSidebar();
           openSettings();
         });
-        els.skillsBtnSide.addEventListener('click', openSkillsDialog);
         els.setupKeyBtn.addEventListener('click', () => openSettings({ focusKey: true }));
 
         // Skills chooser & library
