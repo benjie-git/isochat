@@ -646,6 +646,10 @@
     .compaction-actions .btn { height: 28px; padding: 0 9px; font-size: 11.5px; }
     .load-earlier-row { display: flex; justify-content: center; width: 100%; max-width: 720px; margin: 0 auto; }
     .load-earlier-btn { height: 30px; padding: 0 11px; font-size: 11.5px; color: var(--muted); }
+    .rewind-undo-row { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; max-width: 720px; margin: 0 auto; color: var(--muted); font-size: 12px; }
+    .rewind-undo-btn { height: 30px; padding: 0 11px; font-size: 11.5px; color: var(--muted); border: 1px solid var(--line); background: var(--bg-elev); box-shadow: var(--shadow-sm); }
+    .rewind-undo-btn:hover:not(:disabled) { color: var(--ink-2); border-color: var(--line-strong); background: #fff; }
+    .rewind-undo-btn .btn-icon { width: 13px; height: 13px; }
 
     .error-card { width: 100%; max-width: 640px; padding: 12px 14px 12px 15px; border: 1px solid #f0cfc4; border-left: 3px solid var(--accent); border-radius: 12px; background: #fffaf8; box-shadow: var(--shadow-sm); }
     .error-title { margin: 0; color: #7d2d18; font-size: 14px; font-weight: 600; line-height: 1.45; }
@@ -1546,6 +1550,7 @@
         eyeOff: svg('<path d="M3 3l18 18M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.5 6.6C3.9 8.3 2 12 2 12s3.6 7 10 7c1.8 0 3.4-.5 4.8-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
         alert: svg('<path d="M12 9v4M12 17.5v.01"/><path d="M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>'),
         refresh: svg('<path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/>'),
+        undo: svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
         wrench: svg('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>'),
         folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'),
       };
@@ -2595,80 +2600,93 @@
         return out;
       }
 
+      function sanitizeMessage(m, now) {
+        const msg = {
+          id: typeof m.id === 'string' ? m.id : uid('m'),
+          role: m.role,
+          content: typeof m.content === 'string' ? m.content : '',
+          createdAt: Number(m.createdAt) || now,
+        };
+        if (typeof m.reasoning === 'string' && m.reasoning) msg.reasoning = m.reasoning;
+        if (typeof m.model === 'string' && m.model) msg.model = m.model;
+        if (typeof m.finishReason === 'string' && m.finishReason) msg.finishReason = m.finishReason;
+        if (Array.isArray(m.attachments) && m.attachments.length) {
+          const attachments = sanitizeAttachments(m.attachments);
+          if (attachments.length) msg.attachments = attachments;
+        }
+        if (Array.isArray(m.toolCalls)) {
+          const calls = sanitizeToolCalls(m.toolCalls);
+          if (calls) msg.toolCalls = calls;
+        }
+        if (Array.isArray(m.turns)) {
+          const turns = sanitizeTurns(m.turns);
+          if (turns.length) msg.turns = turns;
+        }
+        if (Array.isArray(m.partialToolCalls)) {
+          const partial = m.partialToolCalls
+            .filter((call) => call && typeof call === 'object')
+            .slice(0, 32)
+            .map((call) => ({
+              name: typeof call.name === 'string' ? call.name.slice(0, 200) : '',
+              arguments: typeof call.arguments === 'string' ? call.arguments.slice(0, 500000) : '',
+            }))
+            .filter((call) => call.name || call.arguments);
+          if (partial.length) msg.partialToolCalls = partial;
+        }
+        if (m.usage && typeof m.usage === 'object') {
+          const promptTokens = Number(m.usage.prompt_tokens);
+          const completionTokens = Number(m.usage.completion_tokens);
+          const totalTokens = Number(m.usage.total_tokens);
+          if ([promptTokens, completionTokens, totalTokens].some((n) => Number.isFinite(n) && n >= 0)) {
+            msg.usage = {};
+            if (Number.isFinite(promptTokens) && promptTokens >= 0) msg.usage.prompt_tokens = Math.floor(promptTokens);
+            if (Number.isFinite(completionTokens) && completionTokens >= 0) msg.usage.completion_tokens = Math.floor(completionTokens);
+            if (Number.isFinite(totalTokens) && totalTokens >= 0) msg.usage.total_tokens = Math.floor(totalTokens);
+          }
+        }
+        if (m.toolLimit === true) msg.toolLimit = true;
+        if (m.status === 'streaming') {
+          if (msg.content || msg.reasoning || (msg.toolCalls && msg.toolCalls.length)) {
+            msg.status = 'stopped';
+          } else {
+            msg.status = 'error';
+            msg.error = { message: 'This response was interrupted when isochat closed.', status: 0, code: '', requestId: '' };
+          }
+        } else if (m.status === 'stopped') {
+          msg.status = 'stopped';
+        } else if (m.status === 'error' && m.error && typeof m.error === 'object') {
+          msg.status = 'error';
+          msg.error = {
+            message: String(m.error.message || 'The request failed.'),
+            status: Number(m.error.status) || 0,
+            code: String(m.error.code || ''),
+            requestId: String(m.error.requestId || ''),
+          };
+        } else {
+          msg.status = 'done';
+        }
+        return msg;
+      }
+
+      function sanitizeMessageList(raw, now) {
+        if (!Array.isArray(raw)) return [];
+        return raw
+          .filter((m) => m && typeof m === 'object' && (m.role === 'user' || m.role === 'assistant'))
+          .map((m) => sanitizeMessage(m, now));
+      }
+
       function sanitizeChat(raw) {
         if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') return null;
         const now = Date.now();
-        const messages = Array.isArray(raw.messages)
-          ? raw.messages
-              .filter((m) => m && typeof m === 'object' && (m.role === 'user' || m.role === 'assistant'))
-              .map((m) => {
-                const msg = {
-                  id: typeof m.id === 'string' ? m.id : uid('m'),
-                  role: m.role,
-                  content: typeof m.content === 'string' ? m.content : '',
-                  createdAt: Number(m.createdAt) || now,
-                };
-                if (typeof m.reasoning === 'string' && m.reasoning) msg.reasoning = m.reasoning;
-                if (typeof m.model === 'string' && m.model) msg.model = m.model;
-                if (typeof m.finishReason === 'string' && m.finishReason) msg.finishReason = m.finishReason;
-                if (Array.isArray(m.attachments) && m.attachments.length) {
-                  const attachments = sanitizeAttachments(m.attachments);
-                  if (attachments.length) msg.attachments = attachments;
-                }
-                if (Array.isArray(m.toolCalls)) {
-                  const calls = sanitizeToolCalls(m.toolCalls);
-                  if (calls) msg.toolCalls = calls;
-                }
-                if (Array.isArray(m.turns)) {
-                  const turns = sanitizeTurns(m.turns);
-                  if (turns.length) msg.turns = turns;
-                }
-                if (Array.isArray(m.partialToolCalls)) {
-                  const partial = m.partialToolCalls
-                    .filter((call) => call && typeof call === 'object')
-                    .slice(0, 32)
-                    .map((call) => ({
-                      name: typeof call.name === 'string' ? call.name.slice(0, 200) : '',
-                      arguments: typeof call.arguments === 'string' ? call.arguments.slice(0, 500000) : '',
-                    }))
-                    .filter((call) => call.name || call.arguments);
-                  if (partial.length) msg.partialToolCalls = partial;
-                }
-                if (m.usage && typeof m.usage === 'object') {
-                  const promptTokens = Number(m.usage.prompt_tokens);
-                  const completionTokens = Number(m.usage.completion_tokens);
-                  const totalTokens = Number(m.usage.total_tokens);
-                  if ([promptTokens, completionTokens, totalTokens].some((n) => Number.isFinite(n) && n >= 0)) {
-                    msg.usage = {};
-                    if (Number.isFinite(promptTokens) && promptTokens >= 0) msg.usage.prompt_tokens = Math.floor(promptTokens);
-                    if (Number.isFinite(completionTokens) && completionTokens >= 0) msg.usage.completion_tokens = Math.floor(completionTokens);
-                    if (Number.isFinite(totalTokens) && totalTokens >= 0) msg.usage.total_tokens = Math.floor(totalTokens);
-                  }
-                }
-                if (m.toolLimit === true) msg.toolLimit = true;
-                if (m.status === 'streaming') {
-                  if (msg.content || msg.reasoning || (msg.toolCalls && msg.toolCalls.length)) {
-                    msg.status = 'stopped';
-                  } else {
-                    msg.status = 'error';
-                    msg.error = { message: 'This response was interrupted when isochat closed.', status: 0, code: '', requestId: '' };
-                  }
-                } else if (m.status === 'stopped') {
-                  msg.status = 'stopped';
-                } else if (m.status === 'error' && m.error && typeof m.error === 'object') {
-                  msg.status = 'error';
-                  msg.error = {
-                    message: String(m.error.message || 'The request failed.'),
-                    status: Number(m.error.status) || 0,
-                    code: String(m.error.code || ''),
-                    requestId: String(m.error.requestId || ''),
-                  };
-                } else {
-                  msg.status = 'done';
-                }
-                return msg;
-              })
-          : [];
+        const messages = sanitizeMessageList(raw.messages, now);
+        const rewindUndo = [];
+        if (Array.isArray(raw.rewindUndo)) {
+          for (const entry of raw.rewindUndo.slice(-100)) {
+            if (!entry || typeof entry !== 'object' || !Array.isArray(entry.messages)) continue;
+            const removed = sanitizeMessageList(entry.messages, now);
+            if (removed.length) rewindUndo.push({ messages: removed });
+          }
+        }
         let compaction = null;
         if (raw.compaction && typeof raw.compaction === 'object'
           && typeof raw.compaction.summary === 'string' && raw.compaction.summary.trim()
@@ -2691,6 +2709,7 @@
           ...(typeof raw.skillId === 'string' && raw.skillId.trim() ? { skillId: raw.skillId.trim().slice(0, 160) } : {}),
           messages,
           ...(compaction ? { compaction } : {}),
+          ...(rewindUndo.length ? { rewindUndo } : {}),
         };
       }
 
@@ -4087,6 +4106,31 @@
         return row;
       }
 
+      function rewindUndoEntries(chat) {
+        if (!chat || !Array.isArray(chat.rewindUndo)) return [];
+        return chat.rewindUndo.filter((entry) => entry && Array.isArray(entry.messages) && entry.messages.length);
+      }
+
+      function clearRewindUndo(chat) {
+        if (chat && Array.isArray(chat.rewindUndo) && chat.rewindUndo.length) delete chat.rewindUndo;
+      }
+
+      function buildRewindUndoRow() {
+        const row = document.createElement('div');
+        row.className = 'rewind-undo-row';
+        const label = document.createElement('span');
+        label.textContent = 'Turn rewound';
+        const undo = document.createElement('button');
+        undo.type = 'button';
+        undo.className = 'btn btn-ghost btn-sm rewind-undo-btn';
+        undo.dataset.undoRewind = 'true';
+        undo.title = 'Restore the oldest rewound turn';
+        undo.setAttribute('aria-label', 'Undo rewind and restore the oldest rewound turn');
+        undo.innerHTML = `<span class="btn-icon">${ICONS.undo}</span><span>Undo Rewind</span>`;
+        row.append(label, undo);
+        return row;
+      }
+
       function compactionExpansionKey(chat, compaction) {
         return `${chat.id}:${compaction.throughMessageId}`;
       }
@@ -4200,12 +4244,13 @@
 
       function renderMessages({ anchor = 'bottom' } = {}) {
         const chat = activeChat();
+        const undoEntries = rewindUndoEntries(chat);
         const wasPinned = pinnedToBottom;
         const previousTop = els.chatScroll.scrollTop;
         const previousHeight = els.chatScroll.scrollHeight;
         els.messages.innerHTML = '';
 
-        if (!chat || !chat.messages.length) {
+        if (!chat || (!chat.messages.length && !undoEntries.length)) {
           renderWindowChatId = null;
           renderWindowStartIndex = 0;
           els.emptyState.hidden = false;
@@ -4256,6 +4301,7 @@
           const row = msg.role === 'user' ? buildUserRow(msg) : buildAssistantRow(msg, chat, isLast);
           fragment.appendChild(row);
         }
+        if (undoEntries.length) fragment.appendChild(buildRewindUndoRow());
         const stream = state.streams.get(chat.id) || null;
         if (stream && Array.isArray(stream.queuedMessages)) {
           for (const item of stream.queuedMessages) {
@@ -5389,6 +5435,7 @@
         const userMsg = createUserMessage(item.text || '', item.attachments || []);
         const assistantMsg = createAssistantMessage();
         chat.messages.push(userMsg, assistantMsg);
+        clearRewindUndo(chat);
         chat.updatedAt = Date.now();
         saveChat(chat);
         beginCompletion(chat, assistantMsg, queued);
@@ -5821,6 +5868,33 @@
         if (stream) stopStream(stream, options);
       }
 
+      const REWIND_FILE_MUTATION_TOOLS = new Set(['write_file', 'edit_file', 'patch_file']);
+
+      function messageHasFileMutationCalls(msg) {
+        if (!msg || msg.role !== 'assistant') return false;
+        for (const call of Array.isArray(msg.toolCalls) ? msg.toolCalls : []) {
+          if (call && REWIND_FILE_MUTATION_TOOLS.has(call.name)) return true;
+        }
+        for (const turn of Array.isArray(msg.turns) ? msg.turns : []) {
+          if (!turn || turn.role !== 'assistant' || !Array.isArray(turn.tool_calls)) continue;
+          for (const call of turn.tool_calls) {
+            const name = call && call.function && call.function.name;
+            if (REWIND_FILE_MUTATION_TOOLS.has(name)) return true;
+          }
+        }
+        return false;
+      }
+
+      function sameAttachmentList(left, right) {
+        if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+        return left.every((item, index) => {
+          const other = right[index];
+          if (!item || !other || item.kind !== other.kind || item.name !== other.name) return false;
+          if (item.id && other.id) return item.id === other.id;
+          return (Number(item.size) || 0) === (Number(other.size) || 0);
+        });
+      }
+
       function rewindMessage(msgId) {
         if (activeStream()) {
           toast('Stop the current response before rewinding.', 'error');
@@ -5838,12 +5912,21 @@
           }
         }
         if (userIndex === -1) return;
-        const userMsg = chat.messages[userIndex];
+        const removed = chat.messages.slice(userIndex);
+        if (removed.some(messageHasFileMutationCalls)) {
+          const confirmed = window.confirm(
+            'This turn used file tools. Rewinding won’t undo file changes, so the model may be briefly confused.\n\nRewind anyway?',
+          );
+          if (!confirmed) return;
+        }
+        const userMsg = removed[0];
         const text = typeof userMsg.content === 'string' ? userMsg.content : '';
         const attachments = Array.isArray(userMsg.attachments)
           ? userMsg.attachments.map((a) => ({ ...a }))
           : [];
         chat.messages.splice(userIndex);
+        if (!Array.isArray(chat.rewindUndo)) chat.rewindUndo = [];
+        chat.rewindUndo.push({ messages: removed });
         if (chat.compaction) {
           const throughIndex = chat.messages.findIndex((m) => m.id === chat.compaction.throughMessageId);
           if (throughIndex === -1 || throughIndex >= chat.messages.length - 1) delete chat.compaction;
@@ -5857,6 +5940,50 @@
         renderTray();
         updateComposerState();
         focusComposerAtEnd();
+      }
+
+      function undoRewind() {
+        if (activeStream()) {
+          toast('Stop the current response before undoing a rewind.', 'error');
+          return;
+        }
+        const chat = activeChat();
+        if (!chat) return;
+        const stack = Array.isArray(chat.rewindUndo) ? chat.rewindUndo.slice() : [];
+        while (stack.length) {
+          const last = stack[stack.length - 1];
+          if (last && Array.isArray(last.messages) && last.messages.length) break;
+          stack.pop();
+        }
+        if (!stack.length) {
+          clearRewindUndo(chat);
+          saveChat(chat);
+          renderAll({ anchor: 'bottom' });
+          return;
+        }
+        const entry = stack.pop();
+        const restored = entry.messages;
+        chat.messages.push(...restored);
+        const firstUser = restored.find((m) => m && m.role === 'user');
+        if (firstUser) {
+          const restoredText = typeof firstUser.content === 'string' ? firstUser.content : '';
+          const restoredAttachments = Array.isArray(firstUser.attachments) ? firstUser.attachments : [];
+          if (chat.draft === restoredText) {
+            chat.draft = '';
+            cancelChatDraftSave();
+          }
+          if (restoredAttachments.length && sameAttachmentList(state.pendingAttachments, restoredAttachments)) {
+            state.pendingAttachments = [];
+          }
+        }
+        if (stack.length) chat.rewindUndo = stack;
+        else delete chat.rewindUndo;
+        chat.updatedAt = Date.now();
+        saveChat(chat);
+        pinnedToBottom = true;
+        renderAll({ anchor: 'bottom' });
+        renderTray();
+        updateComposerState();
       }
 
       function retryMessage(msgId) {
@@ -5881,6 +6008,7 @@
         delete msg.toolLimit;
         msg.status = 'streaming';
         msg.model = state.settings.model;
+        clearRewindUndo(chat);
         saveChat(chat);
         beginCompletion(chat, msg);
       }
@@ -5908,6 +6036,7 @@
         // A visible Continue turn preserves the partial reply and reuses the
         // existing manual-continuation replay, with a fresh tool-round budget.
         chat.messages.push(createUserMessage('Continue', []), createAssistantMessage());
+        clearRewindUndo(chat);
         chat.updatedAt = Date.now();
         saveChat(chat);
         beginCompletion(chat, chat.messages[chat.messages.length - 1]);
@@ -5952,6 +6081,7 @@
           cancelChatDraftSave();
           if (queuedChat) {
             queuedChat.draft = '';
+            clearRewindUndo(queuedChat);
             saveChat(queuedChat);
           }
           els.input.value = '';
@@ -5985,6 +6115,7 @@
         const userMsg = createUserMessage(text, attachments);
         const userCount = chat.messages.filter((m) => m.role === 'user').length;
         chat.messages.push(userMsg);
+        clearRewindUndo(chat);
         if (userCount === 0) chat.title = deriveTitle(text, attachments);
         chat.updatedAt = Date.now();
 
@@ -7090,6 +7221,11 @@
           if (rewind) {
             const row = rewind.closest('.msg');
             if (row) rewindMessage(row.dataset.id);
+            return;
+          }
+          const undoRewindBtn = event.target.closest('[data-undo-rewind]');
+          if (undoRewindBtn) {
+            undoRewind();
             return;
           }
           const resume = event.target.closest('.btn-continue');
