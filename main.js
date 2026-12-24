@@ -8,8 +8,12 @@ const { extractPdf, PdfError } = require('./lib/pdf');
 const { Workspace, resolveWorkspaceInput, inspectWorkspaceInput } = require('./lib/workspace');
 const { getToolDefinitions, executeTool } = require('./lib/tools');
 const { checkForUpdate } = require('./lib/update');
+const {
+  parseLocalPort: normalizeLocalPort,
+  localApiBase,
+  normalizeApiBase,
+} = require('./lib/shared');
 
-const DEFAULT_API_BASE = 'https://api.isoquant.ai/v1';
 const BLOCKED_OPEN_EXTENSIONS = new Set([
   '.app', '.action', '.applescript', '.bash', '.bat', '.cmd', '.command', '.csh', '.desktop',
   '.dmg', '.fish', '.inetloc', '.jnlp', '.ksh', '.mpkg', '.osa', '.pkg', '.prefpane',
@@ -23,42 +27,6 @@ let configuredWorkspaceRoot = null;
 let mainWindow = null;
 
 app.setName('isochat');
-
-function normalizeLocalPort(value) {
-  const raw = String(value ?? '').trim();
-  if (!raw) return null;
-  if (!/^\d+$/.test(raw)) throw new Error('Local server port must be a whole number between 1 and 65535.');
-  const port = Number(raw);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error('Local server port must be between 1 and 65535.');
-  }
-  return port;
-}
-
-function localApiBase(port) {
-  return `http://127.0.0.1:${port}/v1`;
-}
-
-function normalizeApiBase(value) {
-  let raw = String(value || '').trim() || DEFAULT_API_BASE;
-  if (!/^https?:\/\//i.test(raw)) raw = `https://${raw}`;
-  let url;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new Error('That API base URL is not valid.');
-  }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    throw new Error('The API base URL must use http or https.');
-  }
-  const localHosts = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
-  if (url.protocol === 'http:' && !localHosts.has(url.hostname)) {
-    throw new Error('Use https for non-local API base URLs.');
-  }
-  url.hash = '';
-  url.search = '';
-  return url.toString().replace(/\/+$/, '');
-}
 
 async function readError(res) {
   let raw = '';
@@ -410,8 +378,14 @@ ipcMain.on('chat:cancel', (event, id) => {
   if (active) active.controller.abort();
 });
 
-ipcMain.handle('models:list', async (event, payload = {}) => {
-  if (!isTrustedSender(event)) return { ok: false, status: 0, error: 'Untrusted sender.' };
+function handleTrusted(channel, handler, untrustedResult = { ok: false, error: 'Untrusted sender.' }) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!isTrustedSender(event)) return untrustedResult;
+    return handler(event, ...args);
+  });
+}
+
+handleTrusted('models:list', async (_event, payload = {}) => {
   try {
     const base = normalizeApiBase(payload.apiBase);
     const headers = { Accept: 'application/json' };
@@ -430,8 +404,7 @@ ipcMain.handle('models:list', async (event, payload = {}) => {
   }
 });
 
-ipcMain.handle('models:list-local', async (event, payload = {}) => {
-  if (!isTrustedSender(event)) return { ok: false, status: 0, error: 'Untrusted sender.' };
+handleTrusted('models:list-local', async (_event, payload = {}) => {
   let port;
   try {
     port = normalizeLocalPort(payload && typeof payload === 'object' ? payload.port : payload);
@@ -461,8 +434,7 @@ ipcMain.handle('models:list-local', async (event, payload = {}) => {
   }
 });
 
-ipcMain.handle('pdf:extract', async (event, data) => {
-  if (!isTrustedSender(event)) return { ok: false, code: 'untrusted', message: 'Untrusted sender.' };
+handleTrusted('pdf:extract', async (_event, data) => {
   try {
     const result = await extractPdf(data);
     return { ok: true, ...result };
@@ -471,7 +443,7 @@ ipcMain.handle('pdf:extract', async (event, data) => {
     console.error('PDF extraction failed:', error);
     return { ok: false, code: 'pdf_invalid', message: 'Could not read that PDF. It may be damaged or use an unsupported format.' };
   }
-});
+}, { ok: false, code: 'untrusted', message: 'Untrusted sender.' });
 
 // ---------------------------------------------------------------------------
 // Agent tools (sandboxed workspace + web)
@@ -530,13 +502,11 @@ function getWorkspace() {
   return workspace;
 }
 
-ipcMain.handle('workspace:get', (event) => {
-  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+handleTrusted('workspace:get', () => {
   return { ok: true, workspace: loadWorkspaceRoot() };
 });
 
-ipcMain.handle('workspace:check', async (event, value) => {
-  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+handleTrusted('workspace:check', async (_event, value) => {
   try {
     const inspection = await inspectWorkspace(value);
     return { ok: true, workspace: inspection.workspace, warning: inspection.warning };
@@ -545,8 +515,7 @@ ipcMain.handle('workspace:check', async (event, value) => {
   }
 });
 
-ipcMain.handle('workspace:set', async (event, value) => {
-  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+handleTrusted('workspace:set', async (_event, value) => {
   try {
     const inspection = await inspectWorkspace(value);
     saveWorkspaceRoot(inspection.workspace);
@@ -556,8 +525,7 @@ ipcMain.handle('workspace:set', async (event, value) => {
   }
 });
 
-ipcMain.handle('workspace:open-file-url', async (event, rawUrl) => {
-  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+handleTrusted('workspace:open-file-url', async (_event, rawUrl) => {
   try {
     const url = new URL(String(rawUrl || ''));
     if (url.protocol !== 'file:') return { ok: false, error: 'Only workspace file links can be opened.' };
@@ -586,8 +554,7 @@ ipcMain.handle('workspace:open-file-url', async (event, rawUrl) => {
   }
 });
 
-ipcMain.handle('workspace:open', async (event, payload = {}) => {
-  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+handleTrusted('workspace:open', async (_event, payload = {}) => {
   try {
     const raw = payload && typeof payload.path === 'string' && payload.path.trim()
       ? payload.path
@@ -605,8 +572,7 @@ ipcMain.handle('workspace:open', async (event, payload = {}) => {
   }
 });
 
-ipcMain.handle('tools:list', async (event, payload = {}) => {
-  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+handleTrusted('tools:list', async (_event, payload = {}) => {
   try {
     const ws = getWorkspace();
     await ws.init();
@@ -623,8 +589,7 @@ ipcMain.handle('tools:list', async (event, payload = {}) => {
   }
 });
 
-ipcMain.handle('tools:execute', async (event, payload = {}) => {
-  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+handleTrusted('tools:execute', async (event, payload = {}) => {
   const name = typeof payload.name === 'string' ? payload.name : '';
   const callId = typeof payload.callId === 'string' ? payload.callId : '';
   const controller = new AbortController();
@@ -645,35 +610,30 @@ ipcMain.handle('tools:execute', async (event, payload = {}) => {
   }
 });
 
-ipcMain.handle('tools:cancel', (event, callId) => {
-  if (!isTrustedSender(event)) return false;
+handleTrusted('tools:cancel', (_event, callId) => {
   const active = activeTools.get(callId);
   if (active) active.controller.abort();
   return Boolean(active);
-});
+}, false);
 
-ipcMain.handle('app:open-external', (event, url) => {
-  if (!isTrustedSender(event)) return false;
+handleTrusted('app:open-external', (_event, url) => {
   return openExternal(url);
-});
+}, false);
 
-ipcMain.handle('app:info', (event) => {
-  if (!isTrustedSender(event)) return {};
+handleTrusted('app:info', () => {
   return {
     name: app.getName(),
     version: app.getVersion(),
     platform: process.platform,
     electron: process.versions.electron,
   };
-});
+}, {});
 
-ipcMain.handle('app:check-update', async (event) => {
-  if (!isTrustedSender(event)) return { ok: false, error: 'Untrusted sender.' };
+handleTrusted('app:check-update', async () => {
   return checkForUpdate({ currentVersion: app.getVersion() });
 });
 
-ipcMain.handle('key:load', (event) => {
-  if (!isTrustedSender(event)) return { ok: false, hasKey: false, encrypted: false, message: 'Untrusted sender.' };
+handleTrusted('key:load', () => {
   const result = readStoredKey();
   return {
     ok: result.ok,
@@ -681,12 +641,11 @@ ipcMain.handle('key:load', (event) => {
     encrypted: Boolean(result.encrypted),
     ...(result.message ? { message: result.message } : {}),
   };
-});
+}, { ok: false, hasKey: false, encrypted: false, message: 'Untrusted sender.' });
 
-ipcMain.handle('key:store', (event, value) => {
-  if (!isTrustedSender(event)) return { ok: false, message: 'Untrusted sender.' };
+handleTrusted('key:store', (_event, value) => {
   return writeStoredKey(typeof value === 'string' ? value.trim() : '');
-});
+}, { ok: false, message: 'Untrusted sender.' });
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {

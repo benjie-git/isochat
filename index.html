@@ -1426,8 +1426,12 @@
   </div>
 
   <script src="starter-skills.js"></script>
+  <script src="lib/shared.js"></script>
   <script src="lib/compaction.js"></script>
+  <script src="lib/sanitize.js"></script>
+  <script src="lib/tokens.js"></script>
   <script src="node_modules/@highlightjs/cdn-assets/highlight.min.js"></script>
+  <script src="lib/markdown.js"></script>
   <script>
     (() => {
       'use strict';
@@ -1435,13 +1439,17 @@
       // ---------------------------------------------------------------------
       // Constants & icons
       // ---------------------------------------------------------------------
-      const DEFAULT_API_BASE = 'https://api.isoquant.ai/v1';
+      const SHARED = window.ISOCHAT_SHARED;
+      const SANITIZE = window.ISOCHAT_SANITIZE;
+      const TOKENS = window.ISOCHAT_TOKENS;
+      const MARKDOWN = window.ISOCHAT_MARKDOWN;
+      const DEFAULT_API_BASE = SHARED.DEFAULT_API_BASE;
       const DEFAULT_SOFT_MAX_TOKENS = 200000;
       const MIN_SOFT_MAX_TOKENS = 8000;
       const SUMMARY_CHUNK_TOKENS = 90000;
       const SUMMARY_MAX_TOKENS = 8192;
       const SUMMARY_MAX_CHARS = 32000;
-      const IMAGE_TOKEN_ESTIMATE = 1600;
+      const IMAGE_TOKEN_ESTIMATE = TOKENS.IMAGE_TOKEN_ESTIMATE;
       const RENDER_PAGE_SIZE = 60;
       const COMPACTION = window.ISOCHAT_COMPACTION;
       const SUMMARY_SYSTEM_PROMPT = COMPACTION.SUMMARY_SYSTEM_PROMPT;
@@ -1469,24 +1477,7 @@
       const bridge = window.isochat || null;
       const isMac = (bridge && bridge.platform === 'darwin') || /Mac/i.test(navigator.platform || '');
 
-      const FALLBACK_MODELS = [
-        {
-          id: 'deepseek-v4.1-flash',
-          name: 'DeepSeek V4.1 Flash',
-          description: 'DeepSeek V4.1 Flash for reasoning, coding, and vision.',
-          efforts: ['none', 'low', 'high', 'max'],
-          context: 1048576,
-          maxOutput: 393216,
-        },
-        {
-          id: 'glm-5.3-flash',
-          name: 'GLM-5.3-Flash',
-          description: 'A multimodal model for coding, reasoning, and multi-step agent workflows.',
-          efforts: ['low', 'high', 'max'],
-          context: 1048576,
-          maxOutput: 131072,
-        },
-      ];
+      const FALLBACK_MODELS = SHARED.FALLBACK_MODELS;
 
       const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
       const TEXT_TYPES = new Set([
@@ -1641,25 +1632,36 @@
         });
       }
 
-      function uid(prefix = 'id') {
-        return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
-      }
-
-      function escapeHtml(value) {
-        return String(value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-      }
-
-      function clampText(value, max) {
-        const text = String(value || '').replace(/\s+/g, ' ').trim();
-        if (text.length <= max) return text;
-        return `${text.slice(0, max - 1).trimEnd()}…`;
-      }
-
-      function formatBytes(bytes) {
-        if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-        if (bytes < 1024) return `${bytes} B`;
-        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10240 ? 1 : 0)} KB`;
-        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+      const {
+        uid,
+        escapeHtml,
+        clampText,
+        formatBytes,
+        isSafeImageDataUrl,
+        imageMimeFromDataUrl,
+        attachmentImageList,
+        sanitizeImageAttachment,
+        sanitizeAttachments,
+        hasAttachmentPayload,
+        sanitizeToolCalls,
+        sanitizeTurnUserContent,
+        sanitizeTurns,
+        repairTurnHistory,
+        sanitizeMessage,
+        sanitizeMessageList,
+        sanitizeChat,
+      } = SANITIZE;
+      const {
+        formatTokenCount,
+        estimateTextTokens,
+        estimateContentTokens,
+        estimateMessageTokens,
+        estimateRequestTokens,
+      } = TOKENS;
+      const { normalizeLocalPort } = SHARED;
+      const { renderInline } = MARKDOWN;
+      function renderMarkdown(source) {
+        return MARKDOWN.renderMarkdown(source, { copyIcon: ICONS.copy });
       }
 
       function clone(value) {
@@ -1701,6 +1703,9 @@
 
       let pinnedToBottom = true;
       let programmaticScrollTops = [];
+      let lastChatScrollTop = 0;
+      let lastChatScrollHeight = 0;
+      let upwardScrollIntent = false;
       let dragDepth = 0;
       let tokenEstimateRatio = 1;
       let renderWindowChatId = null;
@@ -2104,14 +2109,6 @@
         return Math.max(MIN_SOFT_MAX_TOKENS, Math.min(100000000, n));
       }
 
-      function normalizeLocalPort(value) {
-        const raw = String(value ?? '').trim();
-        if (!raw || !/^\d+$/.test(raw)) return '';
-        const port = Number(raw);
-        if (!Number.isInteger(port) || port < 1 || port > 65535) return '';
-        return String(port);
-      }
-
       function loadSettings() {
         let raw = {};
         try {
@@ -2352,364 +2349,6 @@
         return idbRequest('readwrite', (store) => store.clear()).catch(warnStorage);
       }
 
-      const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
-      const MAX_STORED_IMAGE_DATA_URL = 14 * 1024 * 1024;
-
-      function isSafeImageDataUrl(value) {
-        return typeof value === 'string' && value.length <= MAX_STORED_IMAGE_DATA_URL && SAFE_IMAGE_DATA_URL_RE.test(value);
-      }
-
-      function imageMimeFromDataUrl(value) {
-        const match = typeof value === 'string' ? value.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,/) : null;
-        return match ? match[1] : '';
-      }
-
-      function attachmentImageList(att) {
-        if (!att || att.kind !== 'image') return [];
-        const rawImages = Array.isArray(att.images)
-          ? att.images
-          : isSafeImageDataUrl(att.dataUrl)
-            ? [{ page: 1, dataUrl: att.dataUrl }]
-            : [];
-        const images = [];
-        for (let i = 0; i < rawImages.length; i += 1) {
-          const image = rawImages[i];
-          if (!image || typeof image !== 'object' || !isSafeImageDataUrl(image.dataUrl)) continue;
-          images.push({
-            page: Math.max(1, Number(image.page) || i + 1),
-            mime: imageMimeFromDataUrl(image.dataUrl),
-            dataUrl: image.dataUrl,
-          });
-        }
-        return images;
-      }
-
-      function sanitizeImageAttachment(raw) {
-        if (!raw || typeof raw !== 'object' || raw.kind !== 'image') return null;
-        const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.slice(0, 200) : 'image';
-        if (raw.format === 'pdf' || Array.isArray(raw.images)) {
-          const images = attachmentImageList(raw).slice(0, 20);
-          if (!images.length) return null;
-          const pages = Math.max(images.length, Number(raw.pages) || images.length);
-          return {
-            id: typeof raw.id === 'string' ? raw.id.slice(0, 160) : undefined,
-            kind: 'image',
-            format: 'pdf',
-            name,
-            mime: 'application/pdf',
-            size: Number(raw.size) || 0,
-            pages,
-            renderedPages: images.length,
-            truncated: Boolean(raw.truncated) || images.length < pages,
-            images,
-          };
-        }
-        if (!isSafeImageDataUrl(raw.dataUrl)) return null;
-        return {
-          id: typeof raw.id === 'string' ? raw.id.slice(0, 160) : undefined,
-          kind: 'image',
-          name,
-          mime: imageMimeFromDataUrl(raw.dataUrl),
-          size: Number(raw.size) || 0,
-          dataUrl: raw.dataUrl,
-        };
-      }
-
-      function sanitizeAttachments(raw) {
-        if (!Array.isArray(raw)) return [];
-        const out = [];
-        for (const item of raw.slice(0, 20)) {
-          if (!item || typeof item !== 'object') continue;
-          if (item.kind === 'image') {
-            const att = sanitizeImageAttachment(item);
-            if (att) {
-              if (!att.id) delete att.id;
-              out.push(att);
-            }
-          } else if (item.kind === 'text' && typeof item.text === 'string' && item.text.length) {
-            const att = {
-              kind: 'text',
-              name: typeof item.name === 'string' && item.name.trim() ? item.name.slice(0, 200) : 'file',
-              text: item.text.slice(0, 400000),
-              size: Number(item.size) || 0,
-            };
-            if (typeof item.id === 'string') att.id = item.id.slice(0, 160);
-            if (item.format === 'pdf') att.format = 'pdf';
-            if (typeof item.mime === 'string') att.mime = item.mime.slice(0, 100);
-            if (Number(item.pages)) att.pages = Math.max(1, Number(item.pages));
-            if (Number(item.extractedPages)) att.extractedPages = Math.max(0, Number(item.extractedPages));
-            if (item.truncated === true) att.truncated = true;
-            out.push(att);
-          }
-        }
-        return out;
-      }
-
-      function hasAttachmentPayload(att) {
-        if (!att || typeof att !== 'object') return false;
-        if (att.kind === 'image') return attachmentImageList(att).length > 0;
-        if (att.kind === 'text') return typeof att.text === 'string' && att.text.length > 0;
-        return false;
-      }
-
-      function sanitizeToolCalls(raw) {
-        if (!Array.isArray(raw)) return null;
-        const calls = [];
-        for (const item of raw.slice(0, 100)) {
-          if (!item || typeof item !== 'object') continue;
-          const name = typeof item.name === 'string' ? item.name.slice(0, 100) : '';
-          if (!name) continue;
-          let args = '';
-          if (typeof item.arguments === 'string') args = item.arguments;
-          else {
-            try {
-              args = JSON.stringify(item.arguments ?? {});
-            } catch {
-              args = '';
-            }
-          }
-          const wasRunning = item.status === 'running';
-          const isError = Boolean(item.isError) || wasRunning || item.status === 'error';
-          let result = typeof item.result === 'string' ? item.result : '';
-          if (wasRunning && !result) result = 'Interrupted when isochat closed.';
-          const call = {
-            id: typeof item.id === 'string' ? item.id.slice(0, 160) : '',
-            name,
-            arguments: args.slice(0, 20000),
-            result: result.slice(0, 200000),
-            status: isError ? 'error' : 'done',
-            isError,
-          };
-          if (Number.isFinite(item.reasoningAt) && item.reasoningAt >= 0) {
-            call.reasoningAt = Math.min(100000000, Math.floor(item.reasoningAt));
-          }
-          if (typeof item.beforeText === 'string' && item.beforeText.trim()) {
-            call.beforeText = item.beforeText.slice(0, 200000);
-          }
-          const attachments = sanitizeAttachments(item.attachments);
-          if (attachments.length) call.attachments = attachments;
-          calls.push(call);
-        }
-        return calls.length ? calls : null;
-      }
-
-      function sanitizeTurnUserContent(rawContent) {
-        if (typeof rawContent === 'string') return rawContent.slice(0, 400000);
-        if (!Array.isArray(rawContent)) return null;
-        const parts = [];
-        let imageCount = 0;
-        for (const part of rawContent.slice(0, 32)) {
-          if (!part || typeof part !== 'object') continue;
-          if (part.type === 'text' && typeof part.text === 'string') {
-            parts.push({ type: 'text', text: part.text.slice(0, 300000) });
-          } else if (part.type === 'image_url' && part.image_url && isSafeImageDataUrl(part.image_url.url)) {
-            parts.push({ type: 'image_url', image_url: { url: part.image_url.url } });
-            imageCount += 1;
-          }
-        }
-        if (!parts.length) return null;
-        if (!imageCount) return parts.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
-        return parts;
-      }
-
-      function sanitizeTurns(raw) {
-        if (!Array.isArray(raw)) return [];
-        const turns = [];
-        for (const item of raw.slice(0, 200)) {
-          if (!item || typeof item !== 'object') continue;
-          if (item.role === 'assistant') {
-            const turn = {
-              role: 'assistant',
-              content: typeof item.content === 'string' ? item.content : '',
-            };
-            if (Array.isArray(item.tool_calls) && item.tool_calls.length) {
-              const calls = [];
-              for (const call of item.tool_calls.slice(0, 50)) {
-                if (!call || typeof call !== 'object') continue;
-                const fn = call.function && typeof call.function === 'object' ? call.function : {};
-                const name = typeof fn.name === 'string' ? fn.name.slice(0, 100) : '';
-                if (!name) continue;
-                calls.push({
-                  id: typeof call.id === 'string' && call.id ? call.id.slice(0, 160) : uid('call'),
-                  type: 'function',
-                  function: {
-                    name,
-                    arguments: typeof fn.arguments === 'string' ? fn.arguments.slice(0, 3000000) : JSON.stringify(fn.arguments ?? {}).slice(0, 3000000),
-                  },
-                });
-              }
-              if (calls.length) turn.tool_calls = calls;
-            }
-            if (turn.content || turn.tool_calls) turns.push(turn);
-          } else if (item.role === 'tool') {
-            const id = typeof item.tool_call_id === 'string' ? item.tool_call_id.slice(0, 160) : '';
-            if (!id) continue;
-            turns.push({
-              role: 'tool',
-              tool_call_id: id,
-              content: typeof item.content === 'string' ? item.content.slice(0, 200000) : '',
-            });
-          } else if (item.role === 'user') {
-            const content = sanitizeTurnUserContent(item.content);
-            if (content === null || content === '' || (Array.isArray(content) && !content.length)) continue;
-            turns.push({ role: 'user', content });
-          }
-        }
-        return repairTurnHistory(turns);
-      }
-
-      // Guarantee every assistant tool_calls message is followed by a matching
-      // tool message for each call, so a reply interrupted mid-tool does not
-      // leave future requests with an invalid history.
-      function repairTurnHistory(turns) {
-        const out = [];
-        let pending = null;
-        const flushMissing = () => {
-          if (!pending) return;
-          for (const id of pending) {
-            out.push({ role: 'tool', tool_call_id: id, content: 'Error: Tool execution was interrupted when isochat closed.' });
-          }
-          pending = null;
-        };
-        for (const turn of turns) {
-          if (turn.role === 'assistant') {
-            flushMissing();
-            out.push(turn);
-            if (Array.isArray(turn.tool_calls) && turn.tool_calls.length) {
-              pending = turn.tool_calls.map((call) => call.id);
-              if (!pending.length) pending = null;
-            }
-          } else if (turn.role === 'tool') {
-            if (!pending || !pending.includes(turn.tool_call_id)) continue;
-            pending = pending.filter((id) => id !== turn.tool_call_id);
-            out.push(turn);
-            if (!pending.length) pending = null;
-          } else if (turn.role === 'user') {
-            flushMissing();
-            out.push(turn);
-          }
-        }
-        flushMissing();
-        return out;
-      }
-
-      function sanitizeMessage(m, now) {
-        const msg = {
-          id: typeof m.id === 'string' ? m.id : uid('m'),
-          role: m.role,
-          content: typeof m.content === 'string' ? m.content : '',
-          createdAt: Number(m.createdAt) || now,
-        };
-        if (typeof m.reasoning === 'string' && m.reasoning) msg.reasoning = m.reasoning;
-        if (typeof m.model === 'string' && m.model) msg.model = m.model;
-        if (typeof m.finishReason === 'string' && m.finishReason) msg.finishReason = m.finishReason;
-        if (Array.isArray(m.attachments) && m.attachments.length) {
-          const attachments = sanitizeAttachments(m.attachments);
-          if (attachments.length) msg.attachments = attachments;
-        }
-        if (Array.isArray(m.toolCalls)) {
-          const calls = sanitizeToolCalls(m.toolCalls);
-          if (calls) msg.toolCalls = calls;
-        }
-        if (Array.isArray(m.turns)) {
-          const turns = sanitizeTurns(m.turns);
-          if (turns.length) msg.turns = turns;
-        }
-        if (Array.isArray(m.partialToolCalls)) {
-          const partial = m.partialToolCalls
-            .filter((call) => call && typeof call === 'object')
-            .slice(0, 32)
-            .map((call) => ({
-              name: typeof call.name === 'string' ? call.name.slice(0, 200) : '',
-              arguments: typeof call.arguments === 'string' ? call.arguments.slice(0, 500000) : '',
-            }))
-            .filter((call) => call.name || call.arguments);
-          if (partial.length) msg.partialToolCalls = partial;
-        }
-        if (m.usage && typeof m.usage === 'object') {
-          const promptTokens = Number(m.usage.prompt_tokens);
-          const completionTokens = Number(m.usage.completion_tokens);
-          const totalTokens = Number(m.usage.total_tokens);
-          if ([promptTokens, completionTokens, totalTokens].some((n) => Number.isFinite(n) && n >= 0)) {
-            msg.usage = {};
-            if (Number.isFinite(promptTokens) && promptTokens >= 0) msg.usage.prompt_tokens = Math.floor(promptTokens);
-            if (Number.isFinite(completionTokens) && completionTokens >= 0) msg.usage.completion_tokens = Math.floor(completionTokens);
-            if (Number.isFinite(totalTokens) && totalTokens >= 0) msg.usage.total_tokens = Math.floor(totalTokens);
-          }
-        }
-        if (m.toolLimit === true) msg.toolLimit = true;
-        if (m.status === 'streaming') {
-          if (msg.content || msg.reasoning || (msg.toolCalls && msg.toolCalls.length)) {
-            msg.status = 'stopped';
-          } else {
-            msg.status = 'error';
-            msg.error = { message: 'This response was interrupted when isochat closed.', status: 0, code: '', requestId: '' };
-          }
-        } else if (m.status === 'stopped') {
-          msg.status = 'stopped';
-        } else if (m.status === 'error' && m.error && typeof m.error === 'object') {
-          msg.status = 'error';
-          msg.error = {
-            message: String(m.error.message || 'The request failed.'),
-            status: Number(m.error.status) || 0,
-            code: String(m.error.code || ''),
-            requestId: String(m.error.requestId || ''),
-          };
-        } else {
-          msg.status = 'done';
-        }
-        return msg;
-      }
-
-      function sanitizeMessageList(raw, now) {
-        if (!Array.isArray(raw)) return [];
-        return raw
-          .filter((m) => m && typeof m === 'object' && (m.role === 'user' || m.role === 'assistant'))
-          .map((m) => sanitizeMessage(m, now));
-      }
-
-      function sanitizeChat(raw) {
-        if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') return null;
-        const now = Date.now();
-        const messages = sanitizeMessageList(raw.messages, now);
-        const rewindUndo = [];
-        if (Array.isArray(raw.rewindUndo)) {
-          for (const entry of raw.rewindUndo.slice(-100)) {
-            if (!entry || typeof entry !== 'object' || !Array.isArray(entry.messages)) continue;
-            const removed = sanitizeMessageList(entry.messages, now);
-            if (removed.length) rewindUndo.push({ messages: removed });
-          }
-        }
-        let compaction = null;
-        if (raw.compaction && typeof raw.compaction === 'object'
-          && typeof raw.compaction.summary === 'string' && raw.compaction.summary.trim()
-          && typeof raw.compaction.throughMessageId === 'string'
-          && messages.some((msg) => msg.id === raw.compaction.throughMessageId)) {
-          compaction = {
-            summary: raw.compaction.summary.slice(0, 400000),
-            throughMessageId: raw.compaction.throughMessageId.slice(0, 160),
-            createdAt: Number(raw.compaction.createdAt) || now,
-            model: typeof raw.compaction.model === 'string' ? raw.compaction.model.slice(0, 120) : '',
-          };
-          if (Number(raw.compaction.messageCount) > 0) compaction.messageCount = Math.floor(Number(raw.compaction.messageCount));
-          if (typeof raw.compaction.previousThroughMessageId === 'string'
-            && raw.compaction.previousThroughMessageId
-            && messages.some((msg) => msg.id === raw.compaction.previousThroughMessageId)) {
-            compaction.previousThroughMessageId = raw.compaction.previousThroughMessageId.slice(0, 160);
-          }
-        }
-        return {
-          id: raw.id,
-          title: typeof raw.title === 'string' && raw.title.trim() ? raw.title : 'Untitled chat',
-          createdAt: Number(raw.createdAt) || now,
-          updatedAt: Number(raw.updatedAt) || Number(raw.createdAt) || now,
-          draft: typeof raw.draft === 'string' ? raw.draft : '',
-          ...(typeof raw.skillId === 'string' && raw.skillId.trim() ? { skillId: raw.skillId.trim().slice(0, 160) } : {}),
-          messages,
-          ...(compaction ? { compaction } : {}),
-          ...(rewindUndo.length ? { rewindUndo } : {}),
-        };
-      }
 
       async function loadChats() {
         let loaded = [];
@@ -2810,21 +2449,6 @@
         els.reasoningSelect.title = els.reasoningPicker.title;
         els.workspaceBtn.hidden = !state.settings.fileEnabled;
         updateComposerMeta();
-      }
-
-      function formatTokenCount(value) {
-        const n = Math.max(0, Number(value) || 0);
-        if (n >= 1000000) {
-          const v = n / 1000000;
-          const text = v >= 10 ? v.toFixed(0) : v.toFixed(1);
-          return `${text.replace(/\.0$/, '')}M`;
-        }
-        if (n >= 1000) {
-          const v = n / 1000;
-          const text = v >= 100 ? v.toFixed(0) : v.toFixed(1);
-          return `${text.replace(/\.0$/, '')}k`;
-        }
-        return String(Math.round(n));
       }
 
       function contextWindowForActiveModel() {
@@ -3260,206 +2884,6 @@
       // ---------------------------------------------------------------------
       // Markdown renderer (small, safe subset)
       // ---------------------------------------------------------------------
-      function renderInline(text) {
-        const codeSpans = [];
-        let value = String(text).replace(/`([^`\n]+)`/g, (_match, code) => {
-          const index = codeSpans.push(code) - 1;
-          return `\u0000${index}\u0000`;
-        });
-        const links = [];
-        value = value.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_match, label, rawUrl) => {
-          if (!/^(https?:|mailto:|file:)/i.test(rawUrl)) return label;
-          const index = links.push({ label, url: rawUrl }) - 1;
-          return `\u0001${index}\u0001`;
-        });
-        value = escapeHtml(value);
-        value = value.replace(/\u0001(\d+)\u0001/g, (_match, index) => {
-          const link = links[Number(index)];
-          if (!link) return '';
-          return `<a href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(link.label)}</a>`;
-        });
-        value = value
-          .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-          .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
-          .replace(/~~([^~\n]+)~~/g, '<del>$1</del>')
-          .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
-          .replace(/(^|[\s(])_([^_\n]+)_(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
-        value = value.replace(/\n/g, '<br>');
-        value = value.replace(/\u0000(\d+)\u0000/g, (_match, index) => `<code>${escapeHtml(codeSpans[Number(index)] ?? '')}</code>`);
-        return value;
-      }
-
-      function isTableSeparator(line) {
-        return /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(line);
-      }
-
-      function splitTableRow(line) {
-        return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
-      }
-
-      const codeLanguageAliases = (() => {
-        const aliases = new Map();
-        const highlighter = window.hljs;
-        if (!highlighter || typeof highlighter.listLanguages !== 'function') return aliases;
-        const names = highlighter.listLanguages();
-        for (const name of names) aliases.set(String(name).toLowerCase(), name);
-        for (const name of names) {
-          const definition = highlighter.getLanguage(name);
-          for (const alias of (definition && definition.aliases) || []) {
-            const key = String(alias).toLowerCase();
-            if (!aliases.has(key)) aliases.set(key, name);
-          }
-        }
-        return aliases;
-      })();
-
-      function highlightCode(code, lang) {
-        const language = codeLanguageAliases.get(String(lang || '').trim().toLowerCase());
-        if (language && window.hljs) {
-          try {
-            return window.hljs.highlight(code, { language, ignoreIllegals: true }).value;
-          } catch (_error) {
-            // Fall back to plain escaped code below.
-          }
-        }
-        return escapeHtml(code);
-      }
-
-      function renderMarkdown(source) {
-        const lines = String(source || '').replace(/\r\n?/g, '\n').split('\n');
-        let html = '';
-        let paragraph = [];
-        let quoteLines = [];
-        let listTag = null;
-        let listItems = [];
-        let listStart = 1;
-
-        const flushParagraph = () => {
-          if (!paragraph.length) return;
-          html += `<p>${paragraph.map((line) => renderInline(line)).join('<br>')}</p>`;
-          paragraph = [];
-        };
-        const flushQuote = () => {
-          if (!quoteLines.length) return;
-          html += `<blockquote>${renderMarkdown(quoteLines.join('\n'))}</blockquote>`;
-          quoteLines = [];
-        };
-        const flushList = () => {
-          if (!listTag) return;
-          const startAttr = listTag === 'ol' && listStart !== 1 ? ` start="${listStart}"` : '';
-          html += `<${listTag}${startAttr}>${listItems.map((item) => `<li>${renderInline(item)}</li>`).join('')}</${listTag}>`;
-          listTag = null;
-          listItems = [];
-          listStart = 1;
-        };
-        const flushAll = () => {
-          flushParagraph();
-          flushQuote();
-          flushList();
-        };
-
-        let i = 0;
-        while (i < lines.length) {
-          const line = lines[i];
-
-          const fence = line.match(/^\s*```([\w#+.-]*)\s*$/);
-          if (fence) {
-            flushAll();
-            const lang = fence[1] || 'text';
-            const code = [];
-            i += 1;
-            while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
-              code.push(lines[i]);
-              i += 1;
-            }
-            if (i < lines.length) i += 1;
-            html += `<div class="code-block"><div class="code-head"><span>${escapeHtml(lang)}</span><button type="button" class="copy-code" title="Copy code to the clipboard">${ICONS.copy}<span>Copy</span></button></div><pre><code class="hljs">${highlightCode(code.join('\n'), lang)}</code></pre></div>`;
-            continue;
-          }
-
-          if (!line.trim()) {
-            flushAll();
-            i += 1;
-            continue;
-          }
-
-          if (/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
-            flushAll();
-            html += '<hr>';
-            i += 1;
-            continue;
-          }
-
-          const heading = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/);
-          if (heading) {
-            flushAll();
-            const level = heading[1].length;
-            html += `<h${level}>${renderInline(heading[2])}</h${level}>`;
-            i += 1;
-            continue;
-          }
-
-          if (/^\s{0,3}>\s?/.test(line)) {
-            flushParagraph();
-            flushList();
-            while (i < lines.length && /^\s{0,3}>\s?/.test(lines[i])) {
-              quoteLines.push(lines[i].replace(/^\s{0,3}>\s?/, ''));
-              i += 1;
-            }
-            flushQuote();
-            continue;
-          }
-
-          if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
-            flushAll();
-            const headers = splitTableRow(line);
-            const alignments = splitTableRow(lines[i + 1]).map((cell) => {
-              if (cell.startsWith(':') && cell.endsWith(':')) return 'center';
-              if (cell.endsWith(':')) return 'right';
-              return 'left';
-            });
-            i += 2;
-            const rows = [];
-            while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
-              rows.push(splitTableRow(lines[i]));
-              i += 1;
-            }
-            const head = headers.map((cell, col) => `<th style="text-align:${alignments[col] || 'left'}">${renderInline(cell)}</th>`).join('');
-            const body = rows.map((row) => `<tr>${headers.map((_cell, col) => `<td style="text-align:${alignments[col] || 'left'}">${renderInline(row[col] || '')}</td>`).join('')}</tr>`).join('');
-            html += `<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
-            continue;
-          }
-
-          const listItem = line.match(/^\s*([-*+]|\d+[.)])\s+(.*)$/);
-          if (listItem) {
-            flushParagraph();
-            flushQuote();
-            const ordered = /\d/.test(listItem[1]);
-            const tag = ordered ? 'ol' : 'ul';
-            if (listTag !== tag) {
-              flushList();
-              listTag = tag;
-              listStart = ordered ? parseInt(listItem[1], 10) : 1;
-            }
-            let content = listItem[2];
-            i += 1;
-            while (i < lines.length && /^\s{2,}\S/.test(lines[i]) && !/^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) {
-              content += `\n${lines[i].trim()}`;
-              i += 1;
-            }
-            listItems.push(content);
-            continue;
-          }
-
-          flushQuote();
-          flushList();
-          paragraph.push(line.trim());
-          i += 1;
-        }
-
-        flushAll();
-        return html;
-      }
 
       // ---------------------------------------------------------------------
       // Empty state & model header
@@ -4406,6 +3830,7 @@
 
       function scrollToBottom(instant = false) {
         pinnedToBottom = true;
+        upwardScrollIntent = false;
         if (instant) setChatScrollTop(els.chatScroll.scrollHeight);
         else els.chatScroll.scrollTo({ top: els.chatScroll.scrollHeight, behavior: 'smooth' });
         updateJumpButton();
@@ -4667,59 +4092,11 @@
         return compaction;
       }
 
-      function estimateTextTokens(text) {
-        if (!text) return 0;
-        const str = String(text);
-        let ascii = 0;
-        let other = 0;
-        for (let i = 0; i < str.length; i += 1) {
-          if (str.charCodeAt(i) < 128) ascii += 1;
-          else other += 1;
-        }
-        return Math.ceil(ascii / 4 + other * 0.9) + 1;
-      }
-
-      function estimateContentTokens(content) {
-        if (typeof content === 'string') return estimateTextTokens(content);
-        if (!Array.isArray(content)) return 0;
-        let total = 0;
-        for (const part of content) {
-          if (typeof part === 'string') total += estimateTextTokens(part);
-          else if (part && typeof part === 'object') {
-            if (part.type === 'image_url') total += IMAGE_TOKEN_ESTIMATE;
-            else if (typeof part.text === 'string') total += estimateTextTokens(part.text);
-            else if (typeof part.content === 'string') total += estimateTextTokens(part.content);
-          }
-        }
-        return total;
-      }
-
-      function estimateMessageTokens(msg) {
-        if (!msg || typeof msg !== 'object') return 0;
-        let total = 4 + estimateContentTokens(msg.content);
-        if (Array.isArray(msg.tool_calls)) {
-          for (const call of msg.tool_calls) {
-            if (!call || typeof call !== 'object') continue;
-            const fn = call.function && typeof call.function === 'object' ? call.function : {};
-            total += 8 + estimateTextTokens(`${call.id || ''} ${fn.name || ''} ${fn.arguments || ''}`);
-          }
-        }
-        if (Array.isArray(msg.partialToolCalls)) {
-          for (const call of msg.partialToolCalls) {
-            if (!call || typeof call !== 'object') continue;
-            total += 8 + estimateTextTokens(`${call.name || ''} ${call.arguments || ''}`);
-          }
-        }
-        return total;
-      }
-
       function rawEstimateRequestTokens(messages, includeTools = false) {
-        let total = 0;
-        for (const msg of messages || []) total += estimateMessageTokens(msg);
-        if (includeTools && toolsAreEnabled() && state.toolDefinitions.length) {
-          total += 16 + estimateTextTokens(JSON.stringify(state.toolDefinitions));
-        }
-        return Math.ceil(total);
+        return estimateRequestTokens(
+          messages,
+          includeTools && toolsAreEnabled() ? state.toolDefinitions : null,
+        );
       }
 
       function estimateContextTokens(chat = activeChat(), { ignoreCompaction = false } = {}) {
@@ -5136,12 +4513,6 @@
       // ---------------------------------------------------------------------
       // Context compaction
       // ---------------------------------------------------------------------
-      function contextRequiresCompaction(chat) {
-        if (!chat) return false;
-        const windowSize = contextWindowForActiveModel();
-        return estimateContextTokens(chat) >= contextRequireCompactionTokens(windowSize);
-      }
-
       function compactionEligibleRange(chat) {
         if (!chat || !Array.isArray(chat.messages) || !chat.messages.length) return null;
         const messages = chat.messages;
@@ -7433,15 +6804,78 @@
         });
 
         // Scrolling
+        const nestedCanScrollUp = (target) => {
+          let node = target instanceof Element ? target : null;
+          while (node && node !== els.chatScroll) {
+            if (node.scrollHeight > node.clientHeight + 1 && node.scrollTop > 0) {
+              const overflowY = getComputedStyle(node).overflowY;
+              if (overflowY === 'auto' || overflowY === 'scroll') return true;
+            }
+            node = node.parentElement;
+          }
+          return false;
+        };
+        const markUserScrollingUp = () => {
+          programmaticScrollTops = [];
+          pinnedToBottom = false;
+          upwardScrollIntent = true;
+        };
+        els.chatScroll.addEventListener('wheel', (event) => {
+          if (event.deltaY < 0) {
+            if (els.chatScroll.scrollTop > 0 && !nestedCanScrollUp(event.target)) markUserScrollingUp();
+          } else if (event.deltaY > 0) {
+            upwardScrollIntent = false;
+          }
+        }, { passive: true });
+        let lastTouchY = null;
+        els.chatScroll.addEventListener('touchstart', (event) => {
+          lastTouchY = event.touches && event.touches[0] ? event.touches[0].clientY : null;
+        }, { passive: true });
+        els.chatScroll.addEventListener('touchmove', (event) => {
+          const touch = event.touches && event.touches[0];
+          if (!touch) return;
+          if (lastTouchY !== null) {
+            const deltaY = touch.clientY - lastTouchY;
+            if (deltaY > 0) {
+              if (els.chatScroll.scrollTop > 0 && !nestedCanScrollUp(event.target)) markUserScrollingUp();
+            } else if (deltaY < 0) {
+              upwardScrollIntent = false;
+            }
+          }
+          lastTouchY = touch.clientY;
+        }, { passive: true });
+        els.chatScroll.addEventListener('touchend', () => { lastTouchY = null; }, { passive: true });
         els.chatScroll.addEventListener('scroll', () => {
-          const scrollIndex = programmaticScrollTops.findIndex((top) => Math.abs(els.chatScroll.scrollTop - top) <= 1);
+          const scrollTop = els.chatScroll.scrollTop;
+          const scrollHeight = els.chatScroll.scrollHeight;
+          const layoutChanged = scrollHeight !== lastChatScrollHeight;
+          const scrollIndex = programmaticScrollTops.findIndex((top) => Math.abs(scrollTop - top) <= 1);
           if (scrollIndex !== -1) {
             programmaticScrollTops.splice(0, scrollIndex + 1);
-            if (pinnedToBottom && !isNearBottom()) setChatScrollTop(els.chatScroll.scrollHeight);
+            if (pinnedToBottom && !isNearBottom()) setChatScrollTop(scrollHeight);
           } else {
             programmaticScrollTops = [];
-            pinnedToBottom = isNearBottom();
+            if (scrollTop < lastChatScrollTop - 0.5) {
+              // A content-visibility message above the viewport collapsing can
+              // lower scrollTop while we're following the bottom; keep
+              // following unless the user actually asked to scroll up.
+              if (!(layoutChanged && pinnedToBottom && !upwardScrollIntent)) {
+                pinnedToBottom = false;
+                upwardScrollIntent = true;
+              }
+            } else if (scrollTop > lastChatScrollTop + 0.5) {
+              // Scroll anchoring can push scrollTop back down when a
+              // content-visibility message above the viewport expands while
+              // the user is scrolling up. Don't mistake that for reaching
+              // the bottom and re-pinning.
+              if (!(layoutChanged && upwardScrollIntent)) {
+                pinnedToBottom = isNearBottom();
+                if (pinnedToBottom) upwardScrollIntent = false;
+              }
+            }
           }
+          lastChatScrollTop = scrollTop;
+          lastChatScrollHeight = scrollHeight;
           updateJumpButton();
           if (els.chatScroll.scrollTop < 140 && hasEarlierMessages() && !scrollLoadQueued) {
             scrollLoadQueued = true;
@@ -7459,8 +6893,6 @@
               // layout, e.g. when content-visibility activates their real
               // height. Keep the bottom in view while we're pinned there.
               setChatScrollTop(els.chatScroll.scrollHeight);
-            } else if (isNearBottom()) {
-              pinnedToBottom = true;
             }
             updateJumpButton();
           });
