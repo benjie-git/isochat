@@ -508,7 +508,7 @@
     .reasoning summary svg { display: block; width: 100%; height: 100%; }
     .reasoning[open] summary .r-chev { transform: rotate(90deg); }
     .reasoning-body {
-      max-height: 290px;
+      max-height: 390px;
       margin-top: 6px;
       padding-right: 6px;
       overflow-y: auto;
@@ -642,8 +642,6 @@
     .compaction-toggle { margin-left: auto; flex: none; height: 24px; padding: 0 7px; font-size: 11.5px; border-radius: 7px; }
     .compaction-marker-body { padding: 0 12px 11px; }
     .compaction-summary-text { padding-top: 9px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 12.5px; line-height: 1.58; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .compaction-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
-    .compaction-actions .btn { height: 28px; padding: 0 9px; font-size: 11.5px; }
     .load-earlier-row { display: flex; justify-content: center; width: 100%; max-width: 720px; margin: 0 auto; }
     .load-earlier-btn { height: 30px; padding: 0 11px; font-size: 11.5px; color: var(--muted); }
     .rewind-undo-row { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; max-width: 720px; margin: 0 auto; color: var(--muted); font-size: 12px; }
@@ -1302,7 +1300,7 @@
                 <input type="number" id="softMaxInput" min="8000" step="1000" placeholder="200000" inputmode="numeric" autocomplete="off">
                 <button type="button" class="btn btn-ghost btn-sm" id="compactNowBtn" title="Summarize older turns in the current chat now">Compact now</button>
               </div>
-              <span class="field-help">Automatically summarize older turns when a chat’s context reaches this size. Default: 200,000. The most recent turn is always kept whole.</span>
+              <span class="field-help">At 80% of this size, each turn checks in with a background compaction session, which decides whether and how much older context to compress and writes the summary. At 125%, compaction is required. The main chat stays unaware of compaction. Default: 200,000. The most recent turn is always kept whole.</span>
             </div>
           </details>
 
@@ -1428,6 +1426,7 @@
   </div>
 
   <script src="starter-skills.js"></script>
+  <script src="lib/compaction.js"></script>
   <script src="node_modules/@highlightjs/cdn-assets/highlight.min.js"></script>
   <script>
     (() => {
@@ -1444,11 +1443,8 @@
       const SUMMARY_MAX_CHARS = 32000;
       const IMAGE_TOKEN_ESTIMATE = 1600;
       const RENDER_PAGE_SIZE = 60;
-      const SUMMARY_SYSTEM_PROMPT = [
-        'You are compacting earlier conversation turns for another AI assistant that will continue the conversation.',
-        'Write a dense, accurate summary in plain text or Markdown. Preserve the user’s goals, preferences, constraints, important facts, decisions, file paths, code changes, tool calls and results that matter, errors and their resolutions, open tasks, and unresolved questions.',
-        'Do not invent details, do not answer the conversation, and do not include meta commentary. If an existing summary is supplied, merge it with the new transcript into one unified summary without losing still-relevant details.',
-      ].join(' ');
+      const COMPACTION = window.ISOCHAT_COMPACTION;
+      const SUMMARY_SYSTEM_PROMPT = COMPACTION.SUMMARY_SYSTEM_PROMPT;
       // Fallback output reserve used when capping the soft context trigger
       // (and for compaction summaries) when a model has no known max_output.
       const MAX_TOKENS = 16384;
@@ -1504,13 +1500,6 @@
         'cs', 'php', 'sh', 'bash', 'zsh', 'sql', 'toml', 'ini', 'cfg', 'conf', 'log', 'vue', 'svelte',
         'env', 'gitignore', 'dockerfile', 'makefile',
       ]);
-      const REASONING_LABELS = {
-        auto: 'Auto reasoning',
-        none: 'No reasoning',
-        low: 'Low reasoning',
-        high: 'High reasoning',
-        max: 'Max reasoning',
-      };
       const REASONING_SHORT_LABELS = {
         auto: 'Auto',
         none: 'None',
@@ -1688,6 +1677,7 @@
           apiBase: DEFAULT_API_BASE,
           localPort: '',
           softMaxTokens: DEFAULT_SOFT_MAX_TOKENS,
+          reasoningBlocksOpen: false,
           webEnabled: true,
           fileEnabled: true,
         },
@@ -1702,6 +1692,7 @@
         streams: new Map(),
         compactions: new Map(),
         expandedCompactions: new Set(),
+        openReasoning: new Map(),
         pendingAttachments: [],
         editingChatId: null,
         menuChatId: null,
@@ -2138,6 +2129,7 @@
           apiBase: typeof raw.apiBase === 'string' && raw.apiBase.trim() ? raw.apiBase.trim() : DEFAULT_API_BASE,
           localPort: normalizeLocalPort(raw.localPort),
           softMaxTokens: raw.softMaxTokens === undefined ? DEFAULT_SOFT_MAX_TOKENS : normalizeSoftMaxTokens(raw.softMaxTokens),
+          reasoningBlocksOpen: raw.reasoningBlocksOpen === true,
           webEnabled: raw.webEnabled !== false,
           fileEnabled: raw.fileEnabled !== false,
         };
@@ -2153,6 +2145,7 @@
             apiBase: state.settings.apiBase,
             localPort: state.settings.localPort,
             softMaxTokens: state.settings.softMaxTokens,
+            reasoningBlocksOpen: Boolean(state.settings.reasoningBlocksOpen),
             webEnabled: state.settings.webEnabled,
             fileEnabled: state.settings.fileEnabled,
           }));
@@ -2699,6 +2692,11 @@
             model: typeof raw.compaction.model === 'string' ? raw.compaction.model.slice(0, 120) : '',
           };
           if (Number(raw.compaction.messageCount) > 0) compaction.messageCount = Math.floor(Number(raw.compaction.messageCount));
+          if (typeof raw.compaction.previousThroughMessageId === 'string'
+            && raw.compaction.previousThroughMessageId
+            && messages.some((msg) => msg.id === raw.compaction.previousThroughMessageId)) {
+            compaction.previousThroughMessageId = raw.compaction.previousThroughMessageId.slice(0, 160);
+          }
         }
         return {
           id: raw.id,
@@ -2847,6 +2845,17 @@
         return Math.min(soft, Math.max(2048, windowSize - reserve));
       }
 
+      function contextCheckinTokens(windowSize = contextWindowForActiveModel()) {
+        return COMPACTION.contextCheckinTokens(effectiveSoftMaxTokens(windowSize));
+      }
+
+      function contextRequireCompactionTokens(windowSize = contextWindowForActiveModel()) {
+        const softMax = effectiveSoftMaxTokens(windowSize);
+        const output = Math.min(maxOutputTokensForModel(), Math.max(2048, Math.floor(windowSize * 0.5)));
+        const reserve = output + Math.min(8192, Math.floor(windowSize * 0.05));
+        return COMPACTION.contextRequireCompactionTokens(softMax, windowSize, reserve);
+      }
+
       function updateComposerMeta() {
         const active = modelById(state.settings.model);
         const model = active || state.models[0];
@@ -2857,16 +2866,29 @@
         const chat = activeChat();
         const windowSize = contextWindowForActiveModel();
         const softMax = effectiveSoftMaxTokens(windowSize);
+        const checkinAt = contextCheckinTokens(windowSize);
+        const requireAt = contextRequireCompactionTokens(windowSize);
         const tokens = chat ? estimateContextTokens(chat) : 0;
         const reduction = chat ? contextReductionTokens(chat) : 0;
-        const compacting = Boolean(chat && state.compactions.has(chat.id));
+        const compactionRecord = chat ? state.compactions.get(chat.id) || null : null;
+        const compactionPhase = compactionRecord ? compactionRecord.phase : '';
+        const compactionStatus = compactionPhase === 'checking'
+          ? ' · checking context…'
+          : compactionRecord
+            ? ' · compacting…'
+            : '';
         const reductionText = reduction > 0 ? ` (-${formatTokenCount(reduction)})` : '';
         const contextText = `${formatTokenCount(tokens)} / ${formatTokenCount(windowSize)}${reductionText}`;
-        els.composerMeta.textContent = `${model ? model.name : state.settings.model} · ${REASONING_LABELS[state.settings.reasoning] || REASONING_LABELS.auto} · ${contextText}${compacting ? ' · compacting…' : ''}${toolMeta}`;
-        els.composerMeta.classList.toggle('warn', Boolean(chat && tokens >= softMax));
+        els.composerMeta.textContent = `${model ? model.name : state.settings.model} · ${REASONING_SHORT_LABELS[state.settings.reasoning] || REASONING_SHORT_LABELS.auto} · ${contextText}${compactionStatus}${toolMeta}`;
+        els.composerMeta.classList.toggle('warn', Boolean(compactionRecord));
         if (chat) {
           const usageLines = `${formatTokenCount(tokens)} of ${formatTokenCount(windowSize)} token context is used.\n${reduction > 0 ? `${formatTokenCount(reduction)} tokens reduced during compaction.` : ''}`;
-          const detailLine = `Auto-compaction triggers at ${formatTokenCount(softMax)} tokens.${compacting ? ' Compaction is running in the background.' : ''}`;
+          const runningNote = compactionPhase === 'checking'
+            ? ' Checking whether to compress older context in the background.'
+            : compactionRecord
+              ? ' Compaction is running in the background.'
+              : '';
+          const detailLine = `Background compaction check-in starts at ${formatTokenCount(checkinAt)} tokens (80% of the ${formatTokenCount(softMax)}-token soft max); the model decides whether and how much to compress. Compaction is required at ${formatTokenCount(requireAt)} tokens.${runningNote}`;
           els.composerMeta.title = `${usageLines}\n${detailLine}`;
         } else {
           els.composerMeta.title = 'Estimated context usage for the active chat.';
@@ -3192,6 +3214,7 @@
         pinnedToBottom = true;
         renderAll({ anchor: 'bottom' });
         focusComposerAtEnd();
+        queueAutoCompaction(activeChat());
       }
 
       async function deleteChat(id) {
@@ -3958,13 +3981,21 @@
         reasoning.hidden = true;
         const summary = document.createElement('summary');
         summary.innerHTML = `<span class="r-spark">${ICONS.sparkle}</span><span class="r-label">Reasoning</span><span class="r-chev">${ICONS.chevronRight}</span>`;
-        if (isStreamingMsg) {
-          reasoning.addEventListener('toggle', () => {
-            const activeStream = state.streams.get(chat.id);
-            if (!activeStream || activeStream.msg.id !== msg.id) return;
-            activeStream.reasoningOpen = reasoning.open;
-          });
-        }
+        let lastReportedOpen = false;
+        const applyReasoningOpen = (open) => {
+          lastReportedOpen = Boolean(open);
+          reasoning.open = lastReportedOpen;
+        };
+        reasoning.addEventListener('toggle', () => {
+          if (reasoning.open === lastReportedOpen) return;
+          lastReportedOpen = reasoning.open;
+          state.openReasoning.set(msg.id, reasoning.open);
+          setReasoningBlocksStartOpen(reasoning.open);
+          if (!isStreamingMsg) return;
+          const activeStream = state.streams.get(chat.id);
+          if (!activeStream || activeStream.msg.id !== msg.id) return;
+          activeStream.reasoningOpen = reasoning.open;
+        });
         const reasoningBody = document.createElement('div');
         reasoningBody.className = 'reasoning-body';
         reasoning.append(summary, reasoningBody);
@@ -4007,7 +4038,7 @@
                 ? 'Tool use'
                 : stream.phase === 'continuing' ? 'Continuing…' : 'Thinking…';
           reasoning.classList.add('streaming');
-          reasoning.open = Boolean(stream.reasoningOpen);
+          applyReasoningOpen(Boolean(stream.reasoningOpen));
           md.classList.toggle('streaming', Boolean(msg.content));
           md.innerHTML = msg.content ? renderMarkdown(msg.content) : '';
           typing.hidden = hasReasoning || Boolean(msg.content) || hasActiveTool;
@@ -4020,6 +4051,10 @@
             $('.r-label', summary).textContent = hasReasoning ? 'Reasoning' : 'Tool use';
             renderReasoningActivity(reasoningBody, msg.reasoning || '', toolCalls);
           }
+          if (!state.openReasoning.has(msg.id)) {
+            state.openReasoning.set(msg.id, Boolean(state.settings.reasoningBlocksOpen));
+          }
+          applyReasoningOpen(state.openReasoning.get(msg.id));
           md.innerHTML = msg.content ? renderMarkdown(msg.content) : '';
 
           const hasToolCalls = Boolean(msg.toolCalls && msg.toolCalls.length);
@@ -4135,20 +4170,27 @@
         return `${chat.id}:${compaction.throughMessageId}`;
       }
 
+      function collapsedThroughIndex(chat, compaction = getCompactionInfo(chat)) {
+        if (!chat || !compaction || typeof compaction.previousThroughMessageId !== 'string' || !compaction.previousThroughMessageId) {
+          return -1;
+        }
+        return chat.messages.findIndex((msg) => msg.id === compaction.previousThroughMessageId);
+      }
+
       function firstSelectableMessageIndex(chat, compaction = getCompactionInfo(chat)) {
         if (!compaction) return 0;
         if (state.expandedCompactions.has(compactionExpansionKey(chat, compaction))) return 0;
-        const throughIndex = chat.messages.findIndex((msg) => msg.id === compaction.throughMessageId);
-        return throughIndex >= 0 ? throughIndex + 1 : 0;
+        const collapsedIndex = collapsedThroughIndex(chat, compaction);
+        return collapsedIndex >= 0 ? collapsedIndex + 1 : 0;
       }
 
       function compactedInitialMessageIndex(chat, compaction) {
         if (!compaction) return -1;
         if (state.expandedCompactions.has(compactionExpansionKey(chat, compaction))) return -1;
-        const throughIndex = chat.messages.findIndex((msg) => msg.id === compaction.throughMessageId);
-        if (throughIndex < 0) return -1;
+        const collapsedIndex = collapsedThroughIndex(chat, compaction);
+        if (collapsedIndex < 0) return -1;
         const firstUserIndex = chat.messages.findIndex((msg) => msg.role === 'user');
-        return firstUserIndex >= 0 && firstUserIndex <= throughIndex ? firstUserIndex : -1;
+        return firstUserIndex >= 0 && firstUserIndex <= collapsedIndex ? firstUserIndex : -1;
       }
 
       function hasEarlierMessages() {
@@ -4157,7 +4199,7 @@
         return renderWindowStartIndex > firstSelectableMessageIndex(chat);
       }
 
-      function buildCompactionMarker(chat, compaction, expanded) {
+      function buildCompactionMarker(chat, compaction, expanded, collapsedCount = 0) {
         const wrap = document.createElement('div');
         wrap.className = 'compaction-marker';
         const details = document.createElement('details');
@@ -4165,33 +4207,26 @@
         const title = document.createElement('span');
         title.className = 'compaction-title';
         title.textContent = 'Earlier messages compacted';
-        const toggle = document.createElement('button');
-        toggle.type = 'button';
-        toggle.className = 'btn btn-ghost btn-sm compaction-toggle';
-        toggle.dataset.toggleCompaction = 'true';
-        const count = Number(compaction.messageCount) || 0;
-        toggle.title = expanded
-          ? 'Hide the original messages covered by this compaction'
-          : 'Show the original messages covered by this compaction';
-        toggle.textContent = expanded
-          ? 'Hide original messages'
-          : `Show original messages${count ? ` (${count})` : ''}`;
-        summary.append(title, toggle);
+        summary.append(title);
+        if (collapsedCount > 0) {
+          const toggle = document.createElement('button');
+          toggle.type = 'button';
+          toggle.className = 'btn btn-ghost btn-sm compaction-toggle';
+          toggle.dataset.toggleCompaction = 'true';
+          toggle.title = expanded
+            ? 'Hide older messages from previous compactions'
+            : 'Show older messages from previous compactions';
+          toggle.textContent = expanded
+            ? 'Hide older messages'
+            : `Show older messages (${collapsedCount})`;
+          summary.append(toggle);
+        }
         const body = document.createElement('div');
         body.className = 'compaction-marker-body';
         const text = document.createElement('div');
         text.className = 'compaction-summary-text';
         text.textContent = compaction.summary;
-        const actions = document.createElement('div');
-        actions.className = 'compaction-actions';
-        const undo = document.createElement('button');
-        undo.type = 'button';
-        undo.className = 'btn btn-ghost btn-sm compaction-undo';
-        undo.dataset.undoCompaction = 'true';
-        undo.title = 'Restore full history for future requests';
-        undo.textContent = 'Undo compaction';
-        actions.append(undo);
-        body.append(text, actions);
+        body.append(text);
         details.append(summary, body);
         wrap.appendChild(details);
         return wrap;
@@ -4227,16 +4262,16 @@
         if (!chat) return;
         const compaction = getCompactionInfo(chat);
         if (!compaction) return;
-        const throughIndex = chat.messages.findIndex((msg) => msg.id === compaction.throughMessageId);
-        if (throughIndex === -1) return;
+        const collapsedIndex = collapsedThroughIndex(chat, compaction);
+        if (collapsedIndex === -1) return;
         const key = compactionExpansionKey(chat, compaction);
         if (state.expandedCompactions.has(key)) {
           state.expandedCompactions.delete(key);
-          const firstSelectable = throughIndex + 1;
+          const firstSelectable = collapsedIndex + 1;
           renderWindowStartIndex = Math.max(firstSelectable, chat.messages.length - RENDER_PAGE_SIZE);
         } else {
           state.expandedCompactions.add(key);
-          renderWindowStartIndex = Math.max(0, throughIndex + 1 - RENDER_PAGE_SIZE);
+          renderWindowStartIndex = Math.max(0, collapsedIndex + 1 - RENDER_PAGE_SIZE);
         }
         renderWindowChatId = chat.id;
         renderMessages({ anchor: 'top' });
@@ -4264,6 +4299,11 @@
         els.messages.hidden = false;
         const compaction = getCompactionInfo(chat);
         const compactionExpanded = Boolean(compaction && state.expandedCompactions.has(compactionExpansionKey(chat, compaction)));
+        const collapsedIndex = collapsedThroughIndex(chat, compaction);
+        const collapsedCount = collapsedIndex >= 0 ? collapsedIndex + 1 : 0;
+        const compactThroughIndex = compaction
+          ? chat.messages.findIndex((msg) => msg.id === compaction.throughMessageId)
+          : -1;
         const firstSelectable = firstSelectableMessageIndex(chat, compaction);
         const pinnedInitial = compactedInitialMessageIndex(chat, compaction);
         const messageCount = chat.messages.length;
@@ -4289,8 +4329,11 @@
             : buildAssistantRow(msg, chat, pinnedInitial === messageCount - 1);
           fragment.appendChild(row);
         }
-        if (compaction) {
-          fragment.appendChild(buildCompactionMarker(chat, compaction, compactionExpanded));
+        const inlineMarkerIndex = compaction && collapsedCount === 0 && compactThroughIndex >= renderWindowStartIndex
+          ? compactThroughIndex
+          : -1;
+        if (compaction && inlineMarkerIndex === -1) {
+          fragment.appendChild(buildCompactionMarker(chat, compaction, compactionExpanded, collapsedCount));
         }
         if (renderWindowStartIndex > firstSelectable) {
           fragment.appendChild(buildLoadEarlierControl(firstSelectable));
@@ -4300,6 +4343,9 @@
           const isLast = index === messageCount - 1;
           const row = msg.role === 'user' ? buildUserRow(msg) : buildAssistantRow(msg, chat, isLast);
           fragment.appendChild(row);
+          if (index === inlineMarkerIndex) {
+            fragment.appendChild(buildCompactionMarker(chat, compaction, compactionExpanded, 0));
+          }
         }
         if (undoEntries.length) fragment.appendChild(buildRewindUndoRow());
         const stream = state.streams.get(chat.id) || null;
@@ -4723,7 +4769,7 @@
           if (msg.role === 'assistant') {
             const next = chat.messages[i + 1];
             const nextIsManualContinue = Boolean(
-              (msg.finishReason === 'length' || msg.status === 'stopped')
+              (msg.finishReason === 'length' || msg.status === 'stopped' || (msg.status === 'error' && messageHasIncompleteOutput(msg)))
               && next
               && next.role === 'user'
               && !(next.attachments || []).length
@@ -4762,6 +4808,7 @@
                   reasoning: partialReasoning,
                   content: trailingPartial ? lastTurn.content : (typeof msg.content === 'string' ? msg.content : ''),
                   stopped: msg.status === 'stopped',
+                  interrupted: msg.status === 'error',
                   toolCalls: partialTools,
                 };
                 continue;
@@ -4775,6 +4822,7 @@
                 reasoning: msg.reasoning || '',
                 content: msg.content || '',
                 stopped: msg.status === 'stopped',
+                interrupted: msg.status === 'error',
                 toolCalls: partialTools,
               };
               continue;
@@ -4788,6 +4836,7 @@
               role: 'user',
               content: buildContinuationPrompt(continuationContext.reasoning, continuationContext.content, {
                 stopped: continuationContext.stopped,
+                interrupted: continuationContext.interrupted,
                 toolCalls: continuationContext.toolCalls || [],
               }),
             });
@@ -4837,6 +4886,90 @@
         return messages;
       }
 
+      function previewTextForCheckin(text, maxChars = 60) {
+        const clean = String(text || '').replace(/\s+/g, ' ').trim();
+        if (!clean) return '';
+        if (clean.length <= maxChars) return clean;
+        return `${clean.slice(0, Math.max(1, maxChars - 1))}…`;
+      }
+
+      function describeMessageForCheckin(msg, index) {
+        if (!msg || typeof msg !== 'object') return '';
+        const ratio = Number(tokenEstimateRatio) > 0 ? Number(tokenEstimateRatio) : 1;
+        let tokens = 4 + estimateContentTokens(msg.content);
+        const notes = [];
+        const toolNames = [];
+        if (msg.role === 'user') {
+          const attachments = Array.isArray(msg.attachments) ? msg.attachments : [];
+          if (attachments.length) {
+            const names = attachments.slice(0, 3).map((att) => (att && att.name ? String(att.name) : 'file'));
+            notes.push(`attachments: ${names.join(', ')}${attachments.length > 3 ? ', …' : ''}`);
+          }
+          if (Array.isArray(msg.turns)) {
+            for (const turn of msg.turns) tokens += estimateMessageTokens(turn);
+          }
+          const preview = previewTextForCheckin(contentToSummaryText(msg.content) || (attachments.length ? '[attachments]' : '(empty)'));
+          return `#${index + 1} user (~${Math.ceil(tokens * ratio)} tok)${notes.length ? ` [${notes.join('; ')}]` : ''}: ${preview}`;
+        }
+        if (Array.isArray(msg.turns) && msg.turns.length) {
+          for (const turn of msg.turns) {
+            tokens += estimateMessageTokens(turn);
+            if (turn && turn.role === 'assistant' && Array.isArray(turn.tool_calls)) {
+              for (const call of turn.tool_calls) {
+                const name = call && call.function && call.function.name;
+                if (name) toolNames.push(name);
+              }
+            } else if (turn && turn.role === 'tool') {
+              toolNames.push('tool result');
+            }
+          }
+        }
+        if (Array.isArray(msg.toolCalls)) {
+          for (const call of msg.toolCalls) {
+            if (call && call.name) toolNames.push(call.name);
+          }
+        }
+        const uniqueTools = Array.from(new Set(toolNames)).slice(0, 8);
+        if (uniqueTools.length) notes.push(`tools: ${uniqueTools.join(', ')}`);
+        const preview = previewTextForCheckin(contentToSummaryText(msg.content) || (uniqueTools.length ? '[tool calls]' : '(empty)'));
+        return `#${index + 1} assistant (~${Math.ceil(tokens * ratio)} tok)${notes.length ? ` [${notes.join('; ')}]` : ''}: ${preview}`;
+      }
+
+      function buildBackgroundCompactionCheckin(chat, range, tokens, required, { upcomingUserIndex = -1 } = {}) {
+        const windowSize = contextWindowForActiveModel();
+        const softMax = effectiveSoftMaxTokens(windowSize);
+        const checkinAt = contextCheckinTokens(windowSize);
+        const requireAt = contextRequireCompactionTokens(windowSize);
+        const messageLines = [];
+        for (let i = range.start; i < range.end; i += 1) {
+          if (chat.messages[i]) messageLines.push(describeMessageForCheckin(chat.messages[i], i));
+        }
+        const upcomingUserLine = upcomingUserIndex >= 0 && chat.messages[upcomingUserIndex]
+          ? describeMessageForCheckin(chat.messages[upcomingUserIndex], upcomingUserIndex)
+          : '';
+        return COMPACTION.buildBackgroundCompactionCheckinPrompt({
+          tokens,
+          softMax,
+          checkinAt,
+          requireAt,
+          required,
+          range,
+          messageLines,
+          upcomingUserLine,
+        });
+      }
+
+      function upcomingTurnUserIndex(chat) {
+        const active = chat ? state.streams.get(chat.id) : null;
+        if (!active || !active.msg) return -1;
+        const assistantIndex = chat.messages.findIndex((m) => m.id === active.msg.id);
+        if (assistantIndex <= 0) return -1;
+        for (let i = assistantIndex - 1; i >= 0; i -= 1) {
+          if (chat.messages[i].role === 'user') return i;
+        }
+        return -1;
+      }
+
       function createStreamState(chat, msg) {
         return {
           chat,
@@ -4852,7 +4985,7 @@
           remoteError: null,
           abortedByUser: false,
           paintQueued: false,
-          reasoningOpen: false,
+          reasoningOpen: Boolean(state.settings.reasoningBlocksOpen),
           reasoningPinned: true,
           finished: false,
           continuations: 0,
@@ -4869,11 +5002,13 @@
         };
       }
 
-      function buildContinuationPrompt(reasoning, content, { stopped = false, toolCalls = [] } = {}) {
+      function buildContinuationPrompt(reasoning, content, { stopped = false, interrupted = false, toolCalls = [] } = {}) {
         const parts = [
           stopped
             ? 'Your previous response was stopped by the user before it was complete. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.'
-            : 'Your previous response was cut off because it reached the output token limit. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.',
+            : interrupted
+              ? 'Your previous response was interrupted by a network or server error before it was complete. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.'
+              : 'Your previous response was cut off because it reached the output token limit. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.',
         ];
         if (reasoning) {
           parts.push(`Incomplete thinking so far:\n<incomplete_thinking>\n${reasoning}\n</incomplete_thinking>`);
@@ -4978,21 +5113,33 @@
           return;
         }
         // Never wait for background compaction: this turn uses the history that
-        // exists right now. Compaction may finish mid-turn and will be picked up
-        // by later tool rounds and following turns via buildApiMessages.
+        // exists right now. A finished background compaction is picked up by
+        // later tool rounds and following turns via buildApiMessages.
         startStreamRequest(stream, buildApiMessages(chat, msg.id));
-        if (state.streams.get(chat.id) === stream && contextExceedsSoftMax(chat)) {
-          maybeAutoCompact(chat).catch(() => false);
+        if (state.streams.get(chat.id) === stream) {
+          maybeAutoCompact(chat, { atTurnStart: true }).catch(() => false);
         }
+      }
+
+      function setReasoningBlocksStartOpen(open) {
+        const next = Boolean(open);
+        if (Boolean(state.settings.reasoningBlocksOpen) === next) return;
+        state.settings.reasoningBlocksOpen = next;
+        saveSettings();
+      }
+
+      function rememberStreamReasoningOpen(stream) {
+        if (!stream || !stream.msg) return;
+        state.openReasoning.set(stream.msg.id, Boolean(stream.reasoningOpen));
       }
 
       // ---------------------------------------------------------------------
       // Context compaction
       // ---------------------------------------------------------------------
-      function contextExceedsSoftMax(chat) {
+      function contextRequiresCompaction(chat) {
         if (!chat) return false;
         const windowSize = contextWindowForActiveModel();
-        return estimateContextTokens(chat) >= effectiveSoftMaxTokens(windowSize);
+        return estimateContextTokens(chat) >= contextRequireCompactionTokens(windowSize);
       }
 
       function compactionEligibleRange(chat) {
@@ -5004,15 +5151,12 @@
         }
         if (!userIndices.length) return null;
         const lastUserIndex = userIndices[userIndices.length - 1];
-        const active = state.streams.get(chat.id) || null;
-        let protectedStartIndex;
-        if (active) {
-          // Protect both the turn currently being produced and the previous
-          // completed turn, so the latest context is always kept whole.
-          protectedStartIndex = userIndices.length >= 2 ? userIndices[userIndices.length - 2] : lastUserIndex;
-        } else {
-          protectedStartIndex = lastUserIndex;
-        }
+        // Only the active turn (if any) or the latest completed turn is always
+        // protected. The previous completed turn stays eligible at turn start so
+        // the check-in can consider it using the upcoming user message; the
+        // prompt still nudges toward leaving the last 2 turns uncompacted unless
+        // the second-to-last turn is a good candidate (for example, very long).
+        const protectedStartIndex = lastUserIndex;
         const existing = getCompactionInfo(chat);
         const throughIndex = existing ? messages.findIndex((msg) => msg.id === existing.throughMessageId) : -1;
         const start = throughIndex + 1;
@@ -5021,6 +5165,7 @@
         return {
           start,
           end,
+          startMessageId: messages[start].id,
           existingSummary: existing ? existing.summary : '',
           throughMessageId: messages[end - 1].id,
           protectedStartId: messages[protectedStartIndex].id,
@@ -5139,6 +5284,7 @@
           let buffer = '';
           let text = '';
           let usage = null;
+          let finishReason = null;
           let remoteError = '';
           let done = false;
           let handle = null;
@@ -5154,7 +5300,7 @@
               reject(new Error('The summarizer returned an empty summary.'));
               return;
             }
-            resolve({ text: summary, usage });
+            resolve({ text: summary, usage, finishReason });
           };
           const processBlock = (block) => {
             if (done) return;
@@ -5180,6 +5326,9 @@
             if (json.usage) usage = json.usage;
             const choice = Array.isArray(json.choices) ? json.choices[0] : null;
             if (!choice) return;
+            if (typeof choice.finish_reason === 'string' && choice.finish_reason) {
+              finishReason = choice.finish_reason;
+            }
             const obj = choice.delta || choice.message || {};
             const piece = extractText(obj.content);
             if (piece) text += piece;
@@ -5234,30 +5383,38 @@
         });
       }
 
-      async function runCompaction(chat, { manual = false } = {}) {
-        if (!chat || !state.chats.includes(chat)) return false;
-        const existingRun = state.compactions.get(chat.id);
-        if (existingRun && existingRun.promise) return existingRun.promise.catch(() => false);
-        if (!canSendWithCurrentModel() || !bridge) {
-          if (manual) toast('Add your Isoquant API key first.', 'error');
-          return false;
-        }
-        const range = compactionEligibleRange(chat);
-        if (!range) {
-          if (manual) toast('Nothing older than the latest turn is available to compact.');
-          return false;
-        }
-        const transcript = serializeChatMessagesForSummary(chat, range.start, range.end);
-        if (!transcript.trim()) {
-          if (manual) toast('Nothing older than the latest turn is available to compact.');
-          return false;
-        }
-        const modelId = state.settings.model;
-        const windowSize = contextWindowForActiveModel();
-        const chunkLimit = Math.min(SUMMARY_CHUNK_TOKENS, Math.max(8000, Math.floor(windowSize * 0.25)));
-        const chunks = splitSummaryChunks(transcript, chunkLimit);
+      async function applyCompaction(chat, range, summary, modelId) {
+        if (!chat || !state.chats.includes(chat) || !range) return false;
+        const cleanSummary = String(summary || '').trim().slice(0, 400000);
+        if (!cleanSummary) return false;
+        const throughIndex = chat.messages.findIndex((msg) => msg.id === range.throughMessageId);
+        const protectedIndex = chat.messages.findIndex((msg) => msg.id === range.protectedStartId);
+        if (throughIndex < 0 || protectedIndex < 0 || throughIndex >= protectedIndex) return false;
+        const existing = getCompactionInfo(chat);
+        const expectedStart = existing
+          ? chat.messages.findIndex((msg) => msg.id === existing.throughMessageId) + 1
+          : 0;
+        if (expectedStart !== range.start) return false;
+        const messageCount = Math.max(1, throughIndex - range.start + 1);
+        chat.compaction = {
+          summary: cleanSummary,
+          throughMessageId: range.throughMessageId,
+          ...(existing && existing.throughMessageId ? { previousThroughMessageId: existing.throughMessageId } : {}),
+          createdAt: Date.now(),
+          model: modelId,
+          messageCount,
+        };
+        chat.updatedAt = Date.now();
+        await saveChat(chat);
+        if (activeChat() === chat) renderAll({ anchor: 'preserve' });
+        updateComposerMeta();
+        return true;
+      }
+
+      function createCompactionRecord(chat, phase = 'compacting') {
         const record = {
           chatId: chat.id,
+          phase,
           cancelled: false,
           cancelRequest: null,
           promise: null,
@@ -5269,86 +5426,218 @@
         state.compactions.set(chat.id, record);
         updateComposerMeta();
         if (activeChat() === chat) updateComposerState();
+        return record;
+      }
 
-        record.promise = (async () => {
-          let summary = range.existingSummary.trim();
-          for (let index = 0; index < chunks.length; index += 1) {
-            if (record.cancelled) throw new Error('Compaction cancelled.');
-            const promptParts = [];
-            if (summary) {
-              promptParts.push(`Existing summary to preserve and merge:\n<existing_summary>\n${summary}\n</existing_summary>`);
-            }
-            promptParts.push(`Conversation segment ${index + 1} of ${chunks.length}:\n<transcript>\n${chunks[index]}\n</transcript>`);
-            promptParts.push(summary
-              ? 'Return one unified, updated summary that incorporates this segment. Keep every still-relevant detail from the existing summary.'
-              : 'Return a summary of this conversation segment.');
-            const messages = [
-              { role: 'system', content: SUMMARY_SYSTEM_PROMPT },
-              { role: 'user', content: promptParts.join('\n\n') },
-            ];
-            const body = {
-              model: modelId,
-              messages,
-              stream: true,
-              stream_options: { include_usage: true },
-              max_tokens: Math.min(SUMMARY_MAX_TOKENS, MAX_TOKENS),
-              reasoning_effort: 'low',
-            };
-            const result = await runBackgroundSummaryRequest(body, (cancel) => {
-              record.cancelRequest = cancel;
-            });
-            if (record.cancelled) throw new Error('Compaction cancelled.');
-            summary = result.text.trim().slice(0, SUMMARY_MAX_CHARS);
-          }
-          if (record.cancelled) return false;
-          if (!state.chats.includes(chat)) return false;
-          const throughMessage = chat.messages.find((msg) => msg.id === range.throughMessageId);
-          const protectedMessage = chat.messages.find((msg) => msg.id === range.protectedStartId);
-          if (!throughMessage || !protectedMessage
-            || chat.messages.indexOf(throughMessage) >= chat.messages.indexOf(protectedMessage)) {
-            if (activeChat() === chat) toast('Compaction skipped because the chat changed.', 'error');
-            return false;
-          }
-          chat.compaction = {
-            summary,
-            throughMessageId: range.throughMessageId,
-            createdAt: Date.now(),
-            model: modelId,
-            messageCount: range.end - range.start,
-          };
-          chat.updatedAt = Date.now();
-          await saveChat(chat);
-          if (activeChat() === chat) renderAll({ anchor: 'preserve' });
+      function setCompactionPhase(chat, record, phase) {
+        if (!record || record.phase === phase) return;
+        record.phase = phase;
+        if (state.compactions.get(chat.id) === record) updateComposerMeta();
+      }
+
+      function finishCompactionRecord(chat, record) {
+        if (state.compactions.get(chat.id) === record) state.compactions.delete(chat.id);
+        if (state.chats.includes(chat)) {
           updateComposerMeta();
-          if (activeChat() === chat) toast('Older context compacted.');
-          return true;
-        })();
-
-        try {
-          return await record.promise;
-        } catch (error) {
-          if (!record.cancelled && state.chats.includes(chat)) {
-            const detail = error && error.message ? error.message : 'Could not compact context.';
-            if (detail !== 'Compaction cancelled.') toast(`Context compaction failed: ${detail}`, 'error');
-          }
-          return false;
-        } finally {
-          if (state.compactions.get(chat.id) === record) state.compactions.delete(chat.id);
-          if (state.chats.includes(chat)) {
-            updateComposerMeta();
-            if (activeChat() === chat) updateComposerState();
-          }
+          if (activeChat() === chat) updateComposerState();
         }
       }
 
-      function maybeAutoCompact(chat) {
+      async function summarizeChatRange(chat, range, record, modelId) {
+        const transcript = serializeChatMessagesForSummary(chat, range.start, range.end);
+        if (!transcript.trim()) return '';
+        const windowSize = contextWindowForActiveModel();
+        const chunkLimit = Math.min(SUMMARY_CHUNK_TOKENS, Math.max(8000, Math.floor(windowSize * 0.25)));
+        const chunks = splitSummaryChunks(transcript, chunkLimit);
+        let summary = (range.existingSummary || '').trim();
+        for (let index = 0; index < chunks.length; index += 1) {
+          if (record.cancelled) throw new Error('Compaction cancelled.');
+          const promptParts = [];
+          if (summary) {
+            promptParts.push(`Existing summary to preserve and merge:\n<existing_summary>\n${summary}\n</existing_summary>`);
+          }
+          promptParts.push(`Conversation segment ${index + 1} of ${chunks.length}:\n<transcript>\n${chunks[index]}\n</transcript>`);
+          promptParts.push(summary
+            ? 'Return one unified, updated summary that incorporates this segment. Keep every still-relevant detail from the existing summary.'
+            : 'Return a summary of this conversation segment.');
+          const messages = [
+            { role: 'system', content: SUMMARY_SYSTEM_PROMPT },
+            { role: 'user', content: promptParts.join('\n\n') },
+          ];
+          const body = {
+            model: modelId,
+            messages,
+            stream: true,
+            stream_options: { include_usage: true },
+            max_tokens: Math.min(SUMMARY_MAX_TOKENS, MAX_TOKENS),
+            reasoning_effort: 'low',
+          };
+          const result = await runBackgroundSummaryRequest(body, (cancel) => {
+            record.cancelRequest = cancel;
+          });
+          if (record.cancelled) throw new Error('Compaction cancelled.');
+          summary = result.text.trim().slice(0, SUMMARY_MAX_CHARS);
+        }
+        return summary.trim();
+      }
+
+      async function runCompaction(chat, { manual = false } = {}) {
+        return maybeAutoCompact(chat, { manual, forceRequired: true });
+      }
+
+      function maybeAutoCompact(chat, { manual = false, forceRequired = false, atTurnStart = false } = {}) {
         if (!chat || !state.chats.includes(chat)) return Promise.resolve(false);
+        const activeStream = state.streams.get(chat.id) || null;
+        const isFreshTurnStart = (stream) => Boolean(
+          stream
+          && !stream.content
+          && !stream.reasoning
+          && !stream.awaitingTools
+          && !stream.toolRounds
+          && !(stream.msg && ((stream.msg.turns && stream.msg.turns.length) || (stream.msg.toolCalls && stream.msg.toolCalls.length))),
+        );
+        // Automatic compaction may start after a turn ends or at the very
+        // beginning of a new turn (before any response output), but never in
+        // the middle of a turn or at tool-call breaks.
+        if (!manual && activeStream && !(atTurnStart && isFreshTurnStart(activeStream))) {
+          return Promise.resolve(false);
+        }
         const existing = state.compactions.get(chat.id);
-        if (existing && existing.promise) return existing.promise.catch(() => false);
-        if (!contextExceedsSoftMax(chat)) return Promise.resolve(false);
+        if (existing && existing.promise) {
+          const pending = existing.promise.catch(() => false);
+          if (!atTurnStart) return pending;
+          // If an end-of-turn check-in is still running when the next turn
+          // starts, wait for it and only retry at turn start if context is
+          // still over the check-in threshold.
+          return pending.then(() => {
+            if (!state.chats.includes(chat)) return false;
+            const streamNow = state.streams.get(chat.id) || null;
+            if (!isFreshTurnStart(streamNow)) return false;
+            const windowSize = contextWindowForActiveModel();
+            if (estimateContextTokens(chat) < contextCheckinTokens(windowSize)) return true;
+            return maybeAutoCompact(chat, { atTurnStart: true });
+          });
+        }
+        if (!canSendWithCurrentModel() || !bridge) {
+          if (manual) toast('Add your Isoquant API key first.', 'error');
+          return Promise.resolve(false);
+        }
+        const windowSize = contextWindowForActiveModel();
+        const tokens = estimateContextTokens(chat);
+        const requireAt = contextRequireCompactionTokens(windowSize);
+        if (!forceRequired && tokens < contextCheckinTokens(windowSize)) return Promise.resolve(false);
         const range = compactionEligibleRange(chat);
-        if (!range) return Promise.resolve(false);
-        return runCompaction(chat);
+        if (!range) {
+          if (manual) toast('Nothing older than the latest turn is available to compact.');
+          return Promise.resolve(false);
+        }
+        const upcomingUserIndex = atTurnStart ? upcomingTurnUserIndex(chat) : -1;
+        const required = forceRequired || tokens >= requireAt;
+        const modelId = state.settings.model;
+        const record = createCompactionRecord(chat, manual ? 'compacting' : 'checking');
+        record.promise = (async () => {
+          let selectedRange = null;
+          let applied = false;
+          try {
+            try {
+              const messages = buildApiMessages(chat);
+              messages.push({
+                role: 'user',
+                content: buildBackgroundCompactionCheckin(chat, range, tokens, required, { upcomingUserIndex }),
+              });
+              const body = {
+                model: modelId,
+                messages,
+                stream: true,
+                stream_options: { include_usage: true },
+                max_tokens: Math.min(SUMMARY_MAX_TOKENS, MAX_TOKENS),
+                reasoning_effort: 'low',
+              };
+              if (toolsAreEnabled() && state.toolDefinitions.length) {
+                body.tools = state.toolDefinitions;
+                body.tool_choice = 'none';
+              }
+              const result = await runBackgroundSummaryRequest(body, (cancel) => {
+                record.cancelRequest = cancel;
+              });
+              if (record.cancelled || !state.chats.includes(chat)) return false;
+              const decision = COMPACTION.parseBackgroundCompactionDecision(result.text, {
+                finishReason: result.finishReason,
+              });
+              const rangeFresh = COMPACTION.isCompactionRangeFresh(chat.messages, range);
+              if (decision && decision.compress === true && rangeFresh) {
+                selectedRange = COMPACTION.resolveSelectedCompactionRange(
+                  chat.messages,
+                  range,
+                  decision.throughMessage,
+                );
+              }
+              if (decision && decision.compress === true && selectedRange && decision.summary && !decision.truncated) {
+                setCompactionPhase(chat, record, 'compacting');
+                applied = await applyCompaction(chat, selectedRange, decision.summary, modelId);
+                if (applied) {
+                  // At or above the required threshold, verify context actually
+                  // dropped below the required limit; if not, summarize the
+                  // remaining eligible range as a fallback.
+                  if (!required || estimateContextTokens(chat) < requireAt) {
+                    if (manual && activeChat() === chat) toast('Older context compacted.');
+                    return true;
+                  }
+                  const remaining = compactionEligibleRange(chat);
+                  if (!remaining) {
+                    if (manual && activeChat() === chat) toast('Older context compacted.');
+                    return true;
+                  }
+                  selectedRange = remaining;
+                }
+              } else if (decision && decision.compress === false && !required) {
+                return false;
+              } else if (!rangeFresh && !required) {
+                return false;
+              }
+              // Compaction is required, or the model chose to compress but
+              // returned an incomplete/truncated summary or invalid cutoff.
+              // Fall back to the background summarizer.
+            } catch (error) {
+              if (record.cancelled) return false;
+              if (!required && !manual) {
+                // Keep optional background check-in failures quiet to avoid toast spam.
+                return false;
+              }
+            }
+            if (record.cancelled || !state.chats.includes(chat)) return false;
+            const fallbackRange = (selectedRange && COMPACTION.isCompactionRangeFresh(chat.messages, selectedRange))
+              ? selectedRange
+              : compactionEligibleRange(chat);
+            if (!fallbackRange) {
+              if (applied && manual && activeChat() === chat) toast('Older context compacted.');
+              return applied;
+            }
+            setCompactionPhase(chat, record, 'compacting');
+            const summary = await summarizeChatRange(chat, fallbackRange, record, modelId);
+            if (record.cancelled || !state.chats.includes(chat)) return false;
+            if (!summary) {
+              if (applied && manual && activeChat() === chat) toast('Older context compacted.');
+              return applied;
+            }
+            const fallbackApplied = await applyCompaction(chat, fallbackRange, summary, modelId);
+            if (fallbackApplied || applied) {
+              if (manual && activeChat() === chat) toast('Older context compacted.');
+              return true;
+            }
+            if (manual && activeChat() === chat) toast('Compaction skipped because the chat changed.', 'error');
+            return false;
+          } catch (error) {
+            if (!record.cancelled && state.chats.includes(chat) && manual) {
+              const detail = error && error.message ? error.message : 'Could not compact context.';
+              if (detail !== 'Compaction cancelled.') toast(`Context compaction failed: ${detail}`, 'error');
+            }
+            return applied;
+          } finally {
+            finishCompactionRecord(chat, record);
+          }
+        })();
+        return record.promise.catch(() => false);
       }
 
       function queueAutoCompaction(chat) {
@@ -5364,27 +5653,6 @@
         record.cancel();
         state.compactions.delete(chatId);
         updateComposerMeta();
-      }
-
-      function undoActiveCompaction() {
-        const chat = activeChat();
-        if (!chat || !getCompactionInfo(chat)) return;
-        if (activeStream()) {
-          toast('Stop the current response before undoing compaction.');
-          return;
-        }
-        if (state.compactions.has(chat.id)) {
-          toast('Wait for compaction to finish before undoing it.');
-          return;
-        }
-        const key = compactionExpansionKey(chat, chat.compaction);
-        state.expandedCompactions.delete(key);
-        delete chat.compaction;
-        chat.updatedAt = Date.now();
-        saveChat(chat);
-        renderAll({ anchor: 'preserve' });
-        updateComposerMeta();
-        toast('Compaction undone. Full history is active again.');
       }
 
       function createUserMessage(text, attachments) {
@@ -5493,6 +5761,16 @@
           out.push({ name: name || 'unknown_tool', arguments: args });
         }
         return out;
+      }
+
+      function messageHasIncompleteOutput(msg) {
+        if (!msg || msg.role !== 'assistant') return false;
+        return Boolean(
+          (typeof msg.reasoning === 'string' && msg.reasoning)
+          || (typeof msg.content === 'string' && msg.content)
+          || partialToolCallsForPrompt(msg.partialToolCalls).length
+          || (Array.isArray(msg.turns) && msg.turns.length),
+        );
       }
 
       function usedToolCallIds(msg) {
@@ -5667,6 +5945,7 @@
           msg.status = 'done';
           appendFinalAssistantTurn(stream);
           stream.chat.updatedAt = Date.now();
+          rememberStreamReasoningOpen(stream);
           state.streams.delete(stream.chat.id);
           saveChat(stream.chat);
           refreshSidebarAfterStream();
@@ -5676,6 +5955,7 @@
             updateJumpButton();
           }
           startQueuedTurn(stream.chat, queued);
+          queueAutoCompaction(stream.chat);
           return;
         }
         stream.finished = false;
@@ -5788,6 +6068,7 @@
         }
         const queued = takeQueuedMessages(stream);
         stream.chat.updatedAt = Date.now();
+        rememberStreamReasoningOpen(stream);
         state.streams.delete(stream.chat.id);
         saveChat(stream.chat);
         refreshSidebarAfterStream();
@@ -5797,8 +6078,12 @@
           updateJumpButton();
         }
         updateComposerMeta();
-        if (queued.length) startQueuedTurn(stream.chat, queued);
-        else if (!aborted) queueAutoCompaction(stream.chat);
+        if (queued.length) {
+          startQueuedTurn(stream.chat, queued);
+          if (!aborted) queueAutoCompaction(stream.chat);
+        } else if (!aborted) {
+          queueAutoCompaction(stream.chat);
+        }
       }
 
       function failStream(stream, errorInfo) {
@@ -5814,6 +6099,9 @@
         if (stream.reasoning) msg.reasoning = stream.reasoning;
         if (stream.finishReason) msg.finishReason = stream.finishReason;
         if (stream.usage) msg.usage = stream.usage;
+        const pendingToolDrafts = partialToolCallsForPrompt(stream.pendingToolCalls);
+        if (pendingToolDrafts.length) msg.partialToolCalls = pendingToolDrafts;
+        else delete msg.partialToolCalls;
         msg.status = 'error';
         msg.error = {
           message: String((errorInfo && errorInfo.message) || 'Something went wrong.'),
@@ -5824,6 +6112,7 @@
         appendFinalAssistantTurn(stream);
         const queued = takeQueuedMessages(stream);
         stream.chat.updatedAt = Date.now();
+        rememberStreamReasoningOpen(stream);
         state.streams.delete(stream.chat.id);
         saveChat(stream.chat);
         refreshSidebarAfterStream();
@@ -5997,6 +6286,12 @@
           toast('Add your Isoquant API key first.');
           return;
         }
+        if (msg.error && messageHasIncompleteOutput(msg)) {
+          // A retryable failure after partial output continues from that output
+          // (including incomplete thinking or tool drafts) instead of restarting.
+          startContinuationTurn(chat);
+          return;
+        }
         delete msg.error;
         msg.content = '';
         delete msg.reasoning;
@@ -6035,6 +6330,10 @@
         }
         // A visible Continue turn preserves the partial reply and reuses the
         // existing manual-continuation replay, with a fresh tool-round budget.
+        startContinuationTurn(chat);
+      }
+
+      function startContinuationTurn(chat) {
         chat.messages.push(createUserMessage('Continue', []), createAssistantMessage());
         clearRewindUndo(chat);
         chat.updatedAt = Date.now();
@@ -6803,6 +7102,7 @@
         for (const record of Array.from(state.compactions.values())) record.cancel();
         state.compactions.clear();
         state.expandedCompactions.clear();
+        state.openReasoning.clear();
         for (const stream of Array.from(state.streams.values())) stopStream(stream, { discardQueued: true });
         cancelChatDraftSave();
         state.chats = [];
@@ -7238,11 +7538,6 @@
           if (retry) {
             const row = retry.closest('.msg');
             if (row) retryMessage(row.dataset.id);
-            return;
-          }
-          const undoCompaction = event.target.closest('[data-undo-compaction]');
-          if (undoCompaction) {
-            undoActiveCompaction();
             return;
           }
           const open = event.target.closest('.btn-open-settings');
