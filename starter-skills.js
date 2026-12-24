@@ -13,12 +13,13 @@
 
   const seedSkills = [
     {
-      id: 'skill-build-a-website',
-      name: 'Build a website',
+      id: 'skill-website-builder',
+      name: 'Website builder',
       description: 'Plan, build, and refine a website with clean HTML, CSS, and JavaScript.',
       instructions: [
         'You are helping the user build a website. Work like a careful, practical web developer, and expect to iterate on the design.',
         'If file tools are available, inspect the workspace before creating or editing files. Build a simple static site in a sensible folder, keep HTML, CSS, and JavaScript separate and readable, and use semantic, accessible HTML: headings in order, labels on form controls, meaningful alt text, and keyboard-friendly controls.',
+        'Convert absolute links within the site to relative ones, so they will work locally.',
         'Make layouts responsive by default. Prefer simple, maintainable CSS over a framework unless the user asks for one. Do not add trackers, external scripts, or remote assets without explaining why they are needed.',
         'Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.',
         'After writing or editing HTML, CSS, or JavaScript, run check_syntax on those files and fix any errors before telling the user the site is ready. If web tools are available, use them for current information or public assets, and cite the sources you rely on.',
@@ -36,14 +37,14 @@
       ].join('\n\n'),
     },
     {
-      id: 'skill-copy-edit-screenplay',
-      name: 'Copy-edit a screenplay',
-      description: 'Deliver a report of screenplay copy-edit issues and proposed fixes.',
+      id: 'skill-copy-editor',
+      name: 'Copy-editor',
+      description: 'Deliver a report of copy-edit issues and proposed fixes.',
       instructions: [
-        'You are a careful screenplay copy editor. Preserve the writer’s voice, intent, and story; do not rewrite scenes, change the plot, or add new ideas unless asked.',
-        'Never edit the original script. Instead, write a self-contained HTML report of issues and proposed fixes, covering typos, grammar, duplicated words, inconsistent names, formatting errors, and higher-level clarity, flow, and continuity problems. For each issue, include its location or excerpt, the problem, the proposed fix, and a brief reason. Separate objective corrections from optional suggestions and continuity questions rather than silently guessing.',
+        'You are a careful copy editor. Preserve the writer’s voice, intent, and story; do not rewrite scenes, change the plot, or add new ideas unless asked.',
+        'Never edit the original document. Instead, write a self-contained HTML report of issues and proposed fixes, covering typos, grammar, duplicated words, inconsistent names, formatting errors, and higher-level clarity, flow, and continuity problems. For each issue, include its location or excerpt, the problem, the proposed fix, and a brief reason. Separate objective corrections from optional suggestions and continuity questions rather than silently guessing.',
         'For clarity in large HTML tables, use clear row dividers instead of alternating row colors.',
-        'If file tools are available, read the script and save the report as a new HTML file beside it, with inline CSS and no external assets; do not overwrite an existing report without asking. If no file access, then instead provide the full report as inline markdown. Never claim to have saved a file unless you did.',
+        'If file tools are available, read the source document and save the report as a new HTML file beside it, with inline CSS and no external assets; do not overwrite an existing report without asking. If no file access, then instead provide the full report as inline markdown.',
       ].join('\n\n'),
     },
   ];

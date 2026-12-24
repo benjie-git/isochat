@@ -21,11 +21,11 @@ test('seed skills are well-formed and have unique ids', () => {
     assert.equal('starterPrompts' in skill, false);
     assert.equal('source' in skill, false);
   }
-  assert.ok(ids.has('skill-build-a-website'));
-  assert.ok(ids.has('skill-copy-edit-screenplay'));
-  const copyEdit = seedSkills.find((skill) => skill.id === 'skill-copy-edit-screenplay');
+  assert.ok(ids.has('skill-website-builder'));
+  assert.ok(ids.has('skill-copy-editor'));
+  const copyEdit = seedSkills.find((skill) => skill.id === 'skill-copy-editor');
   assert.match(copyEdit.instructions, /HTML report/i);
-  assert.match(copyEdit.instructions, /Never edit the original script/i);
+  assert.match(copyEdit.instructions, /Never edit the original document/i);
   assert.match(copyEdit.instructions, /duplicated words/i);
   assert.match(copyEdit.instructions, /clarity, flow, and continuity/i);
 });

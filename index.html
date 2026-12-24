@@ -314,7 +314,8 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .topbar-actions { display: flex; flex: none; align-items: center; gap: 8px; }
+    .topbar-actions { display: flex; flex: none; align-items: center; gap: 8px; -webkit-app-region: no-drag; }
+    .topbar-actions * { -webkit-app-region: no-drag; }
 
     .icon-btn {
       display: grid;
@@ -371,7 +372,7 @@
     .reasoning-picker { gap: 7px; padding-left: 11px; }
     .reasoning-icon { display: grid; flex: none; place-items: center; width: 14px; height: 14px; color: var(--accent-ink); pointer-events: none; }
     .reasoning-icon svg { display: block; width: 100%; height: 100%; }
-    .reasoning-picker select { width: 52px; max-width: none; }
+    .reasoning-picker select { width: 60px; max-width: none; }
     .workspace-pill {
       display: inline-flex;
       align-items: center;
@@ -393,6 +394,7 @@
     .workspace-pill .btn-icon { width: 15px; height: 15px; color: var(--muted); }
     .workspace-pill:hover .btn-icon { color: var(--ink-2); }
     .workspace-pill .btn-icon svg { display: block; width: 100%; height: 100%; }
+    .workspace-pill > * { pointer-events: none; }
     .mobile-only { display: none !important; }
 
     /* ---------- Chat scroll ---------- */
@@ -1157,7 +1159,7 @@
           <button type="button" class="workspace-pill" id="workspaceBtn" title="Open the isochat workspace folder in Finder" hidden>
             <span class="btn-icon" data-icon="folder"></span><span>Workspace</span>
           </button>
-          <label class="model-picker" title="Choose a model served by Isoquant">
+          <label class="model-picker" id="modelPicker" title="Choose a model served by Isoquant">
             <span class="model-dot"></span>
             <select id="modelSelect" aria-label="Model"></select>
             <span class="model-chevron" data-icon="chevronDown"></span>
@@ -1228,8 +1230,7 @@
             <span class="composer-keys"><kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line</span>
             <span class="composer-meta" id="composerMeta"></span>
           </div>
-          <input type="file" id="fileInput" multiple hidden
-            accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,.pdf,text/*,.txt,.md,.markdown,.json,.csv,.tsv,.xml,.yaml,.yml,.html,.css,.js,.mjs,.cjs,.ts,.tsx,.jsx,.py,.rb,.go,.rs,.java,.c,.h,.cpp,.hpp,.cs,.php,.sh,.bash,.zsh,.sql,.toml,.ini,.cfg,.log,.vue,.svelte">
+          <input type="file" id="fileInput" multiple hidden>
         </div>
       </footer>
     </main>
@@ -1573,6 +1574,7 @@
         skillsBtnSide: $('#skillsBtnSide'),
         menuBtn: $('#menuBtn'),
         sidebarScrim: $('#sidebarScrim'),
+        modelPicker: $('#modelPicker'),
         modelSelect: $('#modelSelect'),
         reasoningSelect: $('#reasoningSelect'),
         reasoningPicker: $('#reasoningPicker'),
@@ -5887,23 +5889,65 @@
         return (file.name || '').toLowerCase().endsWith('.pdf');
       }
 
+      function fileExtension(name) {
+        const base = String(name || '').split(/[\\/]/).pop();
+        const dot = base.lastIndexOf('.');
+        return dot > 0 ? base.slice(dot).toLowerCase() : '';
+      }
+
+      function isExtensionlessFile(file) {
+        const base = String(file.name || '').split(/[\\/]/).pop();
+        const dot = base.indexOf('.');
+        return dot === -1 || (dot === 0 && base.indexOf('.', 1) === -1);
+      }
+
       function isTextFile(file) {
         const type = (file.type || '').toLowerCase();
-        if (type.startsWith('text/') || TEXT_TYPES.has(type)) return true;
-        if (IMAGE_TYPES.has(type) || type.startsWith('image/') || type === 'application/pdf') return false;
         const name = (file.name || '').toLowerCase();
-        if (name.endsWith('.pdf')) return false;
+        if (IMAGE_TYPES.has(type) || type.startsWith('image/') || type === 'application/pdf' || name.endsWith('.pdf')) return false;
+        if (type.startsWith('text/') || TEXT_TYPES.has(type)) return true;
         if (name === 'dockerfile' || name === 'makefile' || name === '.gitignore' || name === '.env') return true;
-        const ext = name.includes('.') ? name.split('.').pop() : '';
-        return TEXT_EXTENSIONS.has(ext);
+        return TEXT_EXTENSIONS.has(fileExtension(name).slice(1));
+      }
+
+      function unsupportedAttachmentMessage(file) {
+        const name = file.name || 'That file';
+        const type = (file.type || '').toLowerCase();
+        const ext = fileExtension(name);
+        let kind = 'That file type is not supported.';
+        if (ext) kind = `${ext} files are not supported.`;
+        else if (type.startsWith('video/')) kind = 'Video files are not supported.';
+        else if (type.startsWith('audio/')) kind = 'Audio files are not supported.';
+        else if (type.startsWith('image/')) kind = 'That image format is not supported.';
+        return `${name}: ${kind} Attach PNG, JPEG, WebP, or GIF images, PDFs, or readable UTF-8 text files.`;
+      }
+
+      function isReadableText(text) {
+        return typeof text === 'string'
+          && Boolean(text.trim())
+          && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(text);
       }
 
       async function prepareText(file) {
         const name = file.name || 'file.txt';
         if (file.size > MAX_TEXT_BYTES) throw new Error(`${name} is too large (text files are limited to 256 KB).`);
-        const text = await file.text();
+        let buffer;
+        try {
+          buffer = await file.arrayBuffer();
+        } catch {
+          throw new Error(`${name}: could not read that file.`);
+        }
+        let text;
+        try {
+          text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+        } catch {
+          throw new Error(`${name} is not readable as UTF-8 text.`);
+        }
         if (!text.trim()) throw new Error(`${name} is empty.`);
-        return { id: uid('att'), kind: 'text', name, mime: file.type || 'text/plain', size: file.size, text };
+        if (!isReadableText(text)) throw new Error(`${name} is not readable as UTF-8 text.`);
+        const type = (file.type || '').toLowerCase();
+        const mime = type.startsWith('text/') || TEXT_TYPES.has(type) ? type : 'text/plain';
+        return { id: uid('att'), kind: 'text', name, mime, size: file.size, text };
       }
 
       async function preparePdf(file) {
@@ -5981,8 +6025,12 @@
               prepared = await preparePdf(file);
             } else if (isTextFile(file)) {
               prepared = await prepareText(file);
+            } else if (isExtensionlessFile(file) && !type.startsWith('video/') && !type.startsWith('audio/') && !type.startsWith('image/')) {
+              // Extensionless files are accepted when they decode as readable
+              // UTF-8 text; images/PDFs were handled above.
+              prepared = await prepareText(file);
             } else {
-              throw new Error(`${file.name || 'That file'}: attach PNG, JPEG, WebP, or GIF images, PDFs, or plain text files.`);
+              throw new Error(unsupportedAttachmentMessage(file));
             }
             if (state.pendingAttachments.length >= MAX_ATTACHMENTS) {
               toast(`You can attach up to ${MAX_ATTACHMENTS} files per message.`, 'error');
@@ -6493,6 +6541,22 @@
         els.chatList.addEventListener('scroll', closeChatMenu, { passive: true });
 
         // Model picker
+        const bindPickerSurface = (surface, select) => {
+          if (!surface || !select) return;
+          surface.addEventListener('click', (event) => {
+            if (event.target === select) return;
+            if (typeof select.showPicker !== 'function') return;
+            event.preventDefault();
+            select.focus();
+            try {
+              select.showPicker();
+            } catch {
+              // Focus is still useful if the native picker cannot open.
+            }
+          });
+        };
+        bindPickerSurface(els.modelPicker, els.modelSelect);
+        bindPickerSurface(els.reasoningPicker, els.reasoningSelect);
         els.modelSelect.addEventListener('change', () => {
           state.settings.model = els.modelSelect.value;
           const previous = state.settings.reasoning;

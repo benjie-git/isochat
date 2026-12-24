@@ -35,7 +35,7 @@ Your conversations, drafts, and API key stay on your device. There is no account
 
 ### Attachments
 
-- Attach up to 6 images (PNG, JPEG, WebP, GIF), PDFs, or plain text/code files per message.
+- Attach up to 6 images (PNG, JPEG, WebP, GIF), PDFs, or plain text/code files per message. Files without a filename extension are also accepted when they decode as readable UTF-8 text; readability is checked when the file is attached. Files with unsupported extensions or media types (such as `.avi` video) are rejected as unsupported.
 - Large images are downscaled to a 2048 px longest side and encoded as WebP before being sent/stored.
 - Text PDFs are extracted locally and sent as text with page markers. PDFs are limited to 25 MB; up to 200 pages / 300,000 characters are extracted per file, with anything beyond that truncated.
 - Scanned or image-only PDFs are rendered locally as up to 10 JPEG page images (1800 px longest side) and sent to vision-capable models. OCR is not performed.
