@@ -1657,7 +1657,7 @@
       // ---------------------------------------------------------------------
       const state = {
         settings: {
-          apiKey: '',
+          hasKey: false,
           model: FALLBACK_MODELS[0].id,
           reasoning: 'auto',
           apiBase: DEFAULT_API_BASE,
@@ -2097,7 +2097,7 @@
         // The API key is never read from localStorage; the main process keeps
         // it in safeStorage and it is loaded separately at boot.
         return {
-          apiKey: '',
+          hasKey: false,
           model: typeof raw.model === 'string' && raw.model ? raw.model : FALLBACK_MODELS[0].id,
           reasoning: typeof raw.reasoning === 'string' && (raw.reasoning === 'auto' || known.has(raw.reasoning)) ? raw.reasoning : 'auto',
           apiBase: typeof raw.apiBase === 'string' && raw.apiBase.trim() ? raw.apiBase.trim() : DEFAULT_API_BASE,
@@ -2165,7 +2165,7 @@
         }
       }
 
-      // Load the API key from the main process. One-time migration: older
+      // Check API key status from the main process. One-time migration: older
       // versions stored the key in localStorage; hand it to the main process
       // and strip the plaintext copy once it is stored safely.
       async function loadStoredApiKey() {
@@ -2176,7 +2176,7 @@
         } catch {
           legacy = '';
         }
-        if (!bridge || typeof bridge.getKey !== 'function') return legacy;
+        if (!bridge || typeof bridge.getKey !== 'function') return Boolean(legacy.trim());
         if (legacy && typeof bridge.setKey === 'function') {
           const stored = await bridge.setKey(legacy).catch(() => null);
           if (stored && stored.ok) {
@@ -2191,12 +2191,12 @@
         }
         try {
           const result = await bridge.getKey();
-          if (result && result.ok) return result.key || legacy;
+          if (result && result.ok) return Boolean(result.hasKey);
           if (result && result.message) toast(result.message, 'error');
         } catch {
-          // Fall through to the legacy value.
+          // Ignore key status lookup errors.
         }
-        return legacy;
+        return false;
       }
 
       function ensureReasoningSupported() {
@@ -2826,7 +2826,7 @@
         if (!bridge) return;
         let result;
         try {
-          result = await bridge.listModels({ apiBase: state.settings.apiBase, apiKey: state.settings.apiKey });
+          result = await bridge.listModels({ apiBase: state.settings.apiBase });
         } catch {
           return;
         }
@@ -3082,11 +3082,17 @@
           const index = codeSpans.push(code) - 1;
           return `\u0000${index}\u0000`;
         });
+        const links = [];
+        value = value.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_match, label, rawUrl) => {
+          if (!/^(https?:|mailto:|file:)/i.test(rawUrl)) return label;
+          const index = links.push({ label, url: rawUrl }) - 1;
+          return `\u0001${index}\u0001`;
+        });
         value = escapeHtml(value);
-        value = value.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (match, label, rawUrl) => {
-          const url = rawUrl.replace(/&amp;/g, '&');
-          if (!/^(https?:|mailto:|file:)/i.test(url)) return label;
-          return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+        value = value.replace(/\u0001(\d+)\u0001/g, (_match, index) => {
+          const link = links[Number(index)];
+          if (!link) return '';
+          return `<a href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(link.label)}</a>`;
         });
         value = value
           .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
@@ -3247,7 +3253,7 @@
       // Empty state & model header
       // ---------------------------------------------------------------------
       function updateEmptyState() {
-        const hasKey = Boolean(state.settings.apiKey.trim());
+        const hasKey = Boolean(state.settings.hasKey);
         els.setupCard.hidden = hasKey;
         els.emptySub.textContent = hasKey
           ? 'Pick a model, ask anything, or bring in a file. Everything stays on this device.'
@@ -3524,63 +3530,98 @@
         return base.concat(pendingToolCallUiEntries(stream));
       }
 
-      function createToolCard(call, isOpen) {
-        const card = document.createElement('details');
+      function toolCardSignature(call) {
+        const args = typeof call.arguments === 'string' ? call.arguments : '';
+        const res = typeof call.result === 'string' ? call.result : '';
+        return [
+          call.id || '',
+          call.name || '',
+          call.status || '',
+          call.isError ? 1 : 0,
+          args.length,
+          args.slice(-48),
+          res.length,
+          res.slice(-48),
+          (call.attachments || []).map((a) => attachmentImageList(a).length).join(','),
+        ].join('\0');
+      }
+
+      function updateToolCard(card, call) {
+        const sig = toolCardSignature(call);
+        if (card.dataset.sig === sig) return card;
+
         const activeClass = call.status === 'running' || call.status === 'preparing' ? call.status : '';
         card.className = `tool-card ${activeClass}${call.isError ? ' error' : ''}`;
         card.dataset.callId = call.id || '';
+
+        const nameEl = $('.tc-name', card);
+        const argEl = $('.tc-arg', card);
+        const statusEl = $('.tc-status', card);
+        if (nameEl) nameEl.textContent = call.name;
+        if (argEl) argEl.textContent = summarizeToolCall(call);
+        if (statusEl) {
+          statusEl.textContent = call.status === 'preparing'
+            ? 'Preparing…'
+            : call.status === 'running' ? 'Running…' : call.isError ? 'Failed' : 'Done';
+        }
+
+        const body = $('.tool-card-body', card);
+        if (body) {
+          body.innerHTML = '';
+          const addSection = (label, text) => {
+            const wrap = document.createElement('div');
+            const k = document.createElement('div');
+            k.className = 'tc-k';
+            k.textContent = label;
+            const pre = document.createElement('pre');
+            pre.className = 'tc-pre';
+            pre.textContent = text;
+            wrap.append(k, pre);
+            body.appendChild(wrap);
+          };
+          addSection('Arguments', formatToolArgs(call.arguments));
+          if ((call.status !== 'running' && call.status !== 'preparing') || call.result) {
+            addSection('Result', previewToolResult(call.result || '(no output)'));
+          }
+          const images = [];
+          for (const att of call.attachments || []) {
+            for (const image of attachmentImageList(att)) images.push(image);
+          }
+          if (images.length) {
+            const wrap = document.createElement('div');
+            wrap.className = 'tc-attachments';
+            for (const image of images.slice(0, 20)) {
+              const img = document.createElement('img');
+              img.src = image.dataUrl;
+              img.alt = 'Attached image preview';
+              img.loading = 'lazy';
+              wrap.appendChild(img);
+            }
+            body.appendChild(wrap);
+          }
+        }
+        card.dataset.sig = sig;
+        return card;
+      }
+
+      function createToolCard(call, isOpen) {
+        const card = document.createElement('details');
         card.open = Boolean(isOpen);
 
         const csum = document.createElement('summary');
         const nameEl = document.createElement('span');
         nameEl.className = 'tc-name';
-        nameEl.textContent = call.name;
         const argEl = document.createElement('span');
         argEl.className = 'tc-arg';
-        argEl.textContent = summarizeToolCall(call);
         const statusEl = document.createElement('span');
         statusEl.className = 'tc-status';
-        statusEl.textContent = call.status === 'preparing'
-          ? 'Preparing…'
-          : call.status === 'running' ? 'Running…' : call.isError ? 'Failed' : 'Done';
         csum.append(nameEl, argEl, statusEl);
         card.appendChild(csum);
 
         const body = document.createElement('div');
         body.className = 'tool-card-body';
-        const addSection = (label, text) => {
-          const wrap = document.createElement('div');
-          const k = document.createElement('div');
-          k.className = 'tc-k';
-          k.textContent = label;
-          const pre = document.createElement('pre');
-          pre.className = 'tc-pre';
-          pre.textContent = text;
-          wrap.append(k, pre);
-          body.appendChild(wrap);
-        };
-        addSection('Arguments', formatToolArgs(call.arguments));
-        if ((call.status !== 'running' && call.status !== 'preparing') || call.result) {
-          addSection('Result', previewToolResult(call.result || '(no output)'));
-        }
-        const images = [];
-        for (const att of call.attachments || []) {
-          for (const image of attachmentImageList(att)) images.push(image);
-        }
-        if (images.length) {
-          const wrap = document.createElement('div');
-          wrap.className = 'tc-attachments';
-          for (const image of images.slice(0, 20)) {
-            const img = document.createElement('img');
-            img.src = image.dataUrl;
-            img.alt = 'Attached image preview';
-            img.loading = 'lazy';
-            wrap.appendChild(img);
-          }
-          body.appendChild(wrap);
-        }
         card.appendChild(body);
-        return card;
+        return updateToolCard(card, call);
       }
 
       function reasoningActivitySignature(text, calls) {
@@ -3607,18 +3648,14 @@
         const sig = reasoningActivitySignature(text, calls);
         if (container.dataset.sig === sig) return;
 
-        const cardOpen = new Map();
-        $$('.tool-card', container).forEach((node) => {
-          if (node.dataset.callId) cardOpen.set(node.dataset.callId, node.open);
-        });
-        container.innerHTML = '';
-
-        const appendText = (value, extraClass = '') => {
+        const blocks = [];
+        const pushText = (value, extraClass = '') => {
           if (!value) return;
-          const segment = document.createElement('div');
-          segment.className = extraClass ? `reasoning-text ${extraClass}` : 'reasoning-text';
-          segment.textContent = value;
-          container.appendChild(segment);
+          blocks.push({
+            kind: 'text',
+            className: extraClass ? `reasoning-text ${extraClass}` : 'reasoning-text',
+            text: value,
+          });
         };
 
         let cursor = 0;
@@ -3628,7 +3665,7 @@
           const rawAnchor = Number.isFinite(call.reasoningAt) ? call.reasoningAt : text.length;
           const anchor = Math.max(cursor, Math.min(text.length, Math.floor(rawAnchor)));
           if (anchor > cursor) {
-            appendText(text.slice(cursor, anchor));
+            pushText(text.slice(cursor, anchor));
             cursor = anchor;
           }
           const group = [call];
@@ -3643,16 +3680,57 @@
             index += 1;
           }
           const before = typeof group[0].beforeText === 'string' ? group[0].beforeText : '';
-          if (before) appendText(before, 'reasoning-interstitial');
-          const list = document.createElement('div');
-          list.className = 'tool-list';
-          for (const item of group) {
-            const callId = item.id || '';
-            list.appendChild(createToolCard(item, cardOpen.has(callId) ? cardOpen.get(callId) : false));
-          }
-          container.appendChild(list);
+          if (before) pushText(before, 'reasoning-interstitial');
+          blocks.push({ kind: 'tools', items: group });
         }
-        if (cursor < text.length) appendText(text.slice(cursor));
+        if (cursor < text.length) pushText(text.slice(cursor));
+
+        const existingCards = new Map();
+        $$('.tool-card', container).forEach((node) => {
+          const id = node.dataset.callId;
+          if (id && !existingCards.has(id)) existingCards.set(id, node);
+        });
+
+        for (let i = 0; i < blocks.length; i += 1) {
+          const block = blocks[i];
+          const current = container.children[i] || null;
+          if (block.kind === 'text') {
+            let segment = current && current.classList.contains('reasoning-text') ? current : null;
+            if (!segment) {
+              segment = document.createElement('div');
+              container.insertBefore(segment, current);
+            }
+            if (segment.className !== block.className) segment.className = block.className;
+            if (segment.textContent !== block.text) segment.textContent = block.text;
+          } else {
+            let list = current && current.classList.contains('tool-list') ? current : null;
+            if (!list) {
+              list = document.createElement('div');
+              list.className = 'tool-list';
+              container.insertBefore(list, current);
+            }
+            for (let j = 0; j < block.items.length; j += 1) {
+              const item = block.items[j];
+              const callId = item.id || '';
+              let card = callId ? existingCards.get(callId) || null : null;
+              if (card) {
+                existingCards.delete(callId);
+                updateToolCard(card, item);
+              } else {
+                card = createToolCard(item, false);
+              }
+              if (list.children[j] !== card) {
+                list.insertBefore(card, list.children[j] || null);
+              }
+            }
+            while (list.children.length > block.items.length) {
+              list.lastElementChild.remove();
+            }
+          }
+        }
+        while (container.children.length > blocks.length) {
+          container.lastElementChild.remove();
+        }
         container.dataset.sig = sig;
       }
 
@@ -4623,7 +4701,7 @@
 
         try {
           stream.handle = bridge.chat(
-            { apiBase: settings.apiBase, apiKey: settings.apiKey.trim(), body },
+            { apiBase: settings.apiBase, body },
             {
               onChunk: (data) => {
                 if (state.streams.get(chat.id) !== stream) return;
@@ -4654,7 +4732,7 @@
           renderSidebar();
         }
         updateComposerMeta();
-        if (!state.settings.apiKey.trim()) {
+        if (!state.settings.hasKey) {
           failStream(stream, { message: 'Add your Isoquant API key to send this message.', status: 0 });
           return;
         }
@@ -4867,7 +4945,7 @@
           };
           try {
             handle = bridge.chat(
-              { apiBase: state.settings.apiBase, apiKey: state.settings.apiKey.trim(), body },
+              { apiBase: state.settings.apiBase, body },
               {
                 onChunk: (chunk) => {
                   if (done) return;
@@ -4914,7 +4992,7 @@
         if (!chat || !state.chats.includes(chat)) return false;
         const existingRun = state.compactions.get(chat.id);
         if (existingRun && existingRun.promise) return existingRun.promise.catch(() => false);
-        if (!state.settings.apiKey.trim() || !bridge) {
+        if (!state.settings.hasKey || !bridge) {
           if (manual) toast('Add your Isoquant API key first.', 'error');
           return false;
         }
@@ -5094,7 +5172,7 @@
         if (!chat || !Array.isArray(queued) || !queued.length) return;
         if (!state.chats.includes(chat)) return;
         const item = queued.shift();
-        if (!state.settings.apiKey.trim()) {
+        if (!state.settings.hasKey) {
           if (activeChat() === chat) {
             const texts = [item.text, ...queued.map((q) => q.text)].filter(Boolean);
             if (texts.length) els.input.value = texts.join('\n');
@@ -5587,7 +5665,7 @@
         if (!chat) return;
         const msg = chat.messages.find((m) => m.id === msgId);
         if (!msg || msg.role !== 'assistant') return;
-        if (!state.settings.apiKey.trim()) {
+        if (!state.settings.hasKey) {
           openSettings({ focusKey: true });
           toast('Add your Isoquant API key first.');
           return;
@@ -5618,7 +5696,7 @@
         if (index === -1 || index !== chat.messages.length - 1) return;
         const msg = chat.messages[index];
         if (!(msg.toolLimit || msg.finishReason === 'length' || msg.status === 'stopped')) return;
-        if (!state.settings.apiKey.trim()) {
+        if (!state.settings.hasKey) {
           openSettings({ focusKey: true });
           toast('Add your Isoquant API key first.');
           return;
@@ -5656,7 +5734,7 @@
         const attachments = state.pendingAttachments.map((a) => ({ ...a }));
         if (!text && !attachments.length) return;
 
-        if (!state.settings.apiKey.trim()) {
+        if (!state.settings.hasKey) {
           openSettings({ focusKey: true });
           toast('Add your Isoquant API key first.');
           return;
@@ -6221,7 +6299,10 @@
         closeChatMenu();
         clearSettingsError();
         setKeyVisibility(false);
-        els.apiKeyInput.value = state.settings.apiKey;
+        els.apiKeyInput.value = '';
+        els.apiKeyInput.placeholder = state.settings.hasKey
+          ? 'Saved in secure storage (leave blank to keep)'
+          : 'Paste your API key';
         const base = state.settings.apiBase === DEFAULT_API_BASE ? '' : state.settings.apiBase;
         els.apiBaseInput.value = base;
         els.softMaxInput.value = String(normalizeSoftMaxTokens(state.settings.softMaxTokens));
@@ -6235,7 +6316,7 @@
         els.clearChatsBtn.disabled = state.chats.length === 0;
         els.settingsDialog.showModal();
         setTimeout(() => {
-          if (focusKey || !state.settings.apiKey.trim()) els.apiKeyInput.focus();
+          if (focusKey || !state.settings.hasKey) els.apiKeyInput.focus();
           else els.webEnabledInput.focus();
         }, 20);
       }
@@ -6300,7 +6381,8 @@
         }
 
         const before = state.settings;
-        const connectionChanged = apiKey !== before.apiKey || apiBase !== before.apiBase;
+        const keyEntered = apiKey.length > 0;
+        const connectionChanged = keyEntered || apiBase !== before.apiBase;
         if (bridge && typeof bridge.setWorkspace === 'function') {
           if (typeof bridge.checkWorkspace === 'function') {
             let checked = null;
@@ -6341,8 +6423,8 @@
           state.workspacePath = savedWorkspace.workspace;
           if (savedWorkspace.warning) setWorkspaceHint(savedWorkspace.warning, 'warning');
         }
-        if (bridge && typeof bridge.setKey === 'function') {
-          // An empty key is a deliberate removal; the main process clears it.
+        let hasKey = before.hasKey;
+        if (keyEntered && bridge && typeof bridge.setKey === 'function') {
           let stored = null;
           try {
             stored = await bridge.setKey(apiKey);
@@ -6353,8 +6435,12 @@
             showSettingsError((stored && stored.message) || 'The API key could not be saved to secure storage. Try again.');
             return;
           }
+          hasKey = Boolean(stored.hasKey);
+          if (!stored.encrypted) {
+            toast('OS secure storage is unavailable; the API key was saved in a user-only file.', 'error');
+          }
         }
-        state.settings = { ...state.settings, apiKey, apiBase, softMaxTokens, webEnabled, fileEnabled };
+        state.settings = { ...state.settings, hasKey, apiBase, softMaxTokens, webEnabled, fileEnabled };
         saveSettings();
         await refreshToolCatalog();
         closeSettings();
@@ -6960,7 +7046,7 @@
         if (!bridge) els.bridgeBanner.hidden = false;
 
         state.settings = loadSettings();
-        state.settings.apiKey = await loadStoredApiKey();
+        state.settings.hasKey = await loadStoredApiKey();
         state.skills = loadSkills();
         await refreshWorkspacePath();
         await refreshToolCatalog();

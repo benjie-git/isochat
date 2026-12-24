@@ -76,6 +76,9 @@ function abortForWebContents(webContents) {
   for (const request of activeRequests.values()) {
     if (request.sender === webContents) request.controller.abort();
   }
+  for (const tool of activeTools.values()) {
+    if (tool.sender === webContents) tool.controller.abort();
+  }
 }
 
 function buildMenu() {
@@ -239,7 +242,7 @@ function writeStoredKey(plaintext) {
     } catch {
       // Nothing to remove.
     }
-    return { ok: true, encrypted: false };
+    return { ok: true, hasKey: false, encrypted: false };
   }
   let payload = null;
   let encrypted = false;
@@ -258,9 +261,9 @@ function writeStoredKey(plaintext) {
     fs.writeFileSync(file, JSON.stringify({ version: 1, encrypted, key: payload }), { mode: 0o600 });
     fs.chmodSync(file, 0o600);
   } catch (error) {
-    return { ok: false, encrypted: false, message: error?.message || 'Could not save the API key.' };
+    return { ok: false, hasKey: false, encrypted: false, message: error?.message || 'Could not save the API key.' };
   }
-  return { ok: true, encrypted };
+  return { ok: true, hasKey: true, encrypted };
 }
 
 function readStoredKey() {
@@ -304,7 +307,12 @@ ipcMain.on('chat:start', async (event, envelope) => {
     return;
   }
 
-  const apiKey = String(payload.apiKey || '').trim();
+  const storedKey = readStoredKey();
+  if (!storedKey.ok) {
+    send({ type: 'error', status: 401, code: 'missing_api_key', message: storedKey.message || 'Add your Isoquant API key in Settings.' });
+    return;
+  }
+  const apiKey = String(storedKey.key || '').trim();
   if (!apiKey) {
     send({ type: 'error', status: 401, code: 'missing_api_key', message: 'Add your Isoquant API key in Settings.' });
     return;
@@ -379,7 +387,8 @@ ipcMain.handle('models:list', async (event, payload = {}) => {
   try {
     const base = normalizeApiBase(payload.apiBase);
     const headers = { Accept: 'application/json' };
-    const apiKey = String(payload.apiKey || '').trim();
+    const storedKey = readStoredKey();
+    const apiKey = storedKey.ok ? String(storedKey.key || '').trim() : '';
     if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
     const res = await fetch(`${base}/models`, { headers, signal: AbortSignal.timeout(15000) });
     if (!res.ok) {
@@ -495,8 +504,11 @@ ipcMain.handle('workspace:open-file-url', async (event, rawUrl) => {
     if (url.protocol !== 'file:') return { ok: false, error: 'Only workspace file links can be opened.' };
     const targetPath = fileURLToPath(url);
     const ws = getWorkspace();
-    await ws.init();
-    const rel = path.relative(ws.root, targetPath).split(path.sep).join('/');
+    const realRoot = await ws.init();
+    let rel = path.relative(realRoot, targetPath).split(path.sep).join('/');
+    if (!rel || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) {
+      rel = path.relative(ws.root, targetPath).split(path.sep).join('/');
+    }
     if (!rel || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) {
       return { ok: false, error: 'That file is outside the workspace.' };
     }
@@ -557,7 +569,7 @@ ipcMain.handle('tools:execute', async (event, payload = {}) => {
   const name = typeof payload.name === 'string' ? payload.name : '';
   const callId = typeof payload.callId === 'string' ? payload.callId : '';
   const controller = new AbortController();
-  if (callId) activeTools.set(callId, controller);
+  if (callId) activeTools.set(callId, { controller, sender: event.sender });
   try {
     const ws = getWorkspace();
     await ws.init();
@@ -576,9 +588,9 @@ ipcMain.handle('tools:execute', async (event, payload = {}) => {
 
 ipcMain.handle('tools:cancel', (event, callId) => {
   if (!isTrustedSender(event)) return false;
-  const controller = activeTools.get(callId);
-  if (controller) controller.abort();
-  return Boolean(controller);
+  const active = activeTools.get(callId);
+  if (active) active.controller.abort();
+  return Boolean(active);
 });
 
 ipcMain.handle('app:open-external', (event, url) => {
@@ -602,8 +614,14 @@ ipcMain.handle('app:check-update', async (event) => {
 });
 
 ipcMain.handle('key:load', (event) => {
-  if (!isTrustedSender(event)) return { ok: false, key: '', message: 'Untrusted sender.' };
-  return readStoredKey();
+  if (!isTrustedSender(event)) return { ok: false, hasKey: false, encrypted: false, message: 'Untrusted sender.' };
+  const result = readStoredKey();
+  return {
+    ok: result.ok,
+    hasKey: Boolean(result.ok && result.key),
+    encrypted: Boolean(result.encrypted),
+    ...(result.message ? { message: result.message } : {}),
+  };
 });
 
 ipcMain.handle('key:store', (event, value) => {
@@ -641,7 +659,7 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     for (const request of activeRequests.values()) request.controller.abort();
-    for (const controller of activeTools.values()) controller.abort();
+    for (const tool of activeTools.values()) tool.controller.abort();
   });
 
   // Closing the main window always exits the app, including on macOS.

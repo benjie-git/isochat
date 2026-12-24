@@ -472,3 +472,33 @@ test('list skips .git and handles empty directories', async () => {
     cleanup(base);
   }
 });
+
+test('editFile replace_all reports exact count above 1001 occurrences', async () => {
+  const { base, root, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    const count = 1200;
+    fs.writeFileSync(path.join(root, 'many.txt'), 'foo\n'.repeat(count));
+    const msg = await ws.editFile({ path: 'many.txt', old_string: 'foo', new_string: 'bar', replace_all: true });
+    assert.match(msg, /replaced 1200 occurrences/);
+  } finally {
+    cleanup(base);
+  }
+});
+
+test('streaming readFile omits continuation note when ending exactly at EOF', async () => {
+  const { base, root, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    const lineCount = 4200;
+    const filler = 'x'.repeat(520);
+    const lines = [];
+    for (let i = 1; i <= lineCount; i += 1) lines.push(`line-${i}-${filler}`);
+    fs.writeFileSync(path.join(root, 'exact-eof.txt'), `${lines.join('\n')}\n`);
+    const out = await ws.readFile({ path: 'exact-eof.txt', offset: 4101, limit: 100 });
+    assert.match(out, /4200\tline-4200-/);
+    assert.doesNotMatch(out, /Use offset=/);
+  } finally {
+    cleanup(base);
+  }
+});

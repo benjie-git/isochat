@@ -219,6 +219,11 @@ test('private and local addresses are blocked for fetch_url', async () => {
   assert.equal(_internal.isPrivateAddress('127.0.0.1'), true);
   assert.equal(_internal.isPrivateAddress('192.168.0.1'), true);
   assert.equal(_internal.isPrivateAddress('::ffff:10.0.0.1'), true);
+  assert.equal(_internal.isPrivateAddress('0:0:0:0:0:0:0:1'), true);
+  assert.equal(_internal.isPrivateAddress('0:0:0:0:0:ffff:7f00:1'), true);
+  assert.equal(_internal.isPrivateAddress('::ffff:0:127.0.0.1'), true);
+  assert.equal(_internal.isPrivateAddress('fe80::1%en0'), true);
+  assert.equal(_internal.isPrivateAddress('0100::1'), true);
 });
 
 test('DuckDuckGo HTML parsers extract results and unwrap redirect links', () => {
