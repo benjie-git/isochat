@@ -548,6 +548,8 @@
     }
     .tool-card > summary::-webkit-details-marker { display: none; }
     .tool-card > summary:hover { background: rgba(28, 29, 25, 0.03); }
+    .tool-card.preparing > summary { cursor: default; }
+    .tool-card.preparing > summary:hover { background: transparent; }
     .tool-card > summary > * { pointer-events: none; }
     .tool-card .tc-name { flex: none; font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--ink); }
     .tool-card .tc-arg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--mono); font-size: 11px; }
@@ -587,6 +589,17 @@
     .copy-code .btn-icon { width: 12px; height: 12px; }
     .code-block pre { margin: 0; padding: 13px 15px 15px; overflow-x: auto; font: 12.8px/1.62 var(--mono); tab-size: 2; }
     .code-block code { padding: 0; background: none; color: inherit; font: inherit; white-space: pre; }
+    .code-block .hljs-comment, .code-block .hljs-quote { color: #8b949e; font-style: italic; }
+    .code-block .hljs-keyword, .code-block .hljs-doctag, .code-block .hljs-template-tag, .code-block .hljs-template-variable, .code-block .hljs-type, .code-block .hljs-variable.language_ { color: #ff7b72; }
+    .code-block .hljs-title, .code-block .hljs-title.class_, .code-block .hljs-title.function_ { color: #d2a8ff; }
+    .code-block .hljs-attr, .code-block .hljs-attribute, .code-block .hljs-literal, .code-block .hljs-meta, .code-block .hljs-number, .code-block .hljs-operator, .code-block .hljs-variable, .code-block .hljs-selector-attr, .code-block .hljs-selector-class, .code-block .hljs-selector-id { color: #79c0ff; }
+    .code-block .hljs-regexp, .code-block .hljs-string, .code-block .hljs-meta .hljs-string { color: #a5d6ff; }
+    .code-block .hljs-built_in, .code-block .hljs-symbol { color: #ffa657; }
+    .code-block .hljs-selector-tag, .code-block .hljs-name, .code-block .hljs-tag { color: #7ee787; }
+    .code-block .hljs-bullet, .code-block .hljs-code, .code-block .hljs-addition { color: #aff5b4; }
+    .code-block .hljs-deletion { color: #ffdcd7; background: rgba(255, 123, 114, 0.14); }
+    .code-block .hljs-emphasis { font-style: italic; }
+    .code-block .hljs-strong { font-weight: 600; }
     .table-wrap { margin: 0 0 14px; overflow-x: auto; border: 1px solid var(--line); border-radius: 11px; }
     .md table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
     .md th, .md td { padding: 8px 11px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
@@ -1248,7 +1261,7 @@
               <input type="checkbox" id="fileEnabledInput">
               <span>
                 <span class="check-label">Enable File Access</span>
-                <span class="field-help">Adds list, read, search, attach, write, edit, and move tools restricted to the workspace folder below. Enables web_download when Web Search is also on.</span>
+                <span class="field-help">Adds list, read, search, attach, write, edit, patch, and move tools restricted to the workspace folder below. Enables web_download when Web Search is also on.</span>
               </span>
             </label>
             <div class="file-options" id="fileOptions">
@@ -1411,6 +1424,7 @@
   </div>
 
   <script src="starter-skills.js"></script>
+  <script src="node_modules/@highlightjs/cdn-assets/highlight.min.js"></script>
   <script>
     (() => {
       'use strict';
@@ -1690,6 +1704,7 @@
       };
 
       let pinnedToBottom = true;
+      let programmaticScrollTops = [];
       let dragDepth = 0;
       let tokenEstimateRatio = 1;
       let renderWindowChatId = null;
@@ -3240,6 +3255,34 @@
         return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
       }
 
+      const codeLanguageAliases = (() => {
+        const aliases = new Map();
+        const highlighter = window.hljs;
+        if (!highlighter || typeof highlighter.listLanguages !== 'function') return aliases;
+        const names = highlighter.listLanguages();
+        for (const name of names) aliases.set(String(name).toLowerCase(), name);
+        for (const name of names) {
+          const definition = highlighter.getLanguage(name);
+          for (const alias of (definition && definition.aliases) || []) {
+            const key = String(alias).toLowerCase();
+            if (!aliases.has(key)) aliases.set(key, name);
+          }
+        }
+        return aliases;
+      })();
+
+      function highlightCode(code, lang) {
+        const language = codeLanguageAliases.get(String(lang || '').trim().toLowerCase());
+        if (language && window.hljs) {
+          try {
+            return window.hljs.highlight(code, { language, ignoreIllegals: true }).value;
+          } catch (_error) {
+            // Fall back to plain escaped code below.
+          }
+        }
+        return escapeHtml(code);
+      }
+
       function renderMarkdown(source) {
         const lines = String(source || '').replace(/\r\n?/g, '\n').split('\n');
         let html = '';
@@ -3288,7 +3331,7 @@
               i += 1;
             }
             if (i < lines.length) i += 1;
-            html += `<div class="code-block"><div class="code-head"><span>${escapeHtml(lang)}</span><button type="button" class="copy-code" title="Copy code to the clipboard">${ICONS.copy}<span>Copy</span></button></div><pre><code>${escapeHtml(code.join('\n'))}</code></pre></div>`;
+            html += `<div class="code-block"><div class="code-head"><span>${escapeHtml(lang)}</span><button type="button" class="copy-code" title="Copy code to the clipboard">${ICONS.copy}<span>Copy</span></button></div><pre><code class="hljs">${highlightCode(code.join('\n'), lang)}</code></pre></div>`;
             continue;
           }
 
@@ -3567,6 +3610,10 @@
           if (call.name === 'web_download') {
             return clampText(`${args.url || ''} → ${args.path || ''}`, 90);
           }
+          if (call.name === 'patch_file' && typeof args.path === 'string') {
+            const count = Array.isArray(args.edits) ? args.edits.length : 0;
+            return clampText(`${args.path} (${count} edit${count === 1 ? '' : 's'})`, 90);
+          }
           const value = args.query || args.path || args.url || args.pattern || args.content;
           if (typeof value === 'string' && value.trim()) {
             if (call.name === 'web_search' || call.name === 'fetch_url') return clampText(value, 90);
@@ -3680,6 +3727,7 @@
         const activeClass = call.status === 'running' || call.status === 'preparing' ? call.status : '';
         card.className = `tool-card ${activeClass}${call.isError ? ' error' : ''}`;
         card.dataset.callId = call.id || '';
+        if (call.status === 'preparing') card.open = false;
 
         const nameEl = $('.tc-name', card);
         const argEl = $('.tc-arg', card);
@@ -3734,6 +3782,12 @@
       function createToolCard(call, isOpen) {
         const card = document.createElement('details');
         card.open = Boolean(isOpen);
+        card.addEventListener('click', (event) => {
+          if (card.classList.contains('preparing')) event.preventDefault();
+        });
+        card.addEventListener('toggle', () => {
+          if (card.classList.contains('preparing') && card.open) card.open = false;
+        });
 
         const csum = document.createElement('summary');
         const nameEl = document.createElement('span');
@@ -4211,19 +4265,29 @@
         els.messages.appendChild(fragment);
 
         if (anchor === 'top') {
-          els.chatScroll.scrollTop = 0;
+          setChatScrollTop(0);
           pinnedToBottom = false;
         } else if (anchor === 'window') {
           const delta = els.chatScroll.scrollHeight - previousHeight;
-          els.chatScroll.scrollTop = Math.max(0, previousTop + delta);
+          setChatScrollTop(Math.max(0, previousTop + delta));
           pinnedToBottom = false;
         } else if (anchor === 'bottom' || wasPinned) {
           scrollToBottom(true);
           if (anchor === 'bottom') settleScrollToBottom(chat.id);
         } else {
-          els.chatScroll.scrollTop = Math.min(previousTop, els.chatScroll.scrollHeight);
+          setChatScrollTop(Math.min(previousTop, els.chatScroll.scrollHeight));
         }
         updateJumpButton();
+      }
+
+      function setChatScrollTop(value) {
+        const previous = els.chatScroll.scrollTop;
+        els.chatScroll.scrollTop = value;
+        const next = els.chatScroll.scrollTop;
+        if (next !== previous) {
+          programmaticScrollTops.push(next);
+          if (programmaticScrollTops.length > 8) programmaticScrollTops.shift();
+        }
       }
 
       function settleScrollToBottom(chatId) {
@@ -4232,7 +4296,7 @@
           if (run !== scrollSettleRun) return;
           const chat = activeChat();
           if (!chat || chat.id !== chatId || !pinnedToBottom) return;
-          els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+          setChatScrollTop(els.chatScroll.scrollHeight);
           updateJumpButton();
         };
         requestAnimationFrame(() => {
@@ -4250,7 +4314,7 @@
 
       function scrollToBottom(instant = false) {
         pinnedToBottom = true;
-        if (instant) els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+        if (instant) setChatScrollTop(els.chatScroll.scrollHeight);
         else els.chatScroll.scrollTo({ top: els.chatScroll.scrollHeight, behavior: 'smooth' });
         updateJumpButton();
       }
@@ -4312,7 +4376,7 @@
         typing.hidden = hasReasoning || hasContent || hasActiveTools;
         typingLabel.textContent = streamPhaseLabel(stream.phase);
 
-        if (pinnedToBottom) els.chatScroll.scrollTop = els.chatScroll.scrollHeight;
+        if (pinnedToBottom) setChatScrollTop(els.chatScroll.scrollHeight);
         updateJumpButton();
       }
 
@@ -4475,7 +4539,7 @@
           const instructions = [
             'Tools are available for this conversation.',
             state.settings.fileEnabled
-              ? `File tools only work inside the workspace folder at ${workspaceLabel}. Use relative paths for file tools (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. Use list_files or search_files to find files instead of guessing. Use move_file to rename or reorganize workspace files without changing their contents. Use attach_file when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
+              ? `File tools only work inside the workspace folder at ${workspaceLabel}. Use relative paths for file tools (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. For multiple changes to one file, use patch_file once with all edits so they apply atomically; use write_file only for new files or when most of the file changes, and edit_file for a single small change. Use list_files or search_files to find files instead of guessing. Use move_file to rename or reorganize workspace files without changing their contents. Use attach_file when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
               : '',
             state.settings.webEnabled
               ? `Use web_search for current information and fetch_url to read a page when snippets are not enough${state.settings.fileEnabled ? '; use web_download to save a public file (text, image, video, or any other binary) to a specific workspace path' : ''}. Cite the URLs you relied on.`
@@ -6939,7 +7003,14 @@
 
         // Scrolling
         els.chatScroll.addEventListener('scroll', () => {
-          pinnedToBottom = isNearBottom();
+          const scrollIndex = programmaticScrollTops.findIndex((top) => Math.abs(els.chatScroll.scrollTop - top) <= 1);
+          if (scrollIndex !== -1) {
+            programmaticScrollTops.splice(0, scrollIndex + 1);
+            if (pinnedToBottom && !isNearBottom()) setChatScrollTop(els.chatScroll.scrollHeight);
+          } else {
+            programmaticScrollTops = [];
+            pinnedToBottom = isNearBottom();
+          }
           updateJumpButton();
           if (els.chatScroll.scrollTop < 140 && hasEarlierMessages() && !scrollLoadQueued) {
             scrollLoadQueued = true;
@@ -6952,7 +7023,14 @@
         els.jumpBtn.addEventListener('click', () => scrollToBottom(false));
         if (typeof ResizeObserver === 'function') {
           const scrollStateObserver = new ResizeObserver(() => {
-            if (isNearBottom()) pinnedToBottom = true;
+            if (pinnedToBottom) {
+              // New rows (especially the latest user message) can grow after
+              // layout, e.g. when content-visibility activates their real
+              // height. Keep the bottom in view while we're pinned there.
+              setChatScrollTop(els.chatScroll.scrollHeight);
+            } else if (isNearBottom()) {
+              pinnedToBottom = true;
+            }
             updateJumpButton();
           });
           scrollStateObserver.observe(els.messages);

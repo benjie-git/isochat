@@ -119,6 +119,10 @@ test('traversal, absolute paths, and malformed paths never touch outside files',
         ['outside_workspace', 'invalid_path'],
       );
       await assertBlocked(
+        fx.ws.patchFile({ path: bad, edits: [{ old_string: 'TOP', new_string: 'PWNED' }] }),
+        ['outside_workspace', 'invalid_path'],
+      );
+      await assertBlocked(
         fx.ws.moveFile({ source: bad, destination: 'moved-inside.txt' }),
         ['outside_workspace', 'invalid_path', 'not_found'],
       );
@@ -160,6 +164,7 @@ test('non-string and empty paths are rejected without touching the filesystem', 
       await assertBlocked(fx.ws.writeBytes({ path: bad, data: Buffer.from('x'), overwrite: true }), 'invalid_arguments');
       await assertBlocked(fx.ws.writeStream({ path: bad, source: oneChunk(), overwrite: true }), 'invalid_arguments');
       await assertBlocked(fx.ws.editFile({ path: bad, old_string: 'a', new_string: 'b' }), 'invalid_arguments');
+      await assertBlocked(fx.ws.patchFile({ path: bad, edits: [{ old_string: 'a', new_string: 'b' }] }), 'invalid_arguments');
       await assertBlocked(fx.ws.moveFile({ source: bad, destination: 'moved.txt' }), 'invalid_arguments');
       await assertBlocked(fx.ws.moveFile({ source: 'real/note.txt', destination: bad }), 'invalid_arguments');
       if (bad !== undefined) {
@@ -175,6 +180,7 @@ test('non-string and empty paths are rejected without touching the filesystem', 
       await assertBlocked(fx.ws.writeBytes({ path: empty, data: Buffer.from('x'), overwrite: true }), 'invalid_arguments');
       await assertBlocked(fx.ws.writeStream({ path: empty, source: oneChunk(), overwrite: true }), 'invalid_arguments');
       await assertBlocked(fx.ws.editFile({ path: empty, old_string: 'a', new_string: 'b' }), 'invalid_arguments');
+      await assertBlocked(fx.ws.patchFile({ path: empty, edits: [{ old_string: 'a', new_string: 'b' }] }), 'invalid_arguments');
       await assertBlocked(fx.ws.moveFile({ source: empty, destination: 'moved.txt' }), 'invalid_arguments');
       await assertBlocked(fx.ws.moveFile({ source: 'real/note.txt', destination: empty }), 'invalid_arguments');
     }
@@ -206,6 +212,7 @@ test('symlink escapes and dangling symlinks are blocked for all file tools', asy
     for (const link of ['out-file.txt', 'rel-file.txt', 'chain.txt']) {
       await assertBlocked(fx.ws.readFile({ path: link }), 'outside_workspace');
       await assertBlocked(fx.ws.editFile({ path: link, old_string: 'TOP', new_string: 'PWNED' }), 'outside_workspace');
+      await assertBlocked(fx.ws.patchFile({ path: link, edits: [{ old_string: 'TOP', new_string: 'PWNED' }] }), 'outside_workspace');
       await assertBlocked(fx.ws.writeFile({ path: link, content: 'PWNED' }), 'outside_workspace');
     }
 
@@ -213,6 +220,10 @@ test('symlink escapes and dangling symlinks are blocked for all file tools', asy
       await assertBlocked(fx.ws.readFile({ path: `${link}/secret.txt` }), 'outside_workspace');
       await assertBlocked(
         fx.ws.editFile({ path: `${link}/secret.txt`, old_string: 'TOP', new_string: 'PWNED' }),
+        'outside_workspace',
+      );
+      await assertBlocked(
+        fx.ws.patchFile({ path: `${link}/secret.txt`, edits: [{ old_string: 'TOP', new_string: 'PWNED' }] }),
         'outside_workspace',
       );
       await assertBlocked(fx.ws.writeFile({ path: `${link}/secret.txt`, content: 'PWNED' }), 'outside_workspace');

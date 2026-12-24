@@ -11,13 +11,13 @@ const { getToolDefinitions, executeTool, _internal } = require('../lib/tools');
 
 test('tool definitions respect file and web toggles', () => {
   const all = getToolDefinitions({ allowFiles: true, allowWeb: true }).map((tool) => tool.function.name);
-  assert.deepEqual(all, ['list_files', 'read_file', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'move_file', 'web_search', 'fetch_url', 'web_download']);
+  assert.deepEqual(all, ['list_files', 'read_file', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'patch_file', 'move_file', 'web_search', 'fetch_url', 'web_download']);
 
   const webOnly = getToolDefinitions({ allowFiles: false, allowWeb: true }).map((tool) => tool.function.name);
   assert.deepEqual(webOnly, ['web_search', 'fetch_url']);
 
   const filesOnly = getToolDefinitions({ allowFiles: true, allowWeb: false }).map((tool) => tool.function.name);
-  assert.deepEqual(filesOnly, ['list_files', 'read_file', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'move_file']);
+  assert.deepEqual(filesOnly, ['list_files', 'read_file', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'patch_file', 'move_file']);
 
   const none = getToolDefinitions({ allowFiles: false, allowWeb: false }).map((tool) => tool.function.name);
   assert.deepEqual(none, []);
@@ -76,6 +76,36 @@ test('executeTool dispatches file tools and enforces permission groups', async (
     const missing = await executeTool('read_file', { path: 'missing.txt' }, { workspace });
     assert.equal(missing.ok, false);
     assert.match(missing.error, /not found/i);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('patch_file applies multiple edits through executeTool and respects file access', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'isochat-patch-tool-'));
+  try {
+    const workspace = new Workspace(path.join(base, 'workspace'));
+    await workspace.init();
+    await workspace.writeFile({ path: 'notes/app.js', content: 'const a = 1;\nconst b = 2;\nconst c = 3;\n' });
+
+    const patched = await executeTool('patch_file', {
+      path: 'notes/app.js',
+      edits: [
+        { old_string: 'const a = 1;', new_string: 'const a = 10;' },
+        { old_string: 'const c = 3;', new_string: 'const c = 30;' },
+      ],
+    }, { workspace });
+    assert.equal(patched.ok, true, patched.error);
+    assert.match(patched.content, /^Patched notes\/app\.js: applied 2 edits \(2 replacements, line count unchanged\)\./);
+    assert.match(patched.content, /File link: \[app\.js\]\(file:\/\/[^)]*\/notes\/app\.js\)/);
+    assert.equal(fs.readFileSync(path.join(base, 'workspace/notes/app.js'), 'utf8'), 'const a = 10;\nconst b = 2;\nconst c = 30;\n');
+
+    const blocked = await executeTool('patch_file', {
+      path: 'notes/app.js',
+      edits: [{ old_string: 'const b = 2;', new_string: 'const b = 20;' }],
+    }, { workspace, allowFiles: false });
+    assert.equal(blocked.ok, false);
+    assert.match(blocked.error, /disabled/);
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }

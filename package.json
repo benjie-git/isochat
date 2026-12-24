@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@babel/parser": "^8.1.9",
+    "@highlightjs/cdn-assets": "^11.13.0",
     "@lezer/python": "^1.1.22",
     "html-validate": "^11.30.0",
     "jsonc-parser": "^3.3.1",

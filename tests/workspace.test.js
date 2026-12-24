@@ -83,6 +83,89 @@ test('edit rejects missing and ambiguous matches, supports replace_all and CRLF'
   }
 });
 
+test('patchFile applies multiple edits atomically, supports replace_all and preserves CRLF', async () => {
+  const { base, root, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    const file = path.join(root, 'multi.txt');
+    const original = 'one\r\nbeta\r\nthree\r\nbeta\r\nfive\r\n';
+    fs.writeFileSync(file, original);
+
+    await assert.rejects(
+      ws.patchFile({
+        path: 'multi.txt',
+        edits: [
+          { old_string: 'one', new_string: 'ONE' },
+          { old_string: 'beta', new_string: 'BETA' },
+        ],
+      }),
+      (error) => error instanceof WorkspaceError && error.code === 'ambiguous_match' && /Edit 2/.test(error.message),
+    );
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+
+    await assert.rejects(
+      ws.patchFile({
+        path: 'multi.txt',
+        edits: [
+          { old_string: 'one\nbeta', new_string: 'x' },
+          { old_string: 'beta\nthree', new_string: 'y' },
+        ],
+      }),
+      (error) => error instanceof WorkspaceError && error.code === 'overlap',
+    );
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+
+    await assert.rejects(
+      ws.patchFile({ path: 'multi.txt', edits: [] }),
+      (error) => error instanceof WorkspaceError && error.code === 'invalid_arguments',
+    );
+    await assert.rejects(
+      ws.patchFile({ path: 'multi.txt', edits: [{ old_string: 'three', new_string: 'missing', replace_all: false }, { old_string: 'nope', new_string: 'x' }] }),
+      (error) => error instanceof WorkspaceError && error.code === 'no_match' && /Edit 2/.test(error.message),
+    );
+    assert.equal(fs.readFileSync(file, 'utf8'), original);
+
+    const result = await ws.patchFile({
+      path: 'multi.txt',
+      edits: [
+        { old_string: 'one', new_string: 'one\nextra' },
+        { old_string: 'beta', new_string: 'BETA', replace_all: true },
+        { old_string: 'five', new_string: 'FIVE' },
+      ],
+    });
+    assert.match(result, /^Patched multi\.txt: applied 3 edits \(4 replacements, \+1 lines\)\./);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'one\r\nextra\r\nBETA\r\nthree\r\nBETA\r\nFIVE\r\n');
+
+    // Reports all failing edits in one error so the caller can fix them together.
+    await assert.rejects(
+      ws.patchFile({
+        path: 'multi.txt',
+        edits: [
+          { old_string: 'missing-first', new_string: 'x' },
+          { old_string: 'BETA', new_string: 'b' },
+          { old_string: 'missing-third', new_string: 'y' },
+        ],
+      }),
+      (error) => error instanceof WorkspaceError
+        && /Edit 1/.test(error.message)
+        && /Edit 2/.test(error.message)
+        && /Edit 3/.test(error.message),
+    );
+
+    // replace_all in patchFile replaces every occurrence above 1001.
+    const manyFile = path.join(root, 'many-patch.txt');
+    fs.writeFileSync(manyFile, 'foo\n'.repeat(1205));
+    const manyResult = await ws.patchFile({
+      path: 'many-patch.txt',
+      edits: [{ old_string: 'foo', new_string: 'bar', replace_all: true }],
+    });
+    assert.match(manyResult, /1205 replacements/);
+    assert.equal(fs.readFileSync(manyFile, 'utf8'), 'bar\n'.repeat(1205));
+  } finally {
+    cleanup(base);
+  }
+});
+
 test('sandbox blocks traversal, absolute paths, and symlink escapes', async () => {
   const { base, root, outside, ws } = makeWorkspace();
   try {
