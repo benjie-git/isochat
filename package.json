@@ -1,7 +1,7 @@
 {
   "name": "isochat",
   "productName": "isochat",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "A quiet desktop chat client for Isoquant.",
   "main": "main.js",
   "private": true,
