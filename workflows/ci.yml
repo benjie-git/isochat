@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Syntax check
+        run: |
+          node --check main.js
+          node --check preload.js
+          for f in lib/*.js; do node --check "$f"; done
+          node -e 'const fs=require("fs");const m=fs.readFileSync("index.html","utf8").match(/<script>([\s\S]*?)<\/script>/);if(!m)process.exit(1);fs.writeFileSync(process.env.RUNNER_TEMP+"/isochat-renderer.js",m[1]);'
+          node --check "$RUNNER_TEMP/isochat-renderer.js"
+      - name: Run tests
+        run: npm test
