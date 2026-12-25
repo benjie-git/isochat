@@ -61,6 +61,34 @@ test('repairTurnHistory drops orphan tool results and closes unresolved tool cal
   assert.equal(repaired[3].tool_call_id, 'c2');
 });
 
+test('sanitizeChat preserves reasoning_content on assistant tool turns', () => {
+  const chat = sanitizeChat({
+    id: 'c1',
+    title: 'Story',
+    messages: [
+      { id: 'm1', role: 'user', content: 'write a story' },
+      {
+        id: 'm2',
+        role: 'assistant',
+        content: '',
+        status: 'done',
+        turns: [
+          {
+            role: 'assistant',
+            content: '',
+            reasoning_content: 'Plan: the story is about a lighthouse.',
+            tool_calls: [{ id: 'c1', type: 'function', function: { name: 'list_files', arguments: '{}' } }],
+          },
+          { role: 'tool', tool_call_id: 'c1', content: 'story.md' },
+        ],
+      },
+    ],
+  });
+  const turns = chat.messages[1].turns;
+  assert.equal(turns[0].reasoning_content, 'Plan: the story is about a lighthouse.');
+  assert.equal(turns[1].role, 'tool');
+});
+
 test('sanitizeChat normalizes chat records and drops invalid fields', () => {
   const chat = sanitizeChat({
     id: 'c1',
