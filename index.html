@@ -3352,6 +3352,13 @@
         details.appendChild(body);
         details._lastReportedOpen = false;
 
+        summary.addEventListener('click', (event) => {
+          event.preventDefault();
+          const next = !details.open;
+          updateReasoningDetailsOpen(details, next);
+          state.openReasoning.set(details.dataset.blockKey || msg.id, next);
+        });
+
         details.addEventListener('toggle', () => {
           if (details.open === details._lastReportedOpen) return;
           details._lastReportedOpen = details.open;
@@ -3448,7 +3455,7 @@
             const label = $('.r-label', details);
             if (label) {
               label.textContent = isActiveReasoning
-                ? options.stream && options.stream.phase === 'continuing' ? 'Continuing…' : 'Thinking…'
+                ? options.stream && options.stream.phase === 'continuing' ? 'Continuing…' : 'Reasoning…'
                 : 'Reasoning';
             }
             details.classList.toggle('streaming', isActiveReasoning);
@@ -3928,7 +3935,7 @@
         if (phase === 'compacting') return 'Compacting context…';
         if (phase === 'continuing') return 'Continuing…';
         if (phase === 'tools') return 'Using tools…';
-        return 'Thinking…';
+        return 'Reasoning…';
       }
 
       function paintStream(stream) {
@@ -5250,9 +5257,15 @@
         });
 
         const turnContent = stream.content.slice(stream.turnStartContent);
+        const reasoningStart = Number.isFinite(stream.turnStartReasoning) ? stream.turnStartReasoning : 0;
+        const turnReasoning = stream.reasoning.slice(reasoningStart);
         msg.turns.push({
           role: 'assistant',
           content: turnContent || '',
+          // Reasoning models need the reasoning_content from this round passed
+          // back alongside the tool calls, or the next request loses the plan
+          // that produced them.
+          reasoning_content: turnReasoning,
           tool_calls: turnCalls.map((call) => ({
             id: call.id,
             type: 'function',
