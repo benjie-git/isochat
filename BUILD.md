@@ -57,7 +57,7 @@ The embedded app version is the `version` field in `package.json` (also kept in 
 ## Architecture
 
 - `index.html` — the entire renderer: CSS, DOM, and an inline classic `<script>` (no ES modules or bundler). Electron loads it directly.
-- `starter-skills.js` — seed skill definitions loaded as a classic script and copied once into the local skill library; afterwards skills live in app localStorage and are ordinary editable records.
+- `lib/starter-skills.js` — seed skill definitions loaded as a classic script and copied once into the local skill library; afterwards skills live in app localStorage and are ordinary editable records.
 - `main.js` — Electron main process. Handles API streaming proxy, chat cancellation, model list, PDF IPC, secure API-key storage, workspace config/IPC, tool execution/cancellation, update checks, external URL opening, and app quit. All IPC handlers validate the sender.
 - `preload.js` — exposes `window.isochat` through `contextBridge`; the renderer reaches the main process only through these methods.
 - `lib/workspace.js` — sandboxed filesystem layer with relative POSIX paths, symlink/hard-link containment, atomic writes, and read/write/search caps.

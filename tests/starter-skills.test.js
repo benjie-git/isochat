@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const seedSkills = require('../starter-skills.js');
+const seedSkills = require('../lib/starter-skills.js');
 
 test('seed skills are well-formed and have unique ids', () => {
   assert.ok(Array.isArray(seedSkills));
