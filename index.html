@@ -518,7 +518,6 @@
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
-    .reasoning-interstitial { color: var(--ink); font-weight: 650; }
     .reasoning.streaming summary .r-label {
       background: linear-gradient(90deg, var(--muted) 0%, var(--ink) 48%, var(--muted) 100%);
       background-size: 200% 100%;
@@ -530,8 +529,6 @@
     @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
     .tool-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; white-space: normal; }
-    .reasoning-body > .tool-list:first-child { margin-top: 0; }
-    .reasoning-body > .tool-list:last-child { margin-bottom: 0; }
     .tool-card { border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.55); overflow: hidden; }
     .tool-card > summary {
       display: flex;
@@ -562,6 +559,10 @@
     .tc-attachments { display: flex; flex-wrap: wrap; gap: 6px; }
     .tc-attachments img { display: block; max-width: 180px; max-height: 160px; border: 1px solid var(--line); border-radius: 8px; background: #fff; object-fit: cover; }
 
+    .assistant-activity > .md { margin: 0 0 12px; }
+    .assistant-activity > .md:last-child { margin-bottom: 0; }
+    .assistant-activity > .tool-list { margin: 0 0 12px; }
+    .assistant-activity > .tool-list:last-child { margin-bottom: 0; }
     .md { color: var(--ink); font-size: 15px; line-height: 1.68; overflow-wrap: anywhere; }
     .md > :first-child { margin-top: 0; }
     .md > :last-child { margin-bottom: 0; }
@@ -3146,13 +3147,16 @@
       function pendingToolCallUiEntries(stream) {
         const entries = stream && Array.isArray(stream.pendingToolCalls) ? stream.pendingToolCalls : [];
         const out = [];
+        const turnContent = stream && typeof stream.content === 'string'
+          ? stream.content.slice(Number.isFinite(stream.turnStartContent) ? stream.turnStartContent : 0)
+          : '';
         for (let index = 0; index < entries.length; index += 1) {
           const entry = entries[index];
           if (!entry || typeof entry !== 'object') continue;
           const name = typeof entry.name === 'string' ? entry.name.trim() : '';
           const args = typeof entry.arguments === 'string' ? entry.arguments : '';
           if (!name && !args) continue;
-          out.push({
+          const item = {
             id: entry.id ? `pending-${entry.id}` : `pending-${index}`,
             name: name || 'Tool call',
             arguments: args,
@@ -3160,7 +3164,9 @@
             status: 'preparing',
             isError: false,
             reasoningAt: stream.reasoning ? stream.reasoning.length : 0,
-          });
+          };
+          if (!out.length && turnContent.trim()) item.beforeText = turnContent;
+          out.push(item);
         }
         return out;
       }
@@ -3271,38 +3277,30 @@
         return updateToolCard(card, call);
       }
 
-      function reasoningActivitySignature(text, calls) {
-        const callSig = calls
-          .map((c) => [
-            c.id || '',
-            c.name || '',
-            c.status || '',
-            c.isError ? 1 : 0,
-            Number.isFinite(c.reasoningAt) ? c.reasoningAt : '',
-            (c.arguments || '').length,
-            (c.beforeText || '').length,
-            (c.result || '').length,
-            (c.attachments || []).map((a) => attachmentImageList(a).length).join(','),
-          ].join(':'))
-          .join('|');
-        return `${text.length}:${text.slice(-48)}|${callSig}`;
-      }
-
-      function renderReasoningActivity(container, reasoningText, toolCalls) {
-        if (!container) return;
+      function buildActivityBlocks(reasoningText, toolCalls, finalContent) {
         const text = typeof reasoningText === 'string' ? reasoningText : '';
         const calls = Array.isArray(toolCalls) ? toolCalls : [];
-        const sig = reasoningActivitySignature(text, calls);
-        if (container.dataset.sig === sig) return;
-
         const blocks = [];
-        const pushText = (value, extraClass = '') => {
-          if (!value) return;
-          blocks.push({
-            kind: 'text',
-            className: extraClass ? `reasoning-text ${extraClass}` : 'reasoning-text',
-            text: value,
-          });
+        let current = null;
+        const flush = () => {
+          if (current && current.events.length) blocks.push(current);
+          current = null;
+        };
+        const pushEvent = (event) => {
+          if (event.kind === 'content') {
+            flush();
+            if (event.text) blocks.push({ kind: 'content', text: event.text, final: Boolean(event.final) });
+            return;
+          }
+          if (event.kind === 'tools') {
+            flush();
+            blocks.push({ kind: 'tools', items: event.items });
+            return;
+          }
+          if (!current) {
+            current = { kind: 'reasoning', events: [], hasReasoning: true };
+          }
+          if (event.text) current.events.push(event);
         };
 
         let cursor = 0;
@@ -3312,7 +3310,7 @@
           const rawAnchor = Number.isFinite(call.reasoningAt) ? call.reasoningAt : text.length;
           const anchor = Math.max(cursor, Math.min(text.length, Math.floor(rawAnchor)));
           if (anchor > cursor) {
-            pushText(text.slice(cursor, anchor));
+            pushEvent({ kind: 'reasoning', text: text.slice(cursor, anchor) });
             cursor = anchor;
           }
           const group = [call];
@@ -3327,58 +3325,182 @@
             index += 1;
           }
           const before = typeof group[0].beforeText === 'string' ? group[0].beforeText : '';
-          if (before) pushText(before, 'reasoning-interstitial');
-          blocks.push({ kind: 'tools', items: group });
+          if (before.trim()) pushEvent({ kind: 'content', text: before });
+          pushEvent({ kind: 'tools', items: group });
         }
-        if (cursor < text.length) pushText(text.slice(cursor));
+        if (cursor < text.length) {
+          pushEvent({ kind: 'reasoning', text: text.slice(cursor) });
+        }
+        if (finalContent) pushEvent({ kind: 'content', text: finalContent, final: true });
+        flush();
+        return blocks;
+      }
 
+      function updateReasoningDetailsOpen(details, open) {
+        const next = Boolean(open);
+        details._lastReportedOpen = next;
+        if (details.open !== next) details.open = next;
+      }
+
+      function createReasoningDetails(msg, chat) {
+        const details = document.createElement('details');
+        details.className = 'reasoning';
+        details.hidden = true;
+        const summary = document.createElement('summary');
+        summary.innerHTML = `<span class="r-spark">${ICONS.sparkle}</span><span class="r-label">Reasoning</span><span class="r-chev">${ICONS.chevronRight}</span>`;
+        details.appendChild(summary);
+        const body = document.createElement('div');
+        body.className = 'reasoning-body';
+        details.appendChild(body);
+        details._lastReportedOpen = false;
+
+        details.addEventListener('toggle', () => {
+          if (details.open === details._lastReportedOpen) return;
+          details._lastReportedOpen = details.open;
+          const open = details.open;
+          const blockKey = details.dataset.blockKey || msg.id;
+          state.openReasoning.set(blockKey, open);
+          setReasoningBlocksStartOpen(open);
+        });
+
+        body.addEventListener('scroll', () => {
+          const stream = state.streams.get(chat.id);
+          if (!stream || !stream.msg || stream.msg.id !== msg.id || body.clientHeight <= 0) return;
+          const container = details.parentElement;
+          if (!container) return;
+          const blocks = $$('.reasoning', container);
+          if (blocks[blocks.length - 1] !== details) return;
+          stream.reasoningPinned = reasoningBodyAtBottom(body);
+        }, { passive: true });
+
+        return details;
+      }
+
+      function renderToolListItems(list, items, existingCards) {
+        for (let j = 0; j < items.length; j += 1) {
+          const item = items[j];
+          const callId = item.id || '';
+          let card = callId ? existingCards.get(callId) || null : null;
+          if (card) {
+            existingCards.delete(callId);
+            updateToolCard(card, item);
+          } else {
+            card = createToolCard(item, false);
+          }
+          if (list.children[j] !== card) {
+            list.insertBefore(card, list.children[j] || null);
+          }
+        }
+        while (list.children.length > items.length) {
+          list.lastElementChild.remove();
+        }
+      }
+
+      function renderReasoningDetailsBody(container, block) {
+        const events = block.events;
+        for (let i = 0; i < events.length; i += 1) {
+          const event = events[i];
+          const current = container.children[i] || null;
+          let segment = current && current.classList.contains('reasoning-text') ? current : null;
+          if (!segment) {
+            segment = document.createElement('div');
+            container.insertBefore(segment, current);
+          }
+          if (segment.className !== 'reasoning-text') segment.className = 'reasoning-text';
+          if (segment.textContent !== event.text) segment.textContent = event.text;
+        }
+        while (container.children.length > events.length) {
+          container.lastElementChild.remove();
+        }
+      }
+
+      function renderAssistantActivity(container, blocks, options) {
+        if (!container) return;
+        const streaming = Boolean(options.streaming);
         const existingCards = new Map();
         $$('.tool-card', container).forEach((node) => {
           const id = node.dataset.callId;
           if (id && !existingCards.has(id)) existingCards.set(id, node);
         });
 
+        let activeReasoningIndex = -1;
+        if (streaming) {
+          if (options.stream && options.stream.phase === 'continuing') {
+            for (let i = blocks.length - 1; i >= 0; i -= 1) {
+              if (blocks[i].kind === 'reasoning') {
+                activeReasoningIndex = i;
+                break;
+              }
+            }
+          } else if (blocks.length && blocks[blocks.length - 1].kind === 'reasoning') {
+            activeReasoningIndex = blocks.length - 1;
+          }
+        }
+
         for (let i = 0; i < blocks.length; i += 1) {
           const block = blocks[i];
           const current = container.children[i] || null;
-          if (block.kind === 'text') {
-            let segment = current && current.classList.contains('reasoning-text') ? current : null;
-            if (!segment) {
-              segment = document.createElement('div');
-              container.insertBefore(segment, current);
+          if (block.kind === 'reasoning') {
+            const isActiveReasoning = streaming && i === activeReasoningIndex;
+            let details = current && current.classList.contains('reasoning') ? current : null;
+            if (!details) {
+              details = createReasoningDetails(options.msg, options.chat);
+              container.insertBefore(details, current);
             }
-            if (segment.className !== block.className) segment.className = block.className;
-            if (segment.textContent !== block.text) segment.textContent = block.text;
-          } else {
+            details.hidden = false;
+            const label = $('.r-label', details);
+            if (label) {
+              label.textContent = isActiveReasoning
+                ? options.stream && options.stream.phase === 'continuing' ? 'Continuing…' : 'Thinking…'
+                : 'Reasoning';
+            }
+            details.classList.toggle('streaming', isActiveReasoning);
+            const blockKey = `${options.msg.id}:${i}`;
+            details.dataset.blockKey = blockKey;
+            let open;
+            if (state.openReasoning.has(blockKey)) {
+              open = Boolean(state.openReasoning.get(blockKey));
+            } else {
+              open = Boolean(options.defaultOpen);
+              state.openReasoning.set(blockKey, open);
+            }
+            updateReasoningDetailsOpen(details, open);
+            renderReasoningDetailsBody($('.reasoning-body', details), block);
+          } else if (block.kind === 'tools') {
             let list = current && current.classList.contains('tool-list') ? current : null;
             if (!list) {
               list = document.createElement('div');
               list.className = 'tool-list';
               container.insertBefore(list, current);
             }
-            for (let j = 0; j < block.items.length; j += 1) {
-              const item = block.items[j];
-              const callId = item.id || '';
-              let card = callId ? existingCards.get(callId) || null : null;
-              if (card) {
-                existingCards.delete(callId);
-                updateToolCard(card, item);
-              } else {
-                card = createToolCard(item, false);
-              }
-              if (list.children[j] !== card) {
-                list.insertBefore(card, list.children[j] || null);
-              }
+            list.hidden = false;
+            renderToolListItems(list, block.items, existingCards);
+          } else {
+            let md = current && current.classList.contains('md') ? current : null;
+            if (!md) {
+              md = document.createElement('div');
+              md.className = 'md';
+              container.insertBefore(md, current);
             }
-            while (list.children.length > block.items.length) {
-              list.lastElementChild.remove();
+            md.hidden = false;
+            if (md._sourceText !== block.text) {
+              md.innerHTML = renderMarkdown(block.text);
+              md._sourceText = block.text;
             }
+            md.classList.toggle('streaming', streaming && Boolean(block.final));
           }
         }
         while (container.children.length > blocks.length) {
           container.lastElementChild.remove();
         }
-        container.dataset.sig = sig;
+      }
+
+      function scrollActiveReasoningBody(activity, stream) {
+        if (!activity || !stream || stream.reasoningPinned === false) return;
+        const bodies = $$('.reasoning .reasoning-body', activity);
+        if (!bodies.length) return;
+        const body = bodies[bodies.length - 1];
+        body.scrollTop = body.scrollHeight;
       }
 
       function reasoningBodyAtBottom(node) {
@@ -3400,34 +3522,9 @@
         const body = document.createElement('div');
         body.className = 'msg-body';
 
-        const reasoning = document.createElement('details');
-        reasoning.className = 'reasoning';
-        reasoning.hidden = true;
-        const summary = document.createElement('summary');
-        summary.innerHTML = `<span class="r-spark">${ICONS.sparkle}</span><span class="r-label">Reasoning</span><span class="r-chev">${ICONS.chevronRight}</span>`;
-        let lastReportedOpen = false;
-        const applyReasoningOpen = (open) => {
-          lastReportedOpen = Boolean(open);
-          reasoning.open = lastReportedOpen;
-        };
-        reasoning.addEventListener('toggle', () => {
-          if (reasoning.open === lastReportedOpen) return;
-          lastReportedOpen = reasoning.open;
-          state.openReasoning.set(msg.id, reasoning.open);
-          setReasoningBlocksStartOpen(reasoning.open);
-          if (!isStreamingMsg) return;
-          const activeStream = state.streams.get(chat.id);
-          if (!activeStream || activeStream.msg.id !== msg.id) return;
-          activeStream.reasoningOpen = reasoning.open;
-        });
-        const reasoningBody = document.createElement('div');
-        reasoningBody.className = 'reasoning-body';
-        reasoning.append(summary, reasoningBody);
-        body.appendChild(reasoning);
-
-        const md = document.createElement('div');
-        md.className = 'md';
-        body.appendChild(md);
+        const activity = document.createElement('div');
+        activity.className = 'assistant-activity';
+        body.appendChild(activity);
 
         const typing = document.createElement('div');
         typing.className = 'typing';
@@ -3441,45 +3538,32 @@
         body.appendChild(note);
 
         if (isStreamingMsg) {
-          reasoningBody.addEventListener('scroll', () => {
-            const activeStream = state.streams.get(chat.id);
-            if (!activeStream || activeStream.msg.id !== msg.id || reasoningBody.clientHeight <= 0) return;
-            activeStream.reasoningPinned = reasoningBodyAtBottom(reasoningBody);
-          }, { passive: true });
           const hasReasoning = Boolean(msg.reasoning);
+          const pendingCalls = pendingToolCallUiEntries(stream);
           const toolCalls = displayToolCallsForStream(stream);
           const preparingCall = toolCalls.find((call) => call.status === 'preparing');
           const hasRunningTool = toolCalls.some((call) => call.status === 'running');
           const hasActiveTool = hasRunningTool || Boolean(preparingCall);
-          reasoning.hidden = !hasReasoning && !toolCalls.length;
-          renderReasoningActivity(reasoningBody, msg.reasoning || '', toolCalls);
-          const label = $('.r-label', summary);
-          label.textContent = preparingCall
-            ? preparingCall.name && preparingCall.name !== 'Tool call' ? `Preparing ${preparingCall.name}…` : 'Preparing tool call…'
-            : hasRunningTool
-              ? 'Using tools…'
-              : !hasReasoning && toolCalls.length
-                ? 'Tool use'
-                : stream.phase === 'continuing' ? 'Continuing…' : 'Thinking…';
-          reasoning.classList.add('streaming');
-          applyReasoningOpen(Boolean(stream.reasoningOpen));
-          md.classList.toggle('streaming', Boolean(msg.content));
-          md.innerHTML = msg.content ? renderMarkdown(msg.content) : '';
+          const blocks = buildActivityBlocks(msg.reasoning || '', toolCalls, pendingCalls.length ? '' : (msg.content || ''));
+          renderAssistantActivity(activity, blocks, {
+            streaming: true,
+            defaultOpen: Boolean(stream.reasoningOpen),
+            stream,
+            msg,
+            chat,
+          });
+          scrollActiveReasoningBody(activity, stream);
           typing.hidden = hasReasoning || Boolean(msg.content) || hasActiveTool;
           $('.typing-label', typing).textContent = streamPhaseLabel(stream.phase);
         } else {
-          const hasReasoning = Boolean(msg.reasoning);
           const toolCalls = msg.toolCalls || [];
-          if (hasReasoning || toolCalls.length) {
-            reasoning.hidden = false;
-            $('.r-label', summary).textContent = hasReasoning ? 'Reasoning' : 'Tool use';
-            renderReasoningActivity(reasoningBody, msg.reasoning || '', toolCalls);
-          }
-          if (!state.openReasoning.has(msg.id)) {
-            state.openReasoning.set(msg.id, Boolean(state.settings.reasoningBlocksOpen));
-          }
-          applyReasoningOpen(state.openReasoning.get(msg.id));
-          md.innerHTML = msg.content ? renderMarkdown(msg.content) : '';
+          const blocks = buildActivityBlocks(msg.reasoning || '', toolCalls, msg.content || '');
+          renderAssistantActivity(activity, blocks, {
+            streaming: false,
+            defaultOpen: Boolean(state.settings.reasoningBlocksOpen),
+            msg,
+            chat,
+          });
 
           const hasToolCalls = Boolean(msg.toolCalls && msg.toolCalls.length);
           const addContinueButton = () => {
@@ -3857,13 +3941,11 @@
         const row = els.messages.querySelector(`.msg[data-id="${CSS.escape(stream.msg.id)}"]`);
         if (!row) return;
 
-        const reasoning = $('.reasoning', row);
-        const reasoningLabel = $('.r-label', reasoning);
-        const reasoningBody = $('.reasoning-body', reasoning);
-        const md = $('.md', row);
+        const activity = $('.assistant-activity', row);
         const typing = $('.typing', row);
         const typingLabel = $('.typing-label', typing);
 
+        const pendingCalls = pendingToolCallUiEntries(stream);
         const toolCalls = displayToolCallsForStream(stream);
         const hasReasoning = Boolean(stream.reasoning);
         const hasContent = Boolean(stream.content);
@@ -3871,25 +3953,20 @@
         const hasRunningTools = toolCalls.some((call) => call.status === 'running');
         const hasActiveTools = hasRunningTools || Boolean(preparingCall);
 
-        reasoning.hidden = !hasReasoning && !toolCalls.length;
-        if (hasReasoning || toolCalls.length) {
-          reasoningLabel.textContent = preparingCall
-            ? preparingCall.name && preparingCall.name !== 'Tool call' ? `Preparing ${preparingCall.name}…` : 'Preparing tool call…'
-            : hasRunningTools
-              ? 'Using tools…'
-              : !hasReasoning && toolCalls.length
-                ? 'Tool use'
-                : stream.phase === 'continuing' ? 'Continuing…' : 'Thinking…';
-          reasoning.classList.add('streaming');
-          const pinned = stream.reasoningPinned !== false;
-          const previousScrollTop = reasoningBody.scrollTop;
-          renderReasoningActivity(reasoningBody, stream.reasoning, toolCalls);
-          if (pinned) reasoningBody.scrollTop = reasoningBody.scrollHeight;
-          else reasoningBody.scrollTop = previousScrollTop;
-        }
+        const blocks = buildActivityBlocks(
+          stream.reasoning,
+          toolCalls,
+          pendingCalls.length ? '' : (stream.content || ''),
+        );
+        renderAssistantActivity(activity, blocks, {
+          streaming: true,
+          defaultOpen: Boolean(stream.reasoningOpen),
+          stream,
+          msg: stream.msg,
+          chat: stream.chat,
+        });
+        scrollActiveReasoningBody(activity, stream);
 
-        md.innerHTML = hasContent ? renderMarkdown(stream.content) : '';
-        md.classList.toggle('streaming', hasContent);
         typing.hidden = hasReasoning || hasContent || hasActiveTools;
         typingLabel.textContent = streamPhaseLabel(stream.phase);
 
@@ -5094,8 +5171,16 @@
       }
 
       function buildStreamMessages(stream) {
-        const messages = buildApiMessages(stream.chat, stream.msg.id);
-        for (const turn of stream.msg.turns || []) messages.push(clone(turn));
+        const msg = stream.msg;
+        const turns = Array.isArray(msg.turns) ? msg.turns : [];
+        if (Array.isArray(stream.continuationBase)) {
+          const messages = stream.continuationBase.map((turn) => clone(turn));
+          const start = Number.isFinite(stream.turnBaseCount) ? stream.turnBaseCount : turns.length;
+          for (let i = start; i < turns.length; i += 1) messages.push(clone(turns[i]));
+          return messages;
+        }
+        const messages = buildApiMessages(stream.chat, msg.id);
+        for (const turn of turns) messages.push(clone(turn));
         return messages;
       }
 
@@ -5699,9 +5784,83 @@
           toast('isochat needs its desktop shell for API calls. Run npm start.', 'error');
           return;
         }
-        // A visible Continue turn preserves the partial reply and reuses the
-        // existing manual-continuation replay, with a fresh tool-round budget.
-        startContinuationTurn(chat);
+        const partialTools = partialToolCallsForPrompt(msg.partialToolCalls);
+        const fullContent = typeof msg.content === 'string' ? msg.content : '';
+        const fullReasoning = typeof msg.reasoning === 'string' ? msg.reasoning : '';
+        let partialContent = fullContent;
+        let partialReasoning = fullReasoning;
+        let reasoningStart = 0;
+
+        if (Array.isArray(msg.turns) && msg.turns.length) {
+          const turns = msg.turns;
+          const lastTurn = turns[turns.length - 1];
+          const trailingPartial = Boolean(
+            lastTurn
+            && lastTurn.role === 'assistant'
+            && !(Array.isArray(lastTurn.tool_calls) && lastTurn.tool_calls.length)
+            && typeof lastTurn.content === 'string'
+            && lastTurn.content,
+          );
+          if (trailingPartial) {
+            partialContent = lastTurn.content;
+            turns.pop();
+          }
+        }
+        if (partialReasoning && Array.isArray(msg.toolCalls)) {
+          let lastReasoningAt = -1;
+          for (const call of msg.toolCalls) {
+            if (call && Number.isFinite(call.reasoningAt) && call.reasoningAt > lastReasoningAt) {
+              lastReasoningAt = call.reasoningAt;
+            }
+          }
+          if (lastReasoningAt >= 0 && lastReasoningAt <= partialReasoning.length) {
+            reasoningStart = lastReasoningAt;
+            partialReasoning = partialReasoning.slice(lastReasoningAt);
+          }
+        }
+
+        const messages = buildApiMessages(chat, msg.id);
+        for (const turn of msg.turns || []) messages.push(clone(turn));
+        messages.push({
+          role: 'user',
+          content: buildContinuationPrompt(partialReasoning, partialContent, {
+            stopped: msg.status === 'stopped',
+            interrupted: msg.status === 'error',
+            toolCalls: partialTools,
+          }),
+        });
+
+        const stream = createStreamState(chat, msg);
+        stream.content = fullContent;
+        stream.reasoning = fullReasoning;
+        stream.phase = 'continuing';
+        stream.turnStartContent = 0;
+        stream.turnStartReasoning = reasoningStart;
+        stream.roundStartContent = fullContent.length;
+        stream.roundStartReasoning = fullReasoning.length;
+        stream.continuationBase = messages.map((turn) => clone(turn));
+        stream.turnBaseCount = Array.isArray(msg.turns) ? msg.turns.length : 0;
+
+        delete msg.error;
+        delete msg.finishReason;
+        delete msg.toolLimit;
+        delete msg.partialToolCalls;
+        delete msg.usage;
+        msg.status = 'streaming';
+        msg.model = state.settings.model;
+        clearRewindUndo(chat);
+        chat.updatedAt = Date.now();
+        saveChat(chat);
+
+        state.streams.set(chat.id, stream);
+        if (activeChat() === chat) {
+          pinnedToBottom = true;
+          renderAll({ anchor: 'bottom' });
+        } else {
+          renderSidebar();
+        }
+        updateComposerMeta();
+        startStreamRequest(stream, messages);
       }
 
       function startContinuationTurn(chat) {
