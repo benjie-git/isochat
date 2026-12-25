@@ -1855,7 +1855,6 @@
         if (chat) {
           if (skill) chat.skillId = skill.id;
           else delete chat.skillId;
-          chat.updatedAt = Date.now();
           saveChat(chat);
         } else {
           state.newChatSkillId = skill ? skill.id : null;
@@ -2043,7 +2042,6 @@
         for (const chat of state.chats) {
           if (chat.skillId === id) {
             delete chat.skillId;
-            chat.updatedAt = Date.now();
             saveChat(chat);
             if (chat.id === state.activeId) changedChat = chat;
           }
@@ -3360,7 +3358,6 @@
           const open = details.open;
           const blockKey = details.dataset.blockKey || msg.id;
           state.openReasoning.set(blockKey, open);
-          setReasoningBlocksStartOpen(open);
         });
 
         body.addEventListener('scroll', () => {
@@ -3457,12 +3454,11 @@
             details.classList.toggle('streaming', isActiveReasoning);
             const blockKey = `${options.msg.id}:${i}`;
             details.dataset.blockKey = blockKey;
-            let open;
+            let open = false;
             if (state.openReasoning.has(blockKey)) {
               open = Boolean(state.openReasoning.get(blockKey));
             } else {
-              open = Boolean(options.defaultOpen);
-              state.openReasoning.set(blockKey, open);
+              state.openReasoning.set(blockKey, false);
             }
             updateReasoningDetailsOpen(details, open);
             renderReasoningDetailsBody($('.reasoning-body', details), block);
@@ -3547,7 +3543,6 @@
           const blocks = buildActivityBlocks(msg.reasoning || '', toolCalls, pendingCalls.length ? '' : (msg.content || ''));
           renderAssistantActivity(activity, blocks, {
             streaming: true,
-            defaultOpen: Boolean(stream.reasoningOpen),
             stream,
             msg,
             chat,
@@ -3560,7 +3555,6 @@
           const blocks = buildActivityBlocks(msg.reasoning || '', toolCalls, msg.content || '');
           renderAssistantActivity(activity, blocks, {
             streaming: false,
-            defaultOpen: Boolean(state.settings.reasoningBlocksOpen),
             msg,
             chat,
           });
@@ -3960,7 +3954,6 @@
         );
         renderAssistantActivity(activity, blocks, {
           streaming: true,
-          defaultOpen: Boolean(stream.reasoningOpen),
           stream,
           msg: stream.msg,
           chat: stream.chat,
@@ -4573,13 +4566,6 @@
         if (state.streams.get(chat.id) === stream) {
           maybeAutoCompact(chat, { atTurnStart: true }).catch(() => false);
         }
-      }
-
-      function setReasoningBlocksStartOpen(open) {
-        const next = Boolean(open);
-        if (Boolean(state.settings.reasoningBlocksOpen) === next) return;
-        state.settings.reasoningBlocksOpen = next;
-        saveSettings();
       }
 
       function rememberStreamReasoningOpen(stream) {
