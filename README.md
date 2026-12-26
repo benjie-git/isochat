@@ -2,9 +2,9 @@
 
 **A quiet, local-first desktop chat client for [Isoquant](https://isoquant.ai).**
 
-isochat is a focused single-window macOS app for chatting with Isoquant's models. Choose a model and reasoning effort, attach images, PDFs, or text files, and use optional web and file tools when you need them. Requests go directly from your Mac to Isoquant using their Zero Data Retention mode to keep your data more private.
+isochat is a focused single-window macOS app for chatting with Isoquant's models. Choose a model and reasoning effort, attach images, PDFs, or text files, and use optional web and file tools when you need them. Requests go directly from your Mac to Isoquant using their Zero Data Retention mode to keep your data private.
 
-Your conversations, drafts, and API key stay on your device. There is no account, telemetry, or third-party relay.
+A guiding design principle of isochat is to be a **safe chat harness**: it only talks to LLM servers that respect **Zero Data Retention** policies and won't steal your data.  It has tools and can work with files in your Workspace, but is built so that the model doesn't get full control of your computer, and therefore can't accidentally delete your whole user account, or access and upload your secrets.  We aim to run a strictly horror-story-free operation.
 
 ![isochat desktop app](./screen.png)
 
