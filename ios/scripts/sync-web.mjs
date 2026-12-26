@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+// Copies the shared renderer assets into ios/isochat/Resources/Web so the
+// WKWebView can load them from the app bundle, and emits the tool catalogue
+// derived from lib/tool-definitions.js so the native side stays in sync with
+// the desktop tool contract.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, '..', '..');
+const outRoot = path.resolve(here, '..', 'isochat', 'Resources', 'Web');
+
+const require = createRequire(import.meta.url);
+const { TOOLS } = require(path.join(repoRoot, 'lib', 'tool-definitions.js'));
+
+function copyFile(relSource, relDest = relSource) {
+  const src = path.join(repoRoot, relSource);
+  const dest = path.join(outRoot, relDest);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.copyFileSync(src, dest);
+}
+
+fs.rmSync(outRoot, { recursive: true, force: true });
+fs.mkdirSync(outRoot, { recursive: true });
+
+copyFile('index.html');
+for (const file of [
+  'starter-skills.js',
+  'shared.js',
+  'compaction.js',
+  'sanitize.js',
+  'tokens.js',
+  'markdown.js',
+]) {
+  copyFile(path.join('lib', file));
+}
+copyFile(path.join('node_modules', '@highlightjs', 'cdn-assets', 'highlight.min.js'));
+
+// The native ToolRunner reads this file to return tool schemas to the
+// renderer (and to decide which tools are available for the settings flags).
+const toolsJson = TOOLS.map((tool) => ({
+  groups: Array.isArray(tool.groups) ? tool.groups : [tool.group],
+  definition: tool.definition,
+}));
+fs.writeFileSync(
+  path.join(outRoot, 'tool-definitions.json'),
+  `${JSON.stringify(toolsJson, null, 2)}\n`,
+);
+
+console.log(`Synced web assets to ${path.relative(repoRoot, outRoot)}`);

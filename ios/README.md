@@ -1,0 +1,95 @@
+# isochat for iOS
+
+Native Swift/WKWebView shell around the existing `index.html` + `lib/*.js`
+renderer. iOS 17+, iPhone and iPad. The desktop Electron app is unchanged
+except for a handful of small renderer hooks (platform label, workspace UI
+strings and iOS safe-area CSS).
+
+## Workspace on iOS
+
+The workspace is **Documents/Workspace**, exposed in the Files app as
+**On My iPhone/iPad › isochat › Workspace** (`UIFileSharingEnabled` +
+`LSSupportsOpeningDocumentsInPlace`). It is created on first launch. Existing
+top-level files from earlier builds that used the Documents root are moved
+into `Workspace` on first launch.
+
+This deliberately differs from the user-picked, security-scoped folder
+described in `local/PORT_IOS.md`: the app always owns its workspace folder, so
+there are no stale bookmarks or cross-app access prompts, and the desktop
+sandbox rules port directly. In Settings, the workspace field is read-only and
+"Open in Finder" becomes "Open in Files", which presents a Files browser rooted
+at the workspace folder. File tools stay relative to that folder; links,
+absolute paths, `..`, symlinks and hard links are rejected by the native
+workspace layer.
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `project.yml` | XcodeGen spec (app target, Info.plist properties, resources) |
+| `scripts/sync-web.mjs` | Copies renderer assets into `Resources/Web` and emits `tool-definitions.json` |
+| `scripts/build.sh` | Syncs web assets, runs XcodeGen, builds for the Simulator |
+| `scripts/run-sim.sh` | Builds, boots a Simulator, installs and launches |
+| `isochat/AppDelegate.swift`, `SceneDelegate.swift` | App/scene lifecycle |
+| `isochat/LocalWebServer.swift` | `NWListener` loopback server for the bundled Web directory (stable origin for `localStorage`/IndexedDB) |
+| `isochat/WebViewController.swift` | WKWebView host, keyboard/safe-area layout, QuickLook, Files browser, external links |
+| `isochat/Bridge.swift` | `window.isochat` shim + trusted WKScriptMessageHandler IPC |
+| `isochat/KeychainStore.swift` | API key in Keychain (`WhenUnlockedThisDeviceOnly`) |
+| `isochat/ChatClient.swift` | URLSession SSE streaming with the same events as `main.js` |
+| `isochat/ToolCatalog.swift`, `ToolRunner.swift` | Tool catalogue, dispatch, attachments, file-link reminder |
+| `isochat/Workspace.swift` | Sandboxed filesystem tools (list/read/info/diff/search/write/edit/patch/move/download) |
+| `isochat/PDFService.swift` | PDF text extraction / scanned-page image rendering via PDFKit + UIKit |
+| `isochat/FileConvert.swift` | TXT/PDF/DOCX conversion (CoreText PDF output using Liberation Sans, minimal ZIP/DOCX reader/writer) |
+| `isochat/WebTools.swift`, `PinnedHTTP.swift` | `web_search`, `fetch_url`, `web_download` with DNS pinning, SSRF checks and redirect re-validation via Network.framework |
+| `isochat/ApiConfig.swift` | Port of `lib/shared.js` URL/port validation |
+
+## Build and run
+
+Requires Xcode (iOS 17+ SDK) and `xcodegen`.
+
+```bash
+bash ios/scripts/build.sh       # sync assets + generate project + simulator build
+bash ios/scripts/run-sim.sh     # boot simulator, install, launch
+DEVICE='iPhone 17 Pro' bash ios/scripts/run-sim.sh
+DESTINATION='generic/platform=iOS' bash ios/scripts/build.sh   # device compile (signing disabled)
+```
+
+`Resources/Web/` and `isochat.xcodeproj/` are generated and git-ignored.
+
+## What works
+
+- All 14 bridge methods used by the renderer: `chat`, `getKey`/`setKey`,
+  `listModels`/`listLocalModels`, `extractPdf`, `listTools`/`executeTool`/`cancelTool`,
+  `getWorkspace`/`checkWorkspace`/`setWorkspace`/`openWorkspace`/`openWorkspaceFileUrl`,
+  `openExternal`, `appInfo`, `checkForUpdate`.
+- Local inference server on `127.0.0.1:<port>` (HTTP allowed for loopback only).
+- Workspace tools: `list_files`, `read_file`, `file_info`, `file_diff`,
+  `search_files`, `write_file`, `edit_file`, `patch_file`, `move_file`,
+  `attach_file`; web tools: `web_search`, `fetch_url`, `web_download`;
+  `file_convert` for TXT/PDF/DOCX.
+- Large-file streaming reads (> 2 MB) with UTF-8 boundary handling and a
+  per-line cap; edits/patches up to 50 MB with CRLF preservation, ambiguity,
+  overlap and UTF-16 offset safety.
+- Files app sharing, QuickLook previews from file links, open-file/save-file
+  pickers for renderer inputs (native picker on iOS 17–18.3, UIDocumentPicker
+  on iOS 18.4+), keyboard avoidance by resizing the web view for docked
+  keyboards, safe-area insets, and a transparent status bar (iOS 26+ scroll
+  edge effects are disabled so no glass bar appears over the app).
+
+## Known gaps / next steps
+
+- `check_syntax` is not exposed (its pure-JS parser bundle is not ported yet);
+  the renderer hides it from the model. Porting via JavaScriptCore or bundling
+  the parsers is the main remaining tool gap.
+- No Simulator UI run has been verified in the headless build environment
+  (CoreSimulator services were unavailable); host-side Swift harnesses verified
+  workspace, PinnedHTTP (including pinned HTTPS), WebTools and ChatClient SSE
+  behaviour. Next: run `ios/scripts/run-sim.sh` on a Mac with Simulator access
+  and exercise chat streaming, attachments, QuickLook, Files browser, rotation
+  and hardware keyboard.
+- Update checks return a short "handled by the App Store" result; the update
+  button is hidden on iOS.
+- DOCX output uses stored (uncompressed) ZIP entries; input supports stored and
+  deflated `word/document.xml` with size/CRC/DTD guards.
+- `fetch_url`/`web_search` use desktop Chrome UA for consistent pages; review
+  whether an iOS Safari UA is preferable.

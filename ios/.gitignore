@@ -1,0 +1,5 @@
+build/
+isochat.xcodeproj/
+isochat/Resources/Web/
+.DS_Store
+xcuserdata/
