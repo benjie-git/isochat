@@ -3075,6 +3075,9 @@
           if (call.name === 'file_diff') {
             return clampText(`${args.path_a || ''} ↔ ${args.path_b || ''}`, 90);
           }
+          if (call.name === 'file_convert') {
+            return clampText(`${args.source || ''} → ${args.destination || ''}`, 90);
+          }
           if (call.name === 'web_download') {
             return clampText(`${args.url || ''} → ${args.path || ''}`, 90);
           }
@@ -4136,7 +4139,7 @@
           const instructions = [
             'Tools are available for this conversation.',
             state.settings.fileEnabled
-              ? `File tools only work inside the workspace folder at ${workspaceLabel}. Use relative paths for file tools (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. For multiple changes to one file, use patch_file once with all edits so they apply atomically; use write_file only for new files or when most of the file changes, and edit_file for a single small change. Use list_files or search_files to find files instead of guessing. Use file_info to check a file's size, type, line count, or modified time without reading its contents, and file_diff to compare two text files with a unified diff. Use move_file to rename or reorganize workspace files without changing their contents. Use attach_file when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
+              ? `File tools only work inside the workspace folder at ${workspaceLabel}. Use relative paths for file tools (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. For multiple changes to one file, use patch_file once with all edits so they apply atomically; use write_file only for new files or when most of the file changes, and edit_file for a single small change. Use list_files or search_files to find files instead of guessing. Use file_info to check a file's size, type, line count, or modified time without reading its contents, and file_diff to compare two text files with a unified diff. Use file_convert to convert between different .txt, .pdf, and .docx formats inside the workspace. Use move_file to rename or reorganize workspace files without changing their contents. Use attach_file when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
               : '',
             state.settings.webEnabled
               ? `Use web_search for current information and fetch_url to read a page when snippets are not enough${state.settings.fileEnabled ? '; use web_download to save a public file (text, image, video, or any other binary) to a specific workspace path' : ''}. Cite the URLs you relied on.`

@@ -11,13 +11,13 @@ const { getToolDefinitions, executeTool, _internal } = require('../lib/tools');
 
 test('tool definitions respect file and web toggles', () => {
   const all = getToolDefinitions({ allowFiles: true, allowWeb: true }).map((tool) => tool.function.name);
-  assert.deepEqual(all, ['list_files', 'read_file', 'file_info', 'file_diff', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'patch_file', 'move_file', 'web_search', 'fetch_url', 'web_download']);
+  assert.deepEqual(all, ['list_files', 'read_file', 'file_info', 'file_diff', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'patch_file', 'move_file', 'file_convert', 'web_search', 'fetch_url', 'web_download']);
 
   const webOnly = getToolDefinitions({ allowFiles: false, allowWeb: true }).map((tool) => tool.function.name);
   assert.deepEqual(webOnly, ['web_search', 'fetch_url']);
 
   const filesOnly = getToolDefinitions({ allowFiles: true, allowWeb: false }).map((tool) => tool.function.name);
-  assert.deepEqual(filesOnly, ['list_files', 'read_file', 'file_info', 'file_diff', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'patch_file', 'move_file']);
+  assert.deepEqual(filesOnly, ['list_files', 'read_file', 'file_info', 'file_diff', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'patch_file', 'move_file', 'file_convert']);
 
   const none = getToolDefinitions({ allowFiles: false, allowWeb: false }).map((tool) => tool.function.name);
   assert.deepEqual(none, []);
@@ -40,7 +40,7 @@ test('executeTool dispatches file tools and enforces permission groups', async (
 
     const info = await executeTool('file_info', { path: 'a.txt' }, { workspace });
     assert.equal(info.ok, true, info.error);
-    assert.match(info.content, /^a\.txt: file, 12 bytes, 1 line, UTF-8 text, modified /);
+    assert.match(info.content, /^a\.txt: file, 12 bytes, 1 line, UTF-8 text, file type: .+text.*, modified /i);
 
     const diff = await executeTool('file_diff', { path_a: 'a.txt', path_b: 'a.txt' }, { workspace });
     assert.equal(diff.ok, true, diff.error);
