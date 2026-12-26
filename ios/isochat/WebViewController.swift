@@ -1,0 +1,331 @@
+import UIKit
+import WebKit
+import UniformTypeIdentifiers
+import QuickLook
+
+@MainActor
+final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDelegate, UIDocumentPickerDelegate, QLPreviewControllerDataSource {
+    private var webView: WKWebView!
+    private let bridge = Bridge()
+    private var server: LocalWebServer?
+    private var appURL: URL?
+    private var filePickerCompletion: (([URL]?) -> Void)?
+    private var previewURL: URL?
+    private var previewController: QLPreviewController?
+    private var webViewBottomConstraint: NSLayoutConstraint!
+    private var hasStarted = false
+
+    // The app is light-only (the renderer palette is fixed), so keep the
+    // status bar dark-content over the transparent/cream top area.
+    override var preferredStatusBarStyle: UIStatusBarStyle { .darkContent }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = UIColor(red: 0.96, green: 0.953, blue: 0.933, alpha: 1)
+        // Do not create WKWebView while the scene is still foregroundInactive:
+        // WebKit/iPadOS would set up text-input and keyboard tracking against
+        // an inactive scene, which can wedge iPadOS pointer input when a
+        // hardware keyboard is attached. Start once the scene is active.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appDidBecomeActive),
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        ensureStarted()
+    }
+
+    @objc private func appDidBecomeActive() {
+        ensureStarted()
+    }
+
+    private func ensureStarted() {
+        guard !hasStarted else { return }
+        guard view.window?.windowScene?.activationState == .foregroundActive else { return }
+        hasStarted = true
+        configureWebView()
+        observeKeyboard()
+        startServerAndLoad()
+    }
+
+    private func configureWebView() {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.allowsInlineMediaPlayback = true
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        let controller = configuration.userContentController
+        controller.addUserScript(WKUserScript(
+            source: Bridge.shimScript,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
+        controller.add(bridge, name: "isochat")
+
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        webView.uiDelegate = self
+        webView.navigationDelegate = self
+        webView.allowsBackForwardNavigationGestures = false
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+        webView.scrollView.bounces = true
+        webView.scrollView.keyboardDismissMode = .interactive
+        webView.isOpaque = false
+        webView.backgroundColor = UIColor(red: 0.96, green: 0.953, blue: 0.933, alpha: 1)
+        if #available(iOS 16.4, *) {
+            #if DEBUG
+            webView.isInspectable = true
+            #endif
+        }
+        // iOS 26+ draws a glass "scroll edge effect" over the top of scroll
+        // views (and WKWebView's scroll view), which looks like a white status
+        // bar over the dark sidebar and a translucent band at the bottom. Hide
+        // those effects so the status bar is truly transparent and the sidebar
+        // can run edge to edge.
+        if #available(iOS 26.0, *) {
+            let scrollView = webView.scrollView
+            scrollView.topEdgeEffect.isHidden = true
+            scrollView.bottomEdgeEffect.isHidden = true
+            scrollView.leftEdgeEffect.isHidden = true
+            scrollView.rightEdgeEffect.isHidden = true
+        }
+        view.addSubview(webView)
+        // Extend the web view all the way to the physical bottom edge so the
+        // sidebar and CSS safe-area insets cover the home-indicator region.
+        // The keyboard is handled by adjusting this constraint instead of
+        // using keyboardLayoutGuide (whose resting top is above the safe area).
+        webViewBottomConstraint = webView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        NSLayoutConstraint.activate([
+            webView.topAnchor.constraint(equalTo: view.topAnchor),
+            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            webViewBottomConstraint,
+        ])
+        self.webView = webView
+        bridge.webView = webView
+        bridge.presenter = self
+    }
+
+    // MARK: - Keyboard avoidance
+
+    private func observeKeyboard() {
+        let center = NotificationCenter.default
+        center.addObserver(
+            self,
+            selector: #selector(keyboardWillChangeFrame(_:)),
+            name: UIResponder.keyboardWillChangeFrameNotification,
+            object: nil
+        )
+        center.addObserver(
+            self,
+            selector: #selector(keyboardWillHide(_:)),
+            name: UIResponder.keyboardWillHideNotification,
+            object: nil
+        )
+    }
+
+    @objc private func keyboardWillChangeFrame(_ notification: Notification) {
+        guard let info = notification.userInfo,
+              let frameValue = info[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue else { return }
+        let frame = view.convert(frameValue.cgRectValue, from: nil)
+        // Ignore floating/split iPad keyboards, which should not resize the page.
+        let isDocked = frame.width >= view.bounds.width * 0.8
+        let overlap = isDocked ? max(0, view.bounds.maxY - frame.minY) : 0
+        animateKeyboardChange(to: -overlap, info: info)
+    }
+
+    @objc private func keyboardWillHide(_ notification: Notification) {
+        animateKeyboardChange(to: 0, info: notification.userInfo ?? [:])
+    }
+
+    private func animateKeyboardChange(to constant: CGFloat, info: [AnyHashable: Any]) {
+        guard webViewBottomConstraint.constant != constant else { return }
+        let duration = info[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        let curveRaw = info[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? UInt(UIView.AnimationCurve.easeInOut.rawValue)
+        let options: UIView.AnimationOptions = [
+            UIView.AnimationOptions(rawValue: curveRaw << 16),
+            .beginFromCurrentState,
+            .allowUserInteraction,
+        ]
+        UIView.animate(withDuration: duration, delay: 0, options: options) {
+            self.webViewBottomConstraint.constant = constant
+            self.view.layoutIfNeeded()
+        }
+    }
+
+    private func startServerAndLoad() {
+        do {
+            let server = try LocalWebServer()
+            self.server = server
+            let url = try server.start()
+            appURL = url
+            webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
+        } catch {
+            let label = UILabel()
+            label.translatesAutoresizingMaskIntoConstraints = false
+            label.numberOfLines = 0
+            label.textAlignment = .center
+            label.textColor = UIColor(red: 0.22, green: 0.23, blue: 0.21, alpha: 1)
+            label.text = "isochat could not load its interface.\n\(error.localizedDescription)"
+            view.addSubview(label)
+            NSLayoutConstraint.activate([
+                label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+                label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+                label.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 24),
+                label.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24),
+            ])
+        }
+    }
+
+    // MARK: - QuickLook & Files browser
+
+    /// Opens workspace files from links. HTML-family documents go into a real
+    /// WKWebView pane so scripts run; everything else uses QuickLook.
+    func presentDocument(url: URL) {
+        let ext = url.pathExtension.lowercased()
+        let controller: UIViewController
+        if ["html", "htm", "xhtml", "mhtml", "mht"].contains(ext) {
+            // Use canonical paths for both the file and the read-access root.
+            // The Documents URL can contain the /var symlink while workspace
+            // resolution returns /private/var; WKWebView rejects the file as
+            // outside the access root unless both match.
+            let rootPath = (try? bridge.workspace.initialize()) ?? bridge.workspace.root
+            let readAccessURL = URL(fileURLWithPath: rootPath, isDirectory: true).resolvingSymlinksInPath()
+            let fileURL = url.resolvingSymlinksInPath()
+            let browser = BrowserViewController(fileURL: fileURL, readAccessURL: readAccessURL)
+            let nav = UINavigationController(rootViewController: browser)
+            nav.modalPresentationStyle = .fullScreen
+            controller = nav
+        } else {
+            controller = makeQuickLook(url: url)
+        }
+        if let presented = presentedViewController {
+            presented.dismiss(animated: false) { [weak self] in
+                self?.present(controller, animated: true)
+            }
+        } else {
+            present(controller, animated: true)
+        }
+    }
+
+    private func makeQuickLook(url: URL) -> QLPreviewController {
+        previewURL = url
+        let controller = QLPreviewController()
+        controller.dataSource = self
+        previewController = controller
+        return controller
+    }
+
+    func presentQuickLook(url: URL) {
+        presentDocument(url: url)
+    }
+
+    func presentWorkspaceBrowser() {
+        do {
+            _ = try bridge.workspace.initialize()
+        } catch {
+            return
+        }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
+        picker.directoryURL = Workspace.workspaceURL
+        picker.allowsMultipleSelection = false
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
+        previewURL == nil ? 0 : 1
+    }
+
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+        (previewURL ?? URL(fileURLWithPath: "/")) as NSURL
+    }
+
+    // MARK: - UIDocumentPickerDelegate
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        if let completion = filePickerCompletion {
+            filePickerCompletion = nil
+            completion(urls)
+            return
+        }
+        // Folder browser (workspace open) — nothing to do.
+        controller.dismiss(animated: true)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        if let completion = filePickerCompletion {
+            filePickerCompletion = nil
+            completion(nil)
+            return
+        }
+        controller.dismiss(animated: true)
+    }
+
+    // MARK: - WKUIDelegate
+
+    @available(iOS 18.4, *)
+    func webView(
+        _ webView: WKWebView,
+        runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping ([URL]?) -> Void
+    ) {
+        filePickerCompletion = completionHandler
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        picker.allowsMultipleSelection = parameters.allowsMultipleSelection
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        if let url = navigationAction.request.url {
+            openExternally(url)
+        }
+        return nil
+    }
+
+    // MARK: - WKNavigationDelegate
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+        if navigationAction.targetFrame == nil {
+            openExternally(url)
+            decisionHandler(.cancel)
+            return
+        }
+        if let appURL = appURL, let host = url.host, host == "127.0.0.1", url.scheme == "http" {
+            decisionHandler(.allow)
+            return
+        }
+        if url.scheme?.lowercased() == "about" {
+            decisionHandler(.allow)
+            return
+        }
+        openExternally(url)
+        decisionHandler(.cancel)
+    }
+
+    private func openExternally(_ url: URL) {
+        guard let scheme = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(scheme) else {
+            return
+        }
+        UIApplication.shared.open(url, options: [:], completionHandler: nil)
+    }
+}

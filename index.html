@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>isochat</title>
   <style>
@@ -84,6 +84,26 @@
       background: var(--sidebar);
     }
     .platform-darwin .sidebar { padding-top: 54px; }
+    /* Start the sidebar below the transparent status-bar area (so the cream page
+       background is seamless behind the clock) and run it to the physical bottom. */
+    .platform-ios .sidebar {
+      margin-top: env(safe-area-inset-top);
+      height: calc(100% - env(safe-area-inset-top));
+      padding-top: 20px;
+      padding-bottom: calc(14px + env(safe-area-inset-bottom));
+    }
+    .platform-ios .topbar {
+      height: calc(66px + env(safe-area-inset-top));
+      padding-top: env(safe-area-inset-top);
+      padding-left: calc(22px + env(safe-area-inset-left));
+      padding-right: calc(22px + env(safe-area-inset-right));
+    }
+    .platform-ios .composer-wrap {
+      padding-bottom: calc(15px + env(safe-area-inset-bottom));
+      padding-left: calc(30px + env(safe-area-inset-left));
+      padding-right: calc(30px + env(safe-area-inset-right));
+    }
+    .platform-ios .modal { padding-top: calc(16px + env(safe-area-inset-top)); padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
     .sidebar::before {
       content: "";
       position: absolute;
@@ -1084,6 +1104,22 @@
       .composer-meta { max-width: 100%; }
       .msg.user .bubble { max-width: 90%; }
       .jump-btn { bottom: 118px; }
+      .platform-ios .sidebar {
+        top: env(safe-area-inset-top);
+        bottom: 0;
+        height: auto;
+        margin-top: 0;
+        padding-top: 20px;
+        padding-left: calc(14px + env(safe-area-inset-left));
+        padding-right: calc(14px + env(safe-area-inset-right));
+      }
+      .platform-ios .topbar { padding-left: calc(10px + env(safe-area-inset-left)); padding-right: calc(12px + env(safe-area-inset-right)); }
+      .platform-ios .messages { padding-left: calc(16px + env(safe-area-inset-left)); padding-right: calc(16px + env(safe-area-inset-right)); }
+      .platform-ios .composer-wrap {
+        padding-left: calc(14px + env(safe-area-inset-left));
+        padding-right: calc(14px + env(safe-area-inset-right));
+        padding-bottom: calc(12px + env(safe-area-inset-bottom));
+      }
     }
     @media (max-width: 560px) {
       .topbar-title { display: none; }
@@ -1476,6 +1512,8 @@
       const DB_VERSION = 1;
       const STORE = 'chats';
       const bridge = window.isochat || null;
+      const isIOS = Boolean(bridge && bridge.platform === 'ios');
+      const DEFAULT_WORKSPACE_LABEL = isIOS ? 'Files › isochat › Workspace' : '~/Documents/isochat';
       const isMac = (bridge && bridge.platform === 'darwin') || /Mac/i.test(navigator.platform || '');
 
       const FALLBACK_MODELS = SHARED.FALLBACK_MODELS;
@@ -2152,7 +2190,7 @@
 
       function compactWorkspacePath(value) {
         const text = String(value || '').trim();
-        if (!text) return '~/Documents/isochat';
+        if (!text) return DEFAULT_WORKSPACE_LABEL;
         return text.replace(/^\/Users\/[^/]+/, '~');
       }
 
@@ -4122,7 +4160,9 @@
         const modelLabel = activeModel && activeModel.name
           ? activeModel.name === activeModelId ? activeModel.name : `${activeModelId}`
           : activeModelId;
-        const platformLabel = bridge && bridge.platform && bridge.platform !== 'darwin' ? bridge.platform : 'macOS';
+        const platformLabel = isIOS
+          ? 'iOS'
+          : bridge && bridge.platform && bridge.platform !== 'darwin' ? bridge.platform : 'macOS';
         const parts = [
           `You are a helpful AI agent running in isochat, a general purpose, desktop agent harness on ${platformLabel}.`,
           `The active model is ${modelLabel}.`,
@@ -6429,7 +6469,7 @@
           setWorkspaceHint('', null);
           return;
         }
-        const raw = els.workspacePathInput.value.trim() || '~/Documents/isochat';
+        const raw = els.workspacePathInput.value.trim() || DEFAULT_WORKSPACE_LABEL;
         let result = null;
         try {
           result = await bridge.checkWorkspace(raw);
@@ -6503,7 +6543,7 @@
         const apiKey = els.apiKeyInput.value.trim();
         const webEnabled = els.webEnabledInput.checked;
         const fileEnabled = els.fileEnabledInput.checked;
-        const rawWorkspace = els.workspacePathInput.value.trim() || '~/Documents/isochat';
+        const rawWorkspace = els.workspacePathInput.value.trim() || DEFAULT_WORKSPACE_LABEL;
         const rawBase = els.apiBaseInput.value.trim();
         const rawLocalPort = els.localPortInput.value.trim();
         const rawSoftMax = els.softMaxInput.value.trim();
@@ -7201,7 +7241,7 @@
             showSettingsError('Open in Finder is only available in the desktop app.');
             return;
           }
-          const rawWorkspace = els.workspacePathInput.value.trim() || '~/Documents/isochat';
+          const rawWorkspace = els.workspacePathInput.value.trim() || DEFAULT_WORKSPACE_LABEL;
           let result = null;
           try {
             result = await bridge.openWorkspace({ path: rawWorkspace });
@@ -7303,21 +7343,61 @@
       // ---------------------------------------------------------------------
       // Boot
       // ---------------------------------------------------------------------
+      // Never let a stalled bridge call or storage open leave the UI without
+      // event handlers; the page stays usable even if startup data is slow.
+      function withTimeout(promise, ms, fallback) {
+        return new Promise((resolve) => {
+          let settled = false;
+          const finish = (value) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(value);
+          };
+          const timer = setTimeout(() => finish(fallback), ms);
+          Promise.resolve(promise).then(finish, () => finish(fallback));
+        });
+      }
+
       async function init() {
         if (bridge && bridge.platform) document.body.classList.add(`platform-${bridge.platform}`);
+        if (isIOS) {
+          els.workspacePathInput.readOnly = true;
+          els.workspacePathInput.placeholder = DEFAULT_WORKSPACE_LABEL;
+          els.workspacePathInput.title = 'The workspace is the Workspace folder inside the isochat folder in the Files app';
+          els.openWorkspaceBtn.textContent = 'Open in Files';
+          els.openWorkspaceBtn.title = 'Browse the workspace in the Files app';
+          els.workspaceBtn.title = 'Browse the workspace in the Files app';
+          els.checkUpdatesBtn.hidden = true;
+          const workspaceField = els.workspacePathInput.closest('.field');
+          const workspaceHelp = workspaceField ? workspaceField.querySelector('.field-help') : null;
+          if (workspaceHelp) {
+            workspaceHelp.textContent = 'The workspace is the Workspace folder inside the isochat folder in the Files app. File tools can only access files inside this folder.';
+          }
+        }
         hydrateIcons();
         els.newChatKbd.textContent = isMac ? '⌘N' : 'Ctrl N';
         if (!bridge) els.bridgeBanner.hidden = false;
 
         state.settings = loadSettings();
-        state.settings.hasKey = await loadStoredApiKey();
         state.skills = loadSkills();
-        await refreshWorkspacePath();
-        await refreshToolCatalog();
-        await loadChats();
-        state.newChatDraft = loadNewChatDraft();
+        // Bind and render immediately with the local defaults so the app is
+        // interactive from the first frame. Startup lookups below are bounded
+        // by timeouts and refresh the UI as they complete.
         ensureReasoningSupported();
         bindEvents();
+        renderAll({ anchor: 'bottom' });
+        autoGrow();
+
+        const hasKey = await withTimeout(loadStoredApiKey(), 4000, false);
+        state.settings.hasKey = Boolean(hasKey);
+        updateEmptyState();
+        updateComposerState();
+        await withTimeout(refreshWorkspacePath(), 4000, null);
+        await withTimeout(refreshToolCatalog(), 4000, null);
+        await withTimeout(loadChats(), 6000, null);
+        state.newChatDraft = loadNewChatDraft();
+        ensureReasoningSupported();
         renderAll({ anchor: 'bottom' });
         autoGrow();
         queueAutoCompaction(activeChat());
@@ -7326,7 +7406,9 @@
           loadAppInfo();
           setTimeout(() => runUpdateCheck(), 1200);
         }
-        els.input.focus();
+        // Don't focus the composer before any user interaction on iOS; it can
+        // trigger keyboard/tracking scene setup during launch.
+        if (!isIOS) els.input.focus();
       }
 
       init();
