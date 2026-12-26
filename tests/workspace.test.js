@@ -57,6 +57,74 @@ test('write, read, edit, list and search inside workspace', async () => {
   }
 });
 
+test('fileInfo reports file and directory metadata and rejects hard-linked files', async () => {
+  const { base, root, outside, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    fs.writeFileSync(path.join(root, 'note.txt'), 'one\ntwo\nthree\n');
+    fs.writeFileSync(path.join(root, 'bin.dat'), Buffer.from([0, 1, 2, 3]));
+
+    const text = await ws.fileInfo({ path: 'note.txt' });
+    assert.match(text, /^note\.txt: file, 14 bytes, 3 lines, UTF-8 text, modified \d{4}-\d{2}-\d{2}T/);
+
+    const empty = path.join(root, 'empty.txt');
+    fs.writeFileSync(empty, '');
+    assert.match(await ws.fileInfo({ path: 'empty.txt' }), /^empty\.txt: file, 0 bytes, 0 lines, empty text, modified /);
+
+    const binary = await ws.fileInfo({ path: 'bin.dat' });
+    assert.match(binary, /^bin\.dat: file, 4 bytes, binary, modified /);
+
+    const dir = await ws.fileInfo({ path: '.' });
+    assert.match(dir, /^.: directory, modified /);
+
+    const outsideFile = path.join(outside, 'secret.txt');
+    fs.writeFileSync(outsideFile, 'secret\n');
+    fs.linkSync(outsideFile, path.join(root, 'hardlink.txt'));
+    await assert.rejects(
+      ws.fileInfo({ path: 'hardlink.txt' }),
+      (error) => error instanceof WorkspaceError && error.code === 'outside_workspace',
+    );
+    fs.symlinkSync(outsideFile, path.join(root, 'link.txt'));
+    await assert.rejects(
+      ws.fileInfo({ path: 'link.txt' }),
+      (error) => error instanceof WorkspaceError && error.code === 'outside_workspace',
+    );
+  } finally {
+    cleanup(base);
+  }
+});
+
+test('fileDiff returns unified diffs, detects identical files, and rejects invalid input', async () => {
+  const { base, root, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    fs.writeFileSync(path.join(root, 'old.txt'), 'one\ntwo\nthree\nfour\nfive\n');
+    fs.writeFileSync(path.join(root, 'new.txt'), 'one\nTWO\nthree\nfour\nfive\nsix\n');
+    fs.writeFileSync(path.join(root, 'same.txt'), 'one\ntwo\nthree\nfour\nfive\n');
+    fs.writeFileSync(path.join(root, 'crlf.txt'), 'one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n');
+
+    const diff = await ws.fileDiff({ path_a: 'old.txt', path_b: 'new.txt' });
+    assert.match(diff, /^--- a\/old\.txt\n\+\+\+ b\/new\.txt\n@@ -1,5 \+1,6 @@/);
+    assert.match(diff, /\n-two\n\+TWO\n/);
+    assert.match(diff, /\+six/);
+
+    assert.equal(await ws.fileDiff({ path_a: 'old.txt', path_b: 'same.txt' }), 'No differences between old.txt and same.txt.');
+    assert.equal(await ws.fileDiff({ path_a: 'old.txt', path_b: 'crlf.txt' }), 'No differences between old.txt and crlf.txt.');
+
+    fs.writeFileSync(path.join(root, 'bad.txt'), Buffer.from([0, 1, 2]));
+    await assert.rejects(
+      ws.fileDiff({ path_a: 'old.txt', path_b: 'bad.txt' }),
+      (error) => error instanceof WorkspaceError,
+    );
+    await assert.rejects(
+      ws.fileDiff({ path_a: 'old.txt' }),
+      (error) => error instanceof WorkspaceError && error.code === 'invalid_arguments',
+    );
+  } finally {
+    cleanup(base);
+  }
+});
+
 test('edit rejects missing and ambiguous matches, supports replace_all and CRLF', async () => {
   const { base, root, ws } = makeWorkspace();
   try {
