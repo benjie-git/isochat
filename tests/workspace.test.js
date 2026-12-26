@@ -65,14 +65,14 @@ test('fileInfo reports file and directory metadata and rejects hard-linked files
     fs.writeFileSync(path.join(root, 'bin.dat'), Buffer.from([0, 1, 2, 3]));
 
     const text = await ws.fileInfo({ path: 'note.txt' });
-    assert.match(text, /^note\.txt: file, 14 bytes, 3 lines, UTF-8 text, modified \d{4}-\d{2}-\d{2}T/);
+    assert.match(text, /^note\.txt: file, 14 bytes, 3 lines, UTF-8 text, file type: .+text.*, modified \d{4}-\d{2}-\d{2}T/i);
 
     const empty = path.join(root, 'empty.txt');
     fs.writeFileSync(empty, '');
-    assert.match(await ws.fileInfo({ path: 'empty.txt' }), /^empty\.txt: file, 0 bytes, 0 lines, empty text, modified /);
+    assert.match(await ws.fileInfo({ path: 'empty.txt' }), /^empty\.txt: file, 0 bytes, 0 lines, empty text, file type: empty, modified /);
 
     const binary = await ws.fileInfo({ path: 'bin.dat' });
-    assert.match(binary, /^bin\.dat: file, 4 bytes, binary, modified /);
+    assert.match(binary, /^bin\.dat: file, 4 bytes, binary, file type: .+, modified /);
 
     const dir = await ws.fileInfo({ path: '.' });
     assert.match(dir, /^.: directory, modified /);

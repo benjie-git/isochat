@@ -1,7 +1,7 @@
 {
   "name": "isochat",
   "productName": "isochat",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "description": "A quiet desktop chat client for Isoquant.",
   "main": "main.js",
   "private": true,
@@ -23,6 +23,7 @@
     "html-validate": "^11.30.0",
     "jsonc-parser": "^3.3.1",
     "pdfjs-dist": "6.5.438",
+    "pdfkit": "^0.21.0",
     "postcss": "^8.5.35",
     "saxes": "^6.0.0",
     "yaml": "^2.9.1"
