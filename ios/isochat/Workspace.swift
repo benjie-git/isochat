@@ -258,7 +258,7 @@ final class Workspace {
         return (cleanRel, real)
     }
 
-    func resolveForWrite(_ input: Any?) throws -> (rel: String, abs: String, exists: Bool) {
+    func resolveForWrite(_ input: Any?, allowExistingDirectory: Bool = false) throws -> (rel: String, abs: String, exists: Bool) {
         let root = try ensureInitialized()
         let rel = try Self.normalizeRelative(input, allowRoot: false)
         let candidate = Self.join(root, rel == "." ? "" : rel)
@@ -278,7 +278,7 @@ final class Workspace {
                     if isSymlink(attrs) {
                         throw WorkspaceError("Refusing to write through a symbolic link.", "outside_workspace")
                     }
-                    if isDirectory(attrs) {
+                    if isDirectory(attrs) && !allowExistingDirectory {
                         throw WorkspaceError("\(rel) is a directory, not a file.", "is_directory")
                     }
                     let real = try Self.realPath(candidate)
@@ -1248,24 +1248,30 @@ final class Workspace {
         if isSymlink(attrs) {
             throw WorkspaceError("Refusing to move a symbolic link.", "outside_workspace")
         }
-        if isDirectory(attrs) {
-            throw WorkspaceError("\(from.rel) is a directory. move_file only moves files, not directories.", "is_directory")
+        let isDir = isDirectory(attrs)
+        if !isDir && !isRegular(attrs) {
+            throw WorkspaceError("\(from.rel) is not a regular file or directory.", "invalid_path")
         }
-        if !isRegular(attrs) {
-            throw WorkspaceError("\(from.rel) is not a regular file.", "invalid_path")
-        }
-        if linkCount(attrs) > 1 {
+        if !isDir && linkCount(attrs) > 1 {
             throw WorkspaceError("\(from.rel) is a hard-linked file; hard links are not allowed in the workspace.", "outside_workspace")
         }
-        let to = try resolveForWrite(destination)
+        let to = try resolveForWrite(destination, allowExistingDirectory: true)
         if to.abs == from.abs {
-            throw WorkspaceError("Source and destination are the same file.", "invalid_arguments")
+            throw WorkspaceError(isDir ? "Source and destination are the same directory." : "Source and destination are the same file.", "invalid_arguments")
         }
-        if to.exists && !overwrite {
-            throw WorkspaceError("\(to.rel) already exists. Choose a different destination or set overwrite to true.", "already_exists")
+        if isDir && (Self.isInside(from.abs, to.abs) || Self.isInside(to.abs, from.abs)) {
+            throw WorkspaceError("Cannot move a directory into itself, into its own subdirectory, or onto a parent directory.", "invalid_arguments")
         }
-        if to.exists, let destAttrs = try? lstat(to.abs), isDirectory(destAttrs) {
-            throw WorkspaceError("\(to.rel) is a directory, not a file.", "is_directory")
+        if to.exists, let destAttrs = try? lstat(to.abs) {
+            if isDir && !isDirectory(destAttrs) {
+                throw WorkspaceError("\(to.rel) exists and is not a directory.", "not_directory")
+            }
+            if !isDir && isDirectory(destAttrs) {
+                throw WorkspaceError("\(to.rel) is a directory, not a file.", "is_directory")
+            }
+            if !overwrite {
+                throw WorkspaceError("\(to.rel) already exists. Choose a different destination or set overwrite to true.", "already_exists")
+            }
         }
         let targetDir = Self.dirname(to.abs)
         try FileManager.default.createDirectory(atPath: targetDir, withIntermediateDirectories: true)
@@ -1275,15 +1281,19 @@ final class Workspace {
         }
         let targetAbs = Self.join(realDir, Self.basename(to.abs))
         if targetAbs == from.abs {
-            throw WorkspaceError("Source and destination are the same file.", "invalid_arguments")
+            throw WorkspaceError(isDir ? "Source and destination are the same directory." : "Source and destination are the same file.", "invalid_arguments")
         }
         if !overwrite && FileManager.default.fileExists(atPath: targetAbs) {
             throw WorkspaceError("\(to.rel) already exists. Choose a different destination or set overwrite to true.", "already_exists")
         }
         if rename(from.abs, targetAbs) != 0 {
+            let code = errno
+            if isDir && (code == ENOTEMPTY || code == EEXIST) {
+                throw WorkspaceError("\(to.rel) is not empty; cannot overwrite a non-empty directory.", "already_exists")
+            }
             throw WorkspaceError("Could not move \(from.rel).", "io_error")
         }
-        return "Moved \(from.rel) to \(to.rel) (\(fileSize(attrs)) bytes)."
+        return isDir ? "Moved \(from.rel) to \(to.rel) (directory)." : "Moved \(from.rel) to \(to.rel) (\(fileSize(attrs)) bytes)."
     }
 
     func editFile(path: Any?, oldString: Any?, newString: Any?, replaceAll: Bool = false) throws -> String {

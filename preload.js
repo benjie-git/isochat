@@ -42,6 +42,14 @@ contextBridge.exposeInMainWorld('isochat', {
     return ipcRenderer.invoke('key:store', value);
   },
 
+  getSearchKey() {
+    return ipcRenderer.invoke('search-key:load');
+  },
+
+  setSearchKey(value) {
+    return ipcRenderer.invoke('search-key:store', value);
+  },
+
   listModels(payload) {
     return ipcRenderer.invoke('models:list', payload);
   },

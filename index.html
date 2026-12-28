@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>isochat</title>
   <style>
     :root {
@@ -985,6 +985,9 @@
     .key-eye { position: absolute; top: 5px; right: 5px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
     .key-eye:hover { background: rgba(28, 29, 25, 0.06); color: var(--ink); }
     .key-eye .btn-icon { width: 17px; height: 17px; }
+    .key-clear-btn { margin-left: 4px; padding: 0; border: 0; background: transparent; color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; }
+    .key-clear-btn:hover { text-decoration: underline; }
+    .key-clear-btn[hidden] { display: none; }
     .advanced { padding-top: 14px; border-top: 1px solid var(--line); }
     .advanced summary { display: inline-flex; align-items: center; gap: 6px; list-style: none; color: var(--muted); font-size: 12.5px; font-weight: 600; cursor: pointer; user-select: none; }
     .advanced summary::-webkit-details-marker { display: none; }
@@ -1285,7 +1288,18 @@
                 <span class="btn-icon" data-icon="eye"></span>
               </button>
             </span>
-            <span class="field-help">Saved in local storage on this device and sent only to Isoquant. Leave blank to remove it. <a href="https://console.isoquant.ai/" class="ext-link" data-external="https://console.isoquant.ai/">Get an API key ↗</a></span>
+            <span class="field-help">Stored securely on this device and sent only to Isoquant. Leave blank to keep the saved key. <a href="https://console.isoquant.ai/" class="ext-link" data-external="https://console.isoquant.ai/">Get an API key ↗</a></span>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Brave Search API key (optional)</span>
+            <span class="key-row">
+              <input type="password" id="searchKeyInput" placeholder="Paste your Brave Search API key" autocomplete="off" autocapitalize="off" spellcheck="false">
+              <button type="button" class="key-eye" id="toggleSearchKeyBtn" aria-label="Show Brave Search API key" title="Show Brave Search API key">
+                <span class="btn-icon" data-icon="eye"></span>
+              </button>
+            </span>
+            <span class="field-help">Optional. Stored securely on this device and sent only to Brave for web_search. Without a key, web_search falls back to scraping. <a href="https://brave.com/search/api/" class="ext-link" data-external="https://brave.com/search/api/">Get a free API key ↗</a> <button type="button" class="key-clear-btn" id="clearSearchKeyBtn" hidden>Remove saved key</button></span>
           </label>
 
           <div class="tools-settings">
@@ -1516,6 +1530,97 @@
       const DEFAULT_WORKSPACE_LABEL = isIOS ? 'Files › isochat › Workspace' : '~/Documents/isochat';
       const isMac = (bridge && bridge.platform === 'darwin') || /Mac/i.test(navigator.platform || '');
 
+      // check_syntax runs in a lazily created Web Worker on iOS so the same JS
+      // parsers as desktop can be reused in the WKWebView.
+      let syntaxWorker = null;
+      let syntaxWorkerSeq = 0;
+      const syntaxWorkerPending = new Map();
+
+      function rejectSyntaxWorker(reason) {
+        const worker = syntaxWorker;
+        syntaxWorker = null;
+        for (const pending of syntaxWorkerPending.values()) pending.reject(reason);
+        syntaxWorkerPending.clear();
+        try {
+          if (worker) worker.terminate();
+        } catch {
+          // Ignore termination errors.
+        }
+      }
+
+      function getSyntaxWorker() {
+        if (syntaxWorker) return syntaxWorker;
+        const worker = new Worker(new URL('syntax-worker.js', window.location.href).href);
+        worker.addEventListener('message', (event) => {
+          const data = event.data || {};
+          const pending = syntaxWorkerPending.get(data.id);
+          if (!pending) return;
+          syntaxWorkerPending.delete(data.id);
+          if (data.ok) pending.resolve({ ok: true, content: String(data.content ?? '') });
+          else pending.resolve({ ok: false, error: data.error || 'Syntax check failed.' });
+        });
+        worker.addEventListener('error', (event) => {
+          rejectSyntaxWorker(new Error((event && event.message) || 'Syntax checker failed to load.'));
+        });
+        worker.addEventListener('messageerror', () => {
+          rejectSyntaxWorker(new Error('Syntax checker returned an unreadable response.'));
+        });
+        syntaxWorker = worker;
+        return worker;
+      }
+
+      function runSyntaxWorker(payload) {
+        return new Promise((resolve, reject) => {
+          let worker;
+          try {
+            worker = getSyntaxWorker();
+          } catch (error) {
+            reject(error);
+            return;
+          }
+          const id = ++syntaxWorkerSeq;
+          syntaxWorkerPending.set(id, { resolve, reject });
+          worker.postMessage({ id, ...payload });
+        });
+      }
+
+      async function runIOSSyntaxTool(rawArguments) {
+        if (!state.settings.fileEnabled) return { ok: false, error: 'File access is disabled in Settings.' };
+        let args = rawArguments;
+        if (typeof args === 'string') {
+          try {
+            args = JSON.parse(args);
+          } catch {
+            return { ok: false, error: 'Tool arguments were not valid JSON.' };
+          }
+        }
+        if (!args || typeof args !== 'object' || Array.isArray(args)) args = {};
+        if (typeof args.path !== 'string' || !args.path.trim()) {
+          return { ok: false, error: 'check_syntax requires a file path.' };
+        }
+        if (!bridge || typeof bridge.readWorkspaceText !== 'function') {
+          return { ok: false, error: 'Syntax checking is unavailable.' };
+        }
+        let file = null;
+        try {
+          file = await bridge.readWorkspaceText({ path: args.path });
+        } catch {
+          file = null;
+        }
+        if (!file || !file.ok) {
+          return { ok: false, error: (file && file.error) || 'Could not read the file.' };
+        }
+        try {
+          return await runSyntaxWorker({
+            path: file.path,
+            content: file.content,
+            language: typeof args.language === 'string' ? args.language : undefined,
+          });
+        } catch (error) {
+          return { ok: false, error: (error && error.message) || 'Syntax checker failed.' };
+        }
+      }
+
       const FALLBACK_MODELS = SHARED.FALLBACK_MODELS;
 
       const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
@@ -1628,6 +1733,9 @@
         cancelSettingsBtn: $('#cancelSettingsBtn'),
         apiKeyInput: $('#apiKeyInput'),
         toggleKeyBtn: $('#toggleKeyBtn'),
+        searchKeyInput: $('#searchKeyInput'),
+        toggleSearchKeyBtn: $('#toggleSearchKeyBtn'),
+        clearSearchKeyBtn: $('#clearSearchKeyBtn'),
         advancedDetails: $('#advancedDetails'),
         apiBaseInput: $('#apiBaseInput'),
         localPortInput: $('#localPortInput'),
@@ -1713,6 +1821,7 @@
       const state = {
         settings: {
           hasKey: false,
+          hasSearchKey: false,
           model: FALLBACK_MODELS[0].id,
           reasoning: 'auto',
           apiBase: DEFAULT_API_BASE,
@@ -1724,6 +1833,7 @@
         },
         toolDefinitions: [],
         workspacePath: '',
+        deviceInfo: null,
         chats: [],
         models: FALLBACK_MODELS.map((m) => ({ ...m })),
         activeId: null,
@@ -2158,6 +2268,7 @@
         // it in safeStorage and it is loaded separately at boot.
         return {
           hasKey: false,
+          hasSearchKey: false,
           model: typeof raw.model === 'string' && raw.model ? raw.model : FALLBACK_MODELS[0].id,
           reasoning: typeof raw.reasoning === 'string' && (raw.reasoning === 'auto' || known.has(raw.reasoning)) ? raw.reasoning : 'auto',
           apiBase: typeof raw.apiBase === 'string' && raw.apiBase.trim() ? raw.apiBase.trim() : DEFAULT_API_BASE,
@@ -2195,7 +2306,7 @@
       }
 
       function toolsAreEnabled() {
-        return Boolean(state.settings.webEnabled || state.settings.fileEnabled);
+        return Boolean(state.settings.webEnabled || state.settings.fileEnabled || state.toolDefinitions.length);
       }
 
       async function refreshWorkspacePath() {
@@ -2255,6 +2366,18 @@
         }
         try {
           const result = await bridge.getKey();
+          if (result && result.ok) return Boolean(result.hasKey);
+          if (result && result.message) toast(result.message, 'error');
+        } catch {
+          // Ignore key status lookup errors.
+        }
+        return false;
+      }
+
+      async function loadStoredSearchKey() {
+        if (!bridge || typeof bridge.getSearchKey !== 'function') return false;
+        try {
+          const result = await bridge.getSearchKey();
           if (result && result.ok) return Boolean(result.hasKey);
           if (result && result.message) toast(result.message, 'error');
         } catch {
@@ -4163,9 +4286,11 @@
         const platformLabel = isIOS
           ? 'iOS'
           : bridge && bridge.platform && bridge.platform !== 'darwin' ? bridge.platform : 'macOS';
+        const deviceSummary = formatDeviceSummary(state.deviceInfo);
         const parts = [
           `You are a helpful AI agent running in isochat, a general purpose, desktop agent harness on ${platformLabel}.`,
           `The active model is ${modelLabel}.`,
+          ...(deviceSummary ? [`Device: ${deviceSummary}.`] : []),
           'Help the user accomplish their goals using the tools you have available.',
           '# Communication',
           '- Use clear, concise prose or standard Markdown for formatting.',
@@ -4176,13 +4301,17 @@
         ];
         if (toolsAreEnabled() && state.toolDefinitions.length) {
           const workspaceLabel = state.workspacePath || 'the workspace folder';
+          const hasTimeTool = state.toolDefinitions.some((tool) => tool?.function?.name === 'get_current_time');
           const instructions = [
             'Tools are available for this conversation.',
             state.settings.fileEnabled
-              ? `File tools only work inside the workspace folder at ${workspaceLabel}. Use relative paths for file tools (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. For multiple changes to one file, use patch_file once with all edits so they apply atomically; use write_file only for new files or when most of the file changes, and edit_file for a single small change. Use list_files or search_files to find files instead of guessing. Use file_info to check a file's size, type, line count, or modified time without reading its contents, and file_diff to compare two text files with a unified diff. Use file_convert to convert between different .txt, .pdf, and .docx formats inside the workspace. Use move_file to rename or reorganize workspace files without changing their contents. Use attach_file when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
+              ? `File tools only work inside the workspace folder at ${workspaceLabel}. Use relative paths for file tools (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. For multiple changes to one file, use patch_file once with all edits so they apply atomically; use write_file only for new files or when most of the file changes, and edit_file for a single small change. Use list_files or search_files to find files instead of guessing. Use file_info to check a file's size, type, line count, or modified time without reading its contents, and file_diff to compare two text files with a unified diff. Use file_convert to convert between different .txt, .pdf, and .docx formats inside the workspace. Use move_file to rename or reorganize workspace files and directories without changing their contents. Use attach_file when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
               : '',
             state.settings.webEnabled
               ? `Use web_search for current information and fetch_url to read a page when snippets are not enough${state.settings.fileEnabled ? '; use web_download to save a public file (text, image, video, or any other binary) to a specific workspace path' : ''}. Cite the URLs you relied on.`
+              : '',
+            hasTimeTool
+              ? 'Use get_current_time when you need the current date or time (for example, scheduling, elapsed time, or questions about "now"); do not infer the current time from earlier messages. Otherwise, do not mention the time.'
               : '',
             'Use tools purposefully rather than mechanically, and explain results in normal prose. If a tool returns an error, read the message and adjust your arguments.',
           ].filter(Boolean);
@@ -5359,13 +5488,17 @@
             stream.activeToolCallId = call.id;
             let outcome = null;
             try {
-              outcome = await bridge.executeTool({
-                callId: call.id,
-                name: call.name,
-                arguments: call.arguments,
-                allowFiles: state.settings.fileEnabled,
-                allowWeb: state.settings.webEnabled,
-              });
+              if (isIOS && call.name === 'check_syntax') {
+                outcome = await runIOSSyntaxTool(call.arguments);
+              } else {
+                outcome = await bridge.executeTool({
+                  callId: call.id,
+                  name: call.name,
+                  arguments: call.arguments,
+                  allowFiles: state.settings.fileEnabled,
+                  allowWeb: state.settings.webEnabled,
+                });
+              }
             } catch (error) {
               outcome = { ok: false, error: error && error.message ? error.message : 'Tool execution failed.' };
             }
@@ -6441,6 +6574,13 @@
         els.toggleKeyBtn.title = visible ? 'Hide API key' : 'Show API key';
       }
 
+      function setSearchKeyVisibility(visible) {
+        els.searchKeyInput.type = visible ? 'text' : 'password';
+        els.toggleSearchKeyBtn.innerHTML = visible ? ICONS.eyeOff : ICONS.eye;
+        els.toggleSearchKeyBtn.setAttribute('aria-label', visible ? 'Hide Brave Search API key' : 'Show Brave Search API key');
+        els.toggleSearchKeyBtn.title = visible ? 'Hide Brave Search API key' : 'Show Brave Search API key';
+      }
+
       function updateToolSettingsUI() {
         els.fileOptions.classList.toggle('disabled', !els.fileEnabledInput.checked);
       }
@@ -6504,10 +6644,16 @@
         closeChatMenu();
         clearSettingsError();
         setKeyVisibility(false);
+        setSearchKeyVisibility(false);
         els.apiKeyInput.value = '';
         els.apiKeyInput.placeholder = state.settings.hasKey
           ? 'Saved in secure storage (leave blank to keep)'
           : 'Paste your API key';
+        els.searchKeyInput.value = '';
+        els.searchKeyInput.placeholder = state.settings.hasSearchKey
+          ? 'Saved in secure storage (leave blank to keep)'
+          : 'Paste your Brave Search API key';
+        els.clearSearchKeyBtn.hidden = !state.settings.hasSearchKey;
         const base = state.settings.apiBase === DEFAULT_API_BASE ? '' : state.settings.apiBase;
         els.apiBaseInput.value = base;
         els.localPortInput.value = state.settings.localPort || '';
@@ -6541,6 +6687,7 @@
         clearSettingsError();
 
         const apiKey = els.apiKeyInput.value.trim();
+        const searchKey = els.searchKeyInput.value.trim();
         const webEnabled = els.webEnabledInput.checked;
         const fileEnabled = els.fileEnabledInput.checked;
         const rawWorkspace = els.workspacePathInput.value.trim() || DEFAULT_WORKSPACE_LABEL;
@@ -6659,7 +6806,24 @@
             toast('OS secure storage is unavailable; the API key was saved in a user-only file.', 'error');
           }
         }
-        state.settings = { ...state.settings, hasKey, apiBase, localPort, softMaxTokens, webEnabled, fileEnabled };
+        let hasSearchKey = before.hasSearchKey;
+        if (searchKey && bridge && typeof bridge.setSearchKey === 'function') {
+          let stored = null;
+          try {
+            stored = await bridge.setSearchKey(searchKey);
+          } catch {
+            stored = null;
+          }
+          if (!stored || !stored.ok) {
+            showSettingsError((stored && stored.message) || 'The Brave Search API key could not be saved to secure storage. Try again.');
+            return;
+          }
+          hasSearchKey = Boolean(stored.hasKey);
+          if (!stored.encrypted) {
+            toast('OS secure storage is unavailable; the Brave Search API key was saved in a user-only file.', 'error');
+          }
+        }
+        state.settings = { ...state.settings, hasKey, hasSearchKey, apiBase, localPort, softMaxTokens, webEnabled, fileEnabled };
         saveSettings();
         await refreshToolCatalog();
         closeSettings();
@@ -6712,13 +6876,70 @@
         if (els.settingsVersion) els.settingsVersion.textContent = formatVersion(appVersion);
       }
 
+      function normalizeDeviceInfo(info) {
+        const source = info && typeof info === 'object' ? info : {};
+        const width = Math.round(Number(source?.screen?.width));
+        const height = Math.round(Number(source?.screen?.height));
+        const scale = Number(source?.screen?.scale);
+        let screen = Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0
+          ? { width, height, scale: Number.isFinite(scale) && scale > 0 ? scale : 1 }
+          : null;
+        if (!screen) {
+          const fallbackWidth = Math.round(Number(window.screen && window.screen.width));
+          const fallbackHeight = Math.round(Number(window.screen && window.screen.height));
+          const fallbackScale = Number(window.devicePixelRatio) || 1;
+          if (Number.isFinite(fallbackWidth) && fallbackWidth > 0 && Number.isFinite(fallbackHeight) && fallbackHeight > 0) {
+            screen = { width: fallbackWidth, height: fallbackHeight, scale: fallbackScale };
+          }
+        }
+        let fallbackLocale = '';
+        try {
+          fallbackLocale = Intl.DateTimeFormat().resolvedOptions().locale || navigator.language || '';
+        } catch {
+          fallbackLocale = navigator.language || '';
+        }
+        const locale = String((typeof source.locale === 'string' && source.locale.trim()) || fallbackLocale || '')
+          .trim()
+          .replace(/_/g, '-');
+        return {
+          os: typeof source.os === 'string' ? source.os.trim() : '',
+          device: typeof source.device === 'string' ? source.device.trim() : '',
+          locale,
+          screen,
+        };
+      }
+
+      function formatDisplayScale(scale) {
+        const value = Number(scale);
+        if (!Number.isFinite(value) || value <= 0) return '';
+        return Number.isInteger(value) ? `${value}` : value.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+      }
+
+      function formatDeviceSummary(info) {
+        if (!info) return '';
+        const parts = [];
+        if (info.os) parts.push(info.os);
+        if (info.device) parts.push(info.device);
+        if (info.locale) parts.push(`locale ${info.locale}`);
+        if (info.screen) {
+          const scale = formatDisplayScale(info.screen.scale);
+          parts.push(`primary display ${info.screen.width}×${info.screen.height} pt${scale ? ` @${scale}x` : ''}`);
+        }
+        return parts.join(', ');
+      }
+
       async function loadAppInfo() {
-        if (!bridge || typeof bridge.appInfo !== 'function') return;
+        if (!bridge || typeof bridge.appInfo !== 'function') {
+          state.deviceInfo = normalizeDeviceInfo(null);
+          return;
+        }
         try {
           const info = await bridge.appInfo();
           if (info && info.version) setAppVersion(info.version);
+          state.deviceInfo = normalizeDeviceInfo(info);
         } catch {
-          // The version is a nicety; the app still works without it.
+          // The version/device details are a nicety; the app still works without them.
+          if (!state.deviceInfo) state.deviceInfo = normalizeDeviceInfo(null);
         }
       }
 
@@ -7104,6 +7325,23 @@
           scrollStateObserver.observe(els.chatScroll);
         }
 
+        // On iOS, tapping controls in the transcript (reasoning blocks, tool
+        // cards, copy buttons, etc.) should not steal focus from the composer
+        // or collapse its selection. Preventing the mousedown default keeps
+        // focus in the textarea while still letting the click activate the
+        // control. Plain transcript text is left alone so dragging to select
+        // text still blurs the composer and never restores focus to it.
+        if (isIOS) {
+          els.messages.addEventListener('mousedown', (event) => {
+            if (document.activeElement !== els.input) return;
+            const target = event.target;
+            if (!(target instanceof Element)) return;
+            if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
+            if (!target.closest('summary, button, a[href], [role="button"], label')) return;
+            event.preventDefault();
+          }, true);
+        }
+
         // Message list delegation
         els.messages.addEventListener('click', async (event) => {
           const loadEarlier = event.target.closest('[data-load-earlier]');
@@ -7190,7 +7428,30 @@
         els.toggleKeyBtn.addEventListener('click', () => {
           setKeyVisibility(els.apiKeyInput.type === 'password');
         });
+        els.toggleSearchKeyBtn.addEventListener('click', () => {
+          setSearchKeyVisibility(els.searchKeyInput.type === 'password');
+        });
+        els.clearSearchKeyBtn.addEventListener('click', async () => {
+          if (!bridge || typeof bridge.setSearchKey !== 'function') return;
+          let stored = null;
+          try {
+            stored = await bridge.setSearchKey('');
+          } catch {
+            stored = null;
+          }
+          if (!stored || !stored.ok) {
+            showSettingsError((stored && stored.message) || 'The Brave Search API key could not be removed. Try again.');
+            return;
+          }
+          state.settings.hasSearchKey = false;
+          els.searchKeyInput.value = '';
+          els.searchKeyInput.placeholder = 'Paste your Brave Search API key';
+          els.clearSearchKeyBtn.hidden = true;
+          clearSettingsError();
+          toast('Brave Search API key removed.');
+        });
         els.apiKeyInput.addEventListener('input', clearSettingsError);
+        els.searchKeyInput.addEventListener('input', clearSettingsError);
         els.apiBaseInput.addEventListener('input', clearSettingsError);
         els.softMaxInput.addEventListener('input', clearSettingsError);
         els.compactNowBtn.addEventListener('click', async () => {
@@ -7381,6 +7642,7 @@
 
         state.settings = loadSettings();
         state.skills = loadSkills();
+        state.deviceInfo = normalizeDeviceInfo(null);
         // Bind and render immediately with the local defaults so the app is
         // interactive from the first frame. Startup lookups below are bounded
         // by timeouts and refresh the UI as they complete.
@@ -7388,9 +7650,14 @@
         bindEvents();
         renderAll({ anchor: 'bottom' });
         autoGrow();
+        await withTimeout(loadAppInfo(), 2000, null);
 
-        const hasKey = await withTimeout(loadStoredApiKey(), 4000, false);
+        const [hasKey, hasSearchKey] = await Promise.all([
+          withTimeout(loadStoredApiKey(), 4000, false),
+          withTimeout(loadStoredSearchKey(), 4000, false),
+        ]);
         state.settings.hasKey = Boolean(hasKey);
+        state.settings.hasSearchKey = Boolean(hasSearchKey);
         updateEmptyState();
         updateComposerState();
         await withTimeout(refreshWorkspacePath(), 4000, null);
@@ -7403,7 +7670,6 @@
         queueAutoCompaction(activeChat());
         if (bridge) {
           refreshModels();
-          loadAppInfo();
           setTimeout(() => runUpdateCheck(), 1200);
         }
         // Don't focus the composer before any user interaction on iOS; it can

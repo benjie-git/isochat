@@ -45,6 +45,36 @@ enum ToolRunner {
         return "\(content)\nFile link: [\(finalLabel)](\(urlString)) — include a Markdown link like this to the file in your reply so the user can open it."
     }
 
+    static func currentTimeString(now: Date = Date()) -> String {
+        let timeZone = TimeZone.current
+        let locale = Locale.current
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.timeZone = timeZone
+        formatter.setLocalizedDateFormatFromTemplate("EEE yMMMd HHmmss zzz")
+        let localTime = formatter.string(from: now)
+        let seconds = timeZone.secondsFromGMT(for: now)
+        let sign = seconds >= 0 ? "+" : "-"
+        let absoluteSeconds = abs(seconds)
+        let offset = String(
+            format: "UTC%@%02d:%02d",
+            sign,
+            absoluteSeconds / 3600,
+            (absoluteSeconds % 3600) / 60
+        )
+        let isoFormatter = ISO8601DateFormatter()
+        isoFormatter.timeZone = TimeZone(secondsFromGMT: 0)
+        isoFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let localeId = locale.identifier.replacingOccurrences(of: "_", with: "-")
+        return [
+            "Current local time: \(localTime)",
+            "Time zone: \(timeZone.identifier)",
+            "UTC offset: \(offset)",
+            "Locale: \(localeId)",
+            "UTC time (ISO 8601): \(isoFormatter.string(from: now))",
+        ].joined(separator: "\n")
+    }
+
     static func execute(
         name: String,
         rawArguments: Any?,
@@ -54,7 +84,10 @@ enum ToolRunner {
         cancel: CancellationToken?
     ) async -> [String: Any] {
         if name == "check_syntax" {
-            return ["ok": false, "error": "check_syntax is not available in the iOS app yet."]
+            // The renderer intercepts check_syntax and runs the bundled JS
+            // parsers in a Web Worker after reading the file through
+            // Bridge's workspace sandbox.
+            return ["ok": false, "error": "Syntax checking must be run through the app UI."]
         }
         guard let tool = ToolCatalog.find(name) else {
             return ["ok": false, "error": "Unknown tool: \(name)"]
@@ -135,6 +168,8 @@ enum ToolRunner {
                 content = try WebTools.fetchUrl(args: args, cancel: cancel)
             case "web_download":
                 content = try WebTools.webDownload(args: args, workspace: workspace, cancel: cancel)
+            case "get_current_time":
+                content = currentTimeString()
             default:
                 return ["ok": false, "error": "Unknown tool: \(name)"]
             }

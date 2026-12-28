@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..', '..');
@@ -38,6 +39,26 @@ for (const file of [
   copyFile(path.join('lib', file));
 }
 copyFile(path.join('node_modules', '@highlightjs', 'cdn-assets', 'highlight.min.js'));
+
+// check_syntax runs in a Web Worker using the same JS parsers as desktop.
+// esbuild turns lib/syntax.js and its dependencies into a browser bundle
+// loaded from the same local origin as the renderer.
+await build({
+  entryPoints: [path.join(here, 'syntax-worker.js')],
+  outfile: path.join(outRoot, 'syntax-worker.js'),
+  bundle: true,
+  format: 'iife',
+  platform: 'browser',
+  target: ['safari16'],
+  // Force jsonc-parser's ESM build; its UMD wrapper uses dynamic require(),
+  // which esbuild cannot statically bundle for a browser worker.
+  alias: {
+    'jsonc-parser': path.join(repoRoot, 'node_modules', 'jsonc-parser', 'lib', 'esm', 'main.js'),
+  },
+  minify: true,
+  legalComments: 'none',
+  logLevel: 'silent',
+});
 
 // The native ToolRunner reads this file to return tool schemas to the
 // renderer (and to decide which tools are available for the settings flags).

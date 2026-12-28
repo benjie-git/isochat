@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import QuickLook
 
 @MainActor
-final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDelegate, UIDocumentPickerDelegate, QLPreviewControllerDataSource {
+final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDelegate, UIDocumentPickerDelegate, QLPreviewControllerDataSource, UIGestureRecognizerDelegate {
     private var webView: WKWebView!
     private let bridge = Bridge()
     private var server: LocalWebServer?
@@ -14,6 +14,27 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
     private var previewController: QLPreviewController?
     private var webViewBottomConstraint: NSLayoutConstraint!
     private var hasStarted = false
+
+    // If a tap in the transcript does blur the composer and hide the keyboard,
+    // resizing the web view immediately would move the content before WebKit
+    // delivers the synthesized click, dropping the tap. The renderer tries to
+    // keep focus in the composer; as a fallback, track touches and defer the
+    // keyboard-hide resize briefly so the click still lands on the element the
+    // user actually tapped.
+    private var touchTracking = false
+    private var touchGraceDeadline: TimeInterval = 0
+    private var pendingKeyboardHideInfo: [AnyHashable: Any]?
+    private var keyboardHideWorkItem: DispatchWorkItem?
+
+    private lazy var touchObserver: UILongPressGestureRecognizer = {
+        let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(handleTouchObserver(_:)))
+        recognizer.minimumPressDuration = 0
+        recognizer.cancelsTouchesInView = false
+        recognizer.delaysTouchesBegan = false
+        recognizer.delaysTouchesEnded = false
+        recognizer.delegate = self
+        return recognizer
+    }()
 
     // The app is light-only (the renderer palette is fixed), so keep the
     // status bar dark-content over the transparent/cream top area.
@@ -74,6 +95,7 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.scrollView.bounces = true
         webView.scrollView.keyboardDismissMode = .interactive
+        webView.addGestureRecognizer(touchObserver)
         webView.isOpaque = false
         webView.backgroundColor = UIColor(red: 0.96, green: 0.953, blue: 0.933, alpha: 1)
         if #available(iOS 16.4, *) {
@@ -135,11 +157,75 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         // Ignore floating/split iPad keyboards, which should not resize the page.
         let isDocked = frame.width >= view.bounds.width * 0.8
         let overlap = isDocked ? max(0, view.bounds.maxY - frame.minY) : 0
-        animateKeyboardChange(to: -overlap, info: info)
+        let target = -overlap
+        if target == 0 && isInTouchGrace() && webViewBottomConstraint.constant != 0 {
+            pendingKeyboardHideInfo = info
+            schedulePendingKeyboardHide()
+            return
+        }
+        cancelPendingKeyboardHide()
+        if target != 0 { touchGraceDeadline = 0 }
+        animateKeyboardChange(to: target, info: info)
     }
 
     @objc private func keyboardWillHide(_ notification: Notification) {
-        animateKeyboardChange(to: 0, info: notification.userInfo ?? [:])
+        let info = notification.userInfo ?? [:]
+        if webViewBottomConstraint.constant != 0 && isInTouchGrace() {
+            pendingKeyboardHideInfo = info
+            schedulePendingKeyboardHide()
+            return
+        }
+        cancelPendingKeyboardHide()
+        animateKeyboardChange(to: 0, info: info)
+    }
+
+    private func isInTouchGrace() -> Bool {
+        touchTracking || ProcessInfo.processInfo.systemUptime < touchGraceDeadline
+    }
+
+    private func cancelPendingKeyboardHide() {
+        keyboardHideWorkItem?.cancel()
+        keyboardHideWorkItem = nil
+        pendingKeyboardHideInfo = nil
+    }
+
+    private func schedulePendingKeyboardHide() {
+        guard pendingKeyboardHideInfo != nil else { return }
+        let remaining = max(0, touchGraceDeadline - ProcessInfo.processInfo.systemUptime)
+        keyboardHideWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            self.keyboardHideWorkItem = nil
+            guard !self.isInTouchGrace() else {
+                self.schedulePendingKeyboardHide()
+                return
+            }
+            guard let info = self.pendingKeyboardHideInfo else { return }
+            self.pendingKeyboardHideInfo = nil
+            self.animateKeyboardChange(to: 0, info: info)
+        }
+        keyboardHideWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + remaining, execute: work)
+    }
+
+    @objc private func handleTouchObserver(_ recognizer: UILongPressGestureRecognizer) {
+        switch recognizer.state {
+        case .began:
+            touchTracking = true
+            touchGraceDeadline = 0
+            keyboardHideWorkItem?.cancel()
+            keyboardHideWorkItem = nil
+        case .ended, .cancelled, .failed:
+            touchTracking = false
+            touchGraceDeadline = ProcessInfo.processInfo.systemUptime + 0.18
+            schedulePendingKeyboardHide()
+        default:
+            break
+        }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
     }
 
     private func animateKeyboardChange(to constant: CGFloat, info: [AnyHashable: Any]) {

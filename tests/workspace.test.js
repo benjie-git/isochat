@@ -524,10 +524,6 @@ test('moveFile renames files, creates parents, and respects overwrite', async ()
       (error) => error.code === 'invalid_arguments' && /same file/.test(error.message),
     );
     await assert.rejects(
-      ws.moveFile({ source: 'archive', destination: 'archive2' }),
-      (error) => error.code === 'is_directory',
-    );
-    await assert.rejects(
       ws.moveFile({ source: 'missing.txt', destination: 'other.txt' }),
       (error) => error.code === 'not_found',
     );
@@ -536,6 +532,62 @@ test('moveFile renames files, creates parents, and respects overwrite', async ()
       (error) => error.code === 'outside_workspace',
     );
     assert.equal(fs.existsSync(path.join(outside, 'target.txt')), false);
+  } finally {
+    cleanup(base);
+  }
+});
+
+test('moveFile renames and moves directories, including overwrite and nesting checks', async () => {
+  const { base, root, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    fs.mkdirSync(path.join(root, 'docs', 'nested'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'docs', 'nested', 'a.txt'), 'hello');
+    const moved = await ws.moveFile({ source: 'docs', destination: 'archive/2026/docs' });
+    assert.equal(moved, 'Moved docs to archive/2026/docs (directory).');
+    assert.equal(fs.existsSync(path.join(root, 'docs')), false);
+    assert.equal(fs.readFileSync(path.join(root, 'archive/2026/docs/nested/a.txt'), 'utf8'), 'hello');
+
+    fs.mkdirSync(path.join(root, 'empty'));
+    await assert.rejects(
+      ws.moveFile({ source: 'archive/2026/docs', destination: 'empty' }),
+      (error) => error.code === 'already_exists',
+    );
+    await assert.rejects(
+      ws.moveFile({ source: 'archive/2026/docs', destination: 'archive/2026/docs/sub' }),
+      (error) => error.code === 'invalid_arguments',
+    );
+    await assert.rejects(
+      ws.moveFile({ source: 'archive/2026/docs', destination: 'archive/2026' }),
+      (error) => error.code === 'invalid_arguments',
+    );
+    await assert.rejects(
+      ws.moveFile({ source: 'archive/2026/docs', destination: 'archive/2026/docs' }),
+      (error) => error.code === 'invalid_arguments',
+    );
+
+    fs.writeFileSync(path.join(root, 'note.txt'), 'content');
+    await assert.rejects(
+      ws.moveFile({ source: 'empty', destination: 'note.txt', overwrite: true }),
+      (error) => error.code === 'not_directory',
+    );
+    assert.equal(fs.readFileSync(path.join(root, 'note.txt'), 'utf8'), 'content');
+
+    fs.mkdirSync(path.join(root, 'occupied'));
+    fs.writeFileSync(path.join(root, 'occupied/keep.txt'), 'keep');
+    await assert.rejects(
+      ws.moveFile({ source: 'empty', destination: 'occupied', overwrite: true }),
+      (error) => error.code === 'already_exists',
+    );
+    assert.equal(fs.readFileSync(path.join(root, 'occupied/keep.txt'), 'utf8'), 'keep');
+
+    fs.mkdirSync(path.join(root, 'empty-target'));
+    assert.equal(
+      await ws.moveFile({ source: 'empty', destination: 'empty-target', overwrite: true }),
+      'Moved empty to empty-target (directory).',
+    );
+    assert.equal(fs.existsSync(path.join(root, 'empty')), false);
+    assert.equal(fs.statSync(path.join(root, 'empty-target')).isDirectory(), true);
   } finally {
     cleanup(base);
   }

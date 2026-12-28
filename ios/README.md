@@ -28,13 +28,14 @@ workspace layer.
 | --- | --- |
 | `project.yml` | XcodeGen spec (app target, Info.plist properties, resources) |
 | `scripts/sync-web.mjs` | Copies renderer assets into `Resources/Web` and emits `tool-definitions.json` |
+| `AppIcon-square.svg`, `scripts/render-icon.sh` | Full-bleed square iOS icon source (opaque, no rounded corners) and renderer to `AppIcon.png` |
 | `scripts/build.sh` | Syncs web assets, runs XcodeGen, builds for the Simulator |
 | `scripts/run-sim.sh` | Builds, boots a Simulator, installs and launches |
 | `isochat/AppDelegate.swift`, `SceneDelegate.swift` | App/scene lifecycle |
 | `isochat/LocalWebServer.swift` | `NWListener` loopback server for the bundled Web directory (stable origin for `localStorage`/IndexedDB) |
 | `isochat/WebViewController.swift` | WKWebView host, keyboard/safe-area layout, QuickLook, Files browser, external links |
 | `isochat/Bridge.swift` | `window.isochat` shim + trusted WKScriptMessageHandler IPC |
-| `isochat/KeychainStore.swift` | API key in Keychain (`WhenUnlockedThisDeviceOnly`) |
+| `isochat/KeychainStore.swift` | Isoquant API key and optional Brave Search API key in Keychain (`WhenUnlockedThisDeviceOnly`) |
 | `isochat/ChatClient.swift` | URLSession SSE streaming with the same events as `main.js` |
 | `isochat/ToolCatalog.swift`, `ToolRunner.swift` | Tool catalogue, dispatch, attachments, file-link reminder |
 | `isochat/Workspace.swift` | Sandboxed filesystem tools (list/read/info/diff/search/write/edit/patch/move/download) |
@@ -45,7 +46,8 @@ workspace layer.
 
 ## Build and run
 
-Requires Xcode (iOS 17+ SDK) and `xcodegen`.
+Requires Xcode (iOS 17+ SDK), `xcodegen`, and `npm install` (runs `esbuild`
+from devDependencies to bundle the `check_syntax` worker).
 
 ```bash
 bash ios/scripts/build.sh       # sync assets + generate project + simulator build
@@ -55,6 +57,37 @@ DESTINATION='generic/platform=iOS' bash ios/scripts/build.sh   # device compile 
 ```
 
 `Resources/Web/` and `isochat.xcodeproj/` are generated and git-ignored.
+
+## Over-the-air (OTA) download directory
+
+`bash ios/scripts/build-ota.sh` builds a signed Release archive, exports an
+IPA, checks the signature and manifest metadata, and assembles
+`dist/isochat-ios-ota/` with:
+
+- `index.html` — install page (open in Safari on iOS)
+- `manifest.plist` — OTA manifest pointing at
+  `https://ota.example.com/isochat/isochat.ipa`
+- `isochat.ipa` — signed app package
+- `icon.png` — app icon shown on the install page
+
+Copy the contents of `dist/isochat-ios-ota/` to
+`https://ota.example.com/isochat/`. Signing requires Xcode's Developer
+account/keychain (run this outside the agent sandbox if needed). The script
+unlocks the login keychain and updates its partition list via `security`
+(passwords are read from stdin):
+
+```bash
+bash ios/scripts/build-ota.sh
+# Optional export methods:
+# METHOD=debugging   (development profile; run from Xcode/registered devices)
+# METHOD=release-testing (ad-hoc; default)
+# METHOD=enterprise  (in-house distribution)
+```
+
+The install page's source files live in `ios/ota/`. If you bump the app
+version, update `ios/ota/manifest.plist` and `ios/ota/index.html`; the build
+script refuses to assemble the directory if their bundle id/version does not
+match the built app.
 
 ## What works
 
@@ -66,7 +99,8 @@ DESTINATION='generic/platform=iOS' bash ios/scripts/build.sh   # device compile 
 - Workspace tools: `list_files`, `read_file`, `file_info`, `file_diff`,
   `search_files`, `write_file`, `edit_file`, `patch_file`, `move_file`,
   `attach_file`; web tools: `web_search`, `fetch_url`, `web_download`;
-  `file_convert` for TXT/PDF/DOCX.
+  `file_convert` for TXT/PDF/DOCX; `get_current_time` for the device's current
+  local time, time zone, UTC offset, locale, and UTC timestamp.
 - Large-file streaming reads (> 2 MB) with UTF-8 boundary handling and a
   per-line cap; edits/patches up to 50 MB with CRLF preservation, ambiguity,
   overlap and UTF-16 offset safety.
@@ -78,9 +112,10 @@ DESTINATION='generic/platform=iOS' bash ios/scripts/build.sh   # device compile 
 
 ## Known gaps / next steps
 
-- `check_syntax` is not exposed (its pure-JS parser bundle is not ported yet);
-  the renderer hides it from the model. Porting via JavaScriptCore or bundling
-  the parsers is the main remaining tool gap.
+- All 16 tools are exposed. `check_syntax` runs the shared `lib/syntax.js`
+  parsers in a lazily created Web Worker, bundled by `sync-web.mjs` into
+  `Resources/Web/syntax-worker.js`; the renderer reads workspace text through
+  the sandboxed `syntax:read-file` bridge method and posts it to the worker.
 - No Simulator UI run has been verified in the headless build environment
   (CoreSimulator services were unavailable); host-side Swift harnesses verified
   workspace, PinnedHTTP (including pinned HTTPS), WebTools and ChatClient SSE
@@ -93,3 +128,7 @@ DESTINATION='generic/platform=iOS' bash ios/scripts/build.sh   # device compile 
   deflated `word/document.xml` with size/CRC/DTD guards.
 - `fetch_url`/`web_search` use desktop Chrome UA for consistent pages; review
   whether an iOS Safari UA is preferable.
+- If an optional Brave Search API key is saved in Settings, `web_search` uses
+  the Brave Search API directly. Otherwise it falls back to Bing/DuckDuckGo
+  scraping. The key is stored in Keychain and stripped on cross-origin
+  redirects.

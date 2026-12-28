@@ -194,6 +194,42 @@ enum WebTools {
 
     // MARK: - web_search
 
+    private static func urlString(_ base: String, queryItems: [URLQueryItem]) -> String {
+        var components = URLComponents(string: base)
+        components?.queryItems = queryItems
+        return components?.url?.absoluteString ?? base
+    }
+
+    static func parseBraveSearch(_ data: Data) -> [(title: String, url: String, snippet: String)] {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let web = json["web"] as? [String: Any],
+              let items = web["results"] as? [[String: Any]] else {
+            return []
+        }
+        var results: [(title: String, url: String, snippet: String)] = []
+        for item in items {
+            let title = stripTags(item["title"] as? String ?? "")
+            let url = (item["url"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if title.isEmpty || url.range(of: "^https?://", options: [.regularExpression, .caseInsensitive]) == nil {
+                continue
+            }
+            var snippet = stripTags(item["description"] as? String ?? "")
+            if snippet.isEmpty, let extras = item["extra_snippets"] as? [String] {
+                snippet = extras.map { stripTags($0) }.filter { !$0.isEmpty }.joined(separator: " ")
+            }
+            results.append((title, url, snippet))
+        }
+        return results
+    }
+
+    private static func formatSearchResults(_ results: [(title: String, url: String, snippet: String)]) -> String {
+        results.enumerated().map { index, result in
+            var text = "\(index + 1). \(result.title)\n   \(result.url)"
+            if !result.snippet.isEmpty { text += "\n   \(result.snippet)" }
+            return text
+        }.joined(separator: "\n\n")
+    }
+
     static func webSearch(args: [String: Any], cancel: CancellationToken?) throws -> String {
         let rawQuery = (args["query"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if rawQuery.isEmpty { throw ToolError("Search query is required.") }
@@ -205,16 +241,73 @@ enum WebTools {
             maxResults = parsed
         }
         maxResults = min(max(maxResults, 1), 10)
-        let encoded = rawQuery.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+
+        let searchKeyLoad = KeychainStore.loadSearchKey()
+        if !searchKeyLoad.ok, let message = searchKeyLoad.message {
+            throw ToolError(message)
+        }
+        let braveKey = searchKeyLoad.ok ? searchKeyLoad.key.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        if !braveKey.isEmpty {
+            let url = urlString("https://api.search.brave.com/res/v1/web/search", queryItems: [
+                URLQueryItem(name: "q", value: rawQuery),
+                URLQueryItem(name: "count", value: String(maxResults)),
+            ])
+            var body = Data()
+            do {
+                let result = try PinnedHTTP.fetchPublicResponse(
+                    rawUrl: url,
+                    headers: [
+                        "User-Agent": userAgent,
+                        "Accept": "application/json",
+                        "Accept-Language": "en-US,en;q=0.9",
+                        "X-Subscription-Token": braveKey,
+                    ],
+                    timeoutMs: searchTimeoutMs,
+                    timeoutLabel: "Web search",
+                    cancel: cancel,
+                    maxBytes: maxFetchBytes,
+                    onBody: { body.append($0) }
+                )
+                let status = result.response.status
+                if status == 401 || status == 403 {
+                    throw ToolError("Brave Search rejected the API key. Check the Brave Search API key in Settings.")
+                }
+                if status == 429 {
+                    throw ToolError("Brave Search rate limit reached. Try again shortly.")
+                }
+                if !result.response.ok {
+                    throw ToolError("Brave Search returned HTTP \(status).")
+                }
+                let results = Array(parseBraveSearch(body).prefix(maxResults))
+                if results.isEmpty { return "No search results found for \"\(rawQuery)\"." }
+                return formatSearchResults(results)
+            } catch let error as ToolError {
+                if cancel?.isCancelled == true { throw ToolError("Aborted.") }
+                if error.message.hasPrefix("Brave Search") { throw error }
+                throw ToolError("Web search failed: \(error.message)")
+            } catch {
+                if cancel?.isCancelled == true { throw ToolError("Aborted.") }
+                throw ToolError("Web search failed: \(error.localizedDescription)")
+            }
+        }
+
         let headers = [
             "User-Agent": userAgent,
             "Accept": "application/rss+xml,application/xml,text/xml,text/html;q=0.9,*/*;q=0.5",
             "Accept-Language": "en-US,en;q=0.9",
         ]
         let endpoints: [(url: String, parse: (String) -> [(title: String, url: String, snippet: String)])] = [
-            ("https://www.bing.com/search?format=rss&count=10&q=\(encoded)", parseBingRss),
-            ("https://lite.duckduckgo.com/lite/?q=\(encoded)", parseDuckDuckGoLite),
-            ("https://html.duckduckgo.com/html/?q=\(encoded)", parseDuckDuckGoHtml),
+            (urlString("https://www.bing.com/search", queryItems: [
+                URLQueryItem(name: "format", value: "rss"),
+                URLQueryItem(name: "count", value: "10"),
+                URLQueryItem(name: "q", value: rawQuery),
+            ]), parseBingRss),
+            (urlString("https://lite.duckduckgo.com/lite/", queryItems: [
+                URLQueryItem(name: "q", value: rawQuery),
+            ]), parseDuckDuckGoLite),
+            (urlString("https://html.duckduckgo.com/html/", queryItems: [
+                URLQueryItem(name: "q", value: rawQuery),
+            ]), parseDuckDuckGoHtml),
         ]
         var lastError: Error?
         for endpoint in endpoints {
@@ -236,11 +329,7 @@ enum WebTools {
                 let html = String(decoding: body, as: UTF8.self)
                 let results = Array(endpoint.parse(html).prefix(maxResults))
                 if !results.isEmpty {
-                    return results.enumerated().map { index, result in
-                        var text = "\(index + 1). \(result.title)\n   \(result.url)"
-                        if !result.snippet.isEmpty { text += "\n   \(result.snippet)" }
-                        return text
-                    }.joined(separator: "\n\n")
+                    return formatSearchResults(results)
                 }
             } catch {
                 if cancel?.isCancelled == true { throw ToolError("Aborted.") }

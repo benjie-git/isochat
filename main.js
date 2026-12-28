@@ -1,8 +1,10 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, ipcMain, shell, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, safeStorage, screen } = require('electron');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { pathToFileURL, fileURLToPath } = require('node:url');
 const { extractPdf, PdfError } = require('./lib/pdf');
 const { Workspace, resolveWorkspaceInput, inspectWorkspaceInput } = require('./lib/workspace');
@@ -210,15 +212,20 @@ function isTrustedSender(event) {
 // ---------------------------------------------------------------------------
 // API key storage
 // ---------------------------------------------------------------------------
-// The key is kept out of the renderer's localStorage: the main process writes
-// it with Electron's safeStorage (Keychain on macOS). On systems without OS
-// secret storage the key falls back to a 0600 file next to the settings.
-function keyFilePath() {
-  return path.join(app.getPath('userData'), 'api-key.json');
+// Keys are kept out of the renderer's localStorage: the main process writes
+// them with Electron's safeStorage (Keychain on macOS). On systems without OS
+// secret storage a key falls back to a 0600 file next to the settings.
+function keyFilePath(kind = 'api') {
+  return path.join(app.getPath('userData'), kind === 'search' ? 'brave-search-key.json' : 'api-key.json');
 }
 
-function writeStoredKey(plaintext) {
-  const file = keyFilePath();
+function keyLabel(kind) {
+  return kind === 'search' ? 'Brave Search API key' : 'API key';
+}
+
+function writeStoredKey(plaintext, kind = 'api') {
+  const file = keyFilePath(kind);
+  const label = keyLabel(kind);
   if (!plaintext) {
     try {
       fs.rmSync(file, { force: true });
@@ -244,15 +251,16 @@ function writeStoredKey(plaintext) {
     fs.writeFileSync(file, JSON.stringify({ version: 1, encrypted, key: payload }), { mode: 0o600 });
     fs.chmodSync(file, 0o600);
   } catch (error) {
-    return { ok: false, hasKey: false, encrypted: false, message: error?.message || 'Could not save the API key.' };
+    return { ok: false, hasKey: false, encrypted: false, message: error?.message || `Could not save the ${label.toLowerCase()}.` };
   }
   return { ok: true, hasKey: true, encrypted };
 }
 
-function readStoredKey() {
+function readStoredKey(kind = 'api') {
+  const label = keyLabel(kind);
   let json;
   try {
-    json = JSON.parse(fs.readFileSync(keyFilePath(), 'utf8'));
+    json = JSON.parse(fs.readFileSync(keyFilePath(kind), 'utf8'));
   } catch {
     return { ok: true, key: '', encrypted: false }; // No key saved yet.
   }
@@ -261,13 +269,13 @@ function readStoredKey() {
   try {
     raw = Buffer.from(json.key, 'base64');
   } catch {
-    return { ok: false, key: '', message: 'The saved API key file is damaged. Re-enter your key.' };
+    return { ok: false, key: '', message: `The saved ${label} file is damaged. Re-enter your key.` };
   }
   if (json.encrypted) {
     try {
       return { ok: true, key: safeStorage.decryptString(raw), encrypted: true };
     } catch {
-      return { ok: false, key: '', message: 'The saved API key could not be decrypted on this device. Re-enter your key.' };
+      return { ok: false, key: '', message: `The saved ${label} could not be decrypted on this device. Re-enter your key.` };
     }
   }
   return { ok: true, key: raw.toString('utf8'), encrypted: false };
@@ -597,11 +605,14 @@ handleTrusted('tools:execute', async (event, payload = {}) => {
   try {
     const ws = getWorkspace();
     await ws.init();
+    const storedSearchKey = readStoredKey('search');
+    const searchApiKey = storedSearchKey.ok ? String(storedSearchKey.key || '').trim() : '';
     return await executeTool(name, payload.arguments, {
       workspace: ws,
       signal: controller.signal,
       allowFiles: payload.allowFiles !== false,
       allowWeb: payload.allowWeb !== false,
+      searchApiKey,
     });
   } catch (error) {
     return { ok: false, error: error?.message || 'Tool execution failed.' };
@@ -620,12 +631,70 @@ handleTrusted('app:open-external', (_event, url) => {
   return openExternal(url);
 }, false);
 
+function appLocaleLabel() {
+  try {
+    return typeof app.getLocale === 'function' ? app.getLocale() : '';
+  } catch {
+    return '';
+  }
+}
+
+function platformOSLabel() {
+  const version = typeof process.getSystemVersion === 'function'
+    ? process.getSystemVersion()
+    : os.release();
+  if (process.platform === 'darwin') return `macOS ${version}`;
+  if (process.platform === 'win32') return `Windows ${version}`;
+  return `${process.platform} ${version}`;
+}
+
+let cachedHardwareModel = null;
+function hardwareModel() {
+  if (cachedHardwareModel) return cachedHardwareModel;
+  if (process.platform === 'darwin') {
+    try {
+      const value = execFileSync('/usr/sbin/sysctl', ['-n', 'hw.model'], {
+        encoding: 'utf8',
+        timeout: 1000,
+      }).trim();
+      if (value) {
+        cachedHardwareModel = value;
+        return cachedHardwareModel;
+      }
+    } catch {
+      // Fall back to the CPU model below.
+    }
+  }
+  cachedHardwareModel = os.cpus()[0]?.model || process.arch;
+  return cachedHardwareModel;
+}
+
+function primaryScreenInfo() {
+  try {
+    const display = screen.getPrimaryDisplay();
+    if (display && display.size && display.size.width > 0 && display.size.height > 0) {
+      return {
+        width: Math.round(display.size.width),
+        height: Math.round(display.size.height),
+        scale: display.scaleFactor || 1,
+      };
+    }
+  } catch {
+    // The display is unavailable before app ready; treat it as optional.
+  }
+  return null;
+}
+
 handleTrusted('app:info', () => {
   return {
     name: app.getName(),
     version: app.getVersion(),
     platform: process.platform,
     electron: process.versions.electron,
+    os: platformOSLabel(),
+    device: hardwareModel(),
+    locale: appLocaleLabel(),
+    screen: primaryScreenInfo(),
   };
 }, {});
 
@@ -645,6 +714,20 @@ handleTrusted('key:load', () => {
 
 handleTrusted('key:store', (_event, value) => {
   return writeStoredKey(typeof value === 'string' ? value.trim() : '');
+}, { ok: false, message: 'Untrusted sender.' });
+
+handleTrusted('search-key:load', () => {
+  const result = readStoredKey('search');
+  return {
+    ok: result.ok,
+    hasKey: Boolean(result.ok && result.key),
+    encrypted: Boolean(result.encrypted),
+    ...(result.message ? { message: result.message } : {}),
+  };
+}, { ok: false, hasKey: false, encrypted: false, message: 'Untrusted sender.' });
+
+handleTrusted('search-key:store', (_event, value) => {
+  return writeStoredKey(typeof value === 'string' ? value.trim() : '', 'search');
 }, { ok: false, message: 'Untrusted sender.' });
 
 const gotLock = app.requestSingleInstanceLock();

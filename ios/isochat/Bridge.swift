@@ -90,12 +90,15 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         },
         getKey: function () { return invoke('key:load', []); },
         setKey: function (value) { return invoke('key:store', [value]); },
+        getSearchKey: function () { return invoke('search-key:load', []); },
+        setSearchKey: function (value) { return invoke('search-key:store', [value]); },
         listModels: function (payload) { return invoke('models:list', [payload]); },
         listLocalModels: function (port) { return invoke('models:list-local', [port]); },
         extractPdf: function (data) { return invoke('pdf:extract', [bytesToBase64(data)]); },
         listTools: function (payload) { return invoke('tools:list', [payload]); },
         executeTool: function (payload) { return invoke('tools:execute', [payload]); },
         cancelTool: function (callId) { return invoke('tools:cancel', [callId]); },
+        readWorkspaceText: function (payload) { return invoke('syntax:read-file', [payload]); },
         getWorkspace: function () { return invoke('workspace:get', []); },
         checkWorkspace: function (value) { return invoke('workspace:check', [value]); },
         setWorkspace: function (value) { return invoke('workspace:set', [value]); },
@@ -229,6 +232,18 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "key:store":
             let value = args.first as? String ?? ""
             return KeychainStore.store(value)
+        case "search-key:load":
+            let loaded = KeychainStore.loadSearchKey()
+            var result: [String: Any] = [
+                "ok": loaded.ok,
+                "hasKey": loaded.ok && !loaded.key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                "encrypted": loaded.encrypted,
+            ]
+            if let message = loaded.message { result["message"] = message }
+            return result
+        case "search-key:store":
+            let value = args.first as? String ?? ""
+            return KeychainStore.storeSearchKey(value)
         case "models:list":
             let payload = args.first as? [String: Any] ?? [:]
             return await listModels(payload: payload)
@@ -249,6 +264,17 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             return await toolsExecute(payload: args.first as? [String: Any] ?? [:])
         case "tools:cancel":
             return toolsCancel(callId: args.first as? String ?? "")
+        case "syntax:read-file":
+            let payload = args.first as? [String: Any] ?? [:]
+            do {
+                _ = try workspace.initialize()
+                let result = try workspace.readTextFile(path: payload["path"])
+                return ["ok": true, "path": result.rel, "content": result.content] as [String: Any]
+            } catch let error as WorkspaceError {
+                return ["ok": false, "error": error.message] as [String: Any]
+            } catch {
+                return ["ok": false, "error": error.localizedDescription] as [String: Any]
+            }
         case "workspace:get":
             do {
                 _ = try workspace.initialize()
@@ -277,11 +303,31 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             return opened
         case "app:info":
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+            let device = Self.deviceModelIdentifier()
+            let display = await MainActor.run { () -> (os: String, locale: String, screen: [String: Any]) in
+                let screen = self.presenter?.view.window?.windowScene?.screen ?? UIScreen.main
+                let scale = screen.scale
+                let size = screen.nativeBounds.size
+                let locale = Locale.current.identifier.replacingOccurrences(of: "_", with: "-")
+                return (
+                    "iOS \(UIDevice.current.systemVersion)",
+                    locale,
+                    [
+                        "width": Int((size.width / scale).rounded()),
+                        "height": Int((size.height / scale).rounded()),
+                        "scale": scale,
+                    ]
+                )
+            }
             return [
                 "name": "isochat",
                 "version": version,
                 "platform": "ios",
                 "electron": "",
+                "os": display.os,
+                "device": device,
+                "locale": display.locale,
+                "screen": display.screen,
             ] as [String: Any]
         case "app:check-update":
             return ["ok": false, "error": "Update checks are handled by the App Store on iOS."] as [String: Any]
@@ -291,6 +337,20 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     }
 
     // MARK: - Models & key helpers
+
+    private static func deviceModelIdentifier() -> String {
+        if let simulated = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"],
+           !simulated.isEmpty {
+            return simulated
+        }
+        var info = utsname()
+        guard uname(&info) == 0 else { return "" }
+        return withUnsafePointer(to: &info.machine) {
+            $0.withMemoryRebound(to: CChar.self, capacity: 1) {
+                String(cString: $0)
+            }
+        }
+    }
 
     private static func parseErrorBody(_ data: Data, fallback: String) -> (message: String, code: String) {
         let raw = String(decoding: data, as: UTF8.self)

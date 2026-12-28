@@ -10,9 +10,26 @@ struct KeyLoadResult {
 
 enum KeychainStore {
     private static let service = "ai.isoquant.isochat"
-    private static let account = "api-key"
+    private static let apiAccount = "api-key"
+    private static let searchAccount = "brave-search-api-key"
 
     static func load() -> KeyLoadResult {
+        load(account: apiAccount, label: "API key")
+    }
+
+    static func store(_ plaintext: String) -> [String: Any] {
+        store(plaintext, account: apiAccount, label: "API key")
+    }
+
+    static func loadSearchKey() -> KeyLoadResult {
+        load(account: searchAccount, label: "Brave Search API key")
+    }
+
+    static func storeSearchKey(_ plaintext: String) -> [String: Any] {
+        store(plaintext, account: searchAccount, label: "Brave Search API key")
+    }
+
+    private static func load(account: String, label: String) -> KeyLoadResult {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -30,7 +47,7 @@ enum KeychainStore {
                 ok: false,
                 key: "",
                 encrypted: false,
-                message: "The saved API key could not be read from the Keychain. Re-enter your key."
+                message: "The saved \(label) could not be read from the Keychain. Re-enter your key."
             )
         }
         guard let data = item as? Data, let text = String(data: data, encoding: .utf8) else {
@@ -38,14 +55,14 @@ enum KeychainStore {
                 ok: false,
                 key: "",
                 encrypted: false,
-                message: "The saved API key is damaged. Re-enter your key."
+                message: "The saved \(label) is damaged. Re-enter your key."
             )
         }
         return KeyLoadResult(ok: true, key: text, encrypted: true, message: nil)
     }
 
     /// Stores the key in the Keychain (removing it when empty).
-    static func store(_ plaintext: String) -> [String: Any] {
+    private static func store(_ plaintext: String, account: String, label: String) -> [String: Any] {
         let trimmed = plaintext.trimmingCharacters(in: .whitespacesAndNewlines)
         let baseQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -59,7 +76,7 @@ enum KeychainStore {
                     "ok": false,
                     "hasKey": false,
                     "encrypted": false,
-                    "message": "Could not remove the API key from the Keychain.",
+                    "message": "Could not remove the \(label) from the Keychain.",
                 ]
             }
             return ["ok": true, "hasKey": false, "encrypted": false]
@@ -80,7 +97,7 @@ enum KeychainStore {
                     "ok": false,
                     "hasKey": false,
                     "encrypted": false,
-                    "message": "Could not save the API key to the Keychain (error \(addStatus)).",
+                    "message": "Could not save the \(label) to the Keychain (error \(addStatus)).",
                 ]
             }
         } else if updateStatus != errSecSuccess {
@@ -88,7 +105,7 @@ enum KeychainStore {
                 "ok": false,
                 "hasKey": false,
                 "encrypted": false,
-                "message": "Could not save the API key to the Keychain (error \(updateStatus)).",
+                "message": "Could not save the \(label) to the Keychain (error \(updateStatus)).",
             ]
         }
         return ["ok": true, "hasKey": true, "encrypted": true]

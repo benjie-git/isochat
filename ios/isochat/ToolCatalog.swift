@@ -25,8 +25,6 @@ enum ToolCatalog {
                   let definition = item["definition"] as? [String: Any],
                   let fn = definition["function"] as? [String: Any],
                   let name = fn["name"] as? String else { continue }
-            // check_syntax needs the bundled JS parsers, which are not ported yet.
-            if name == "check_syntax" { continue }
             out.append(Entry(groups: groups, definition: definition, name: name))
         }
         return out

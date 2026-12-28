@@ -187,13 +187,20 @@ enum PinnedHTTP {
         maxBytes: Int,
         onBody: @escaping (Data) throws -> Void
     ) throws -> (response: Response, url: URL) {
+        func origin(_ url: URL) -> String {
+            let scheme = url.scheme?.lowercased() ?? ""
+            let host = url.host?.lowercased() ?? ""
+            let port = url.port ?? (scheme == "https" ? 443 : 80)
+            return "\(scheme)://\(host):\(port)"
+        }
+        var requestHeaders = headers
         var resolved = try resolveSafe(rawUrl)
         for hop in 0...maxRedirects {
             if cancel?.isCancelled == true { throw ToolError("Aborted.") }
             let request = PinnedRequest(
                 url: resolved.url,
                 address: resolved.addresses[0],
-                headers: headers,
+                headers: requestHeaders,
                 timeout: timeoutMs / 1000,
                 timeoutLabel: timeoutLabel,
                 maxBytes: maxBytes,
@@ -210,6 +217,12 @@ enum PinnedHTTP {
                 }
                 guard let next = URL(string: location, relativeTo: resolved.url)?.absoluteURL else {
                     throw ToolError("Redirect returned an invalid URL.")
+                }
+                if origin(next) != origin(resolved.url) {
+                    requestHeaders = requestHeaders.filter {
+                        let key = $0.key.lowercased()
+                        return key != "authorization" && key != "x-subscription-token"
+                    }
                 }
                 resolved = try resolveSafe(next.absoluteString)
                 continue

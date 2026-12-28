@@ -11,16 +11,29 @@ const { getToolDefinitions, executeTool, _internal } = require('../lib/tools');
 
 test('tool definitions respect file and web toggles', () => {
   const all = getToolDefinitions({ allowFiles: true, allowWeb: true }).map((tool) => tool.function.name);
-  assert.deepEqual(all, ['list_files', 'read_file', 'file_info', 'file_diff', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'patch_file', 'move_file', 'file_convert', 'web_search', 'fetch_url', 'web_download']);
+  assert.deepEqual(all, ['list_files', 'read_file', 'file_info', 'file_diff', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'patch_file', 'move_file', 'file_convert', 'web_search', 'fetch_url', 'web_download', 'get_current_time']);
 
   const webOnly = getToolDefinitions({ allowFiles: false, allowWeb: true }).map((tool) => tool.function.name);
-  assert.deepEqual(webOnly, ['web_search', 'fetch_url']);
+  assert.deepEqual(webOnly, ['web_search', 'fetch_url', 'get_current_time']);
 
   const filesOnly = getToolDefinitions({ allowFiles: true, allowWeb: false }).map((tool) => tool.function.name);
-  assert.deepEqual(filesOnly, ['list_files', 'read_file', 'file_info', 'file_diff', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'patch_file', 'move_file', 'file_convert']);
+  assert.deepEqual(filesOnly, ['list_files', 'read_file', 'file_info', 'file_diff', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'patch_file', 'move_file', 'file_convert', 'get_current_time']);
 
   const none = getToolDefinitions({ allowFiles: false, allowWeb: false }).map((tool) => tool.function.name);
-  assert.deepEqual(none, []);
+  assert.deepEqual(none, ['get_current_time']);
+});
+
+test('get_current_time returns local time, timezone, offset, locale, and UTC timestamp', async () => {
+  const result = await executeTool('get_current_time', '{}', {});
+  assert.equal(result.ok, true, result.error);
+  assert.match(result.content, /^Current local time: .+/m);
+  assert.match(result.content, /^Time zone: .+/m);
+  assert.match(result.content, /^UTC offset: UTC[+-]\d{2}:\d{2}$/m);
+  assert.match(result.content, /^Locale: .+/m);
+  assert.match(result.content, /^UTC time \(ISO 8601\): \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/m);
+
+  const blocked = await executeTool('get_current_time', '{}', { allowFiles: false, allowWeb: false });
+  assert.equal(blocked.ok, true, blocked.error);
 });
 
 test('executeTool dispatches file tools and enforces permission groups', async () => {
@@ -299,6 +312,76 @@ test('Bing RSS parser extracts search results', () => {
     url: 'https://example.com/a?b=1&c=2',
     snippet: 'Hello world',
   });
+});
+
+test('Brave Search parser extracts results and strips HTML', () => {
+  const results = _internal.parseBraveSearch({
+    web: {
+      results: [
+        {
+          title: 'Swift <strong>Programming</strong>',
+          url: 'https://www.swift.org/',
+          description: 'The <strong>Swift</strong> language &amp; ecosystem.',
+        },
+        {
+          title: 'Extra snippets only',
+          url: 'https://example.org/',
+          description: '',
+          extra_snippets: ['First part', 'Second part'],
+        },
+        { title: '', url: 'https://ignored.example/', description: 'No title' },
+        { title: 'Bad URL', url: 'file:///etc/passwd', description: 'Ignored' },
+      ],
+    },
+  });
+  assert.deepEqual(results, [
+    {
+      title: 'Swift Programming',
+      url: 'https://www.swift.org/',
+      snippet: 'The Swift language & ecosystem.',
+    },
+    {
+      title: 'Extra snippets only',
+      url: 'https://example.org/',
+      snippet: 'First part Second part',
+    },
+  ]);
+});
+
+test('web_search uses the Brave Search API when a key is provided', async () => {
+  const originalLookup = dns.lookup;
+  const originalFetch = globalThis.fetch;
+  let seenUrl = '';
+  let seenToken = '';
+  dns.lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+  globalThis.fetch = async (url, options = {}) => {
+    seenUrl = String(url);
+    seenToken = options.headers && options.headers['X-Subscription-Token'];
+    return new Response(JSON.stringify({
+      web: {
+        results: [
+          { title: 'Swift Programming', url: 'https://www.swift.org/', description: 'Swift language' },
+        ],
+      },
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const result = await executeTool('web_search', { query: 'swift ios', max_results: 3 }, {
+      allowFiles: true,
+      allowWeb: true,
+      searchApiKey: 'brave-test-key',
+    });
+    assert.equal(result.ok, true, result.error);
+    assert.match(result.content, /1\. Swift Programming\n   https:\/\/www\.swift\.org\/\n   Swift language/);
+    const requested = new URL(seenUrl);
+    assert.equal(requested.origin + requested.pathname, 'https://api.search.brave.com/res/v1/web/search');
+    assert.equal(requested.searchParams.get('q'), 'swift ios');
+    assert.equal(requested.searchParams.get('count'), '3');
+    assert.equal(seenToken, 'brave-test-key');
+  } finally {
+    dns.lookup = originalLookup;
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('htmlToText removes markup and scripts and keeps block breaks', () => {
