@@ -660,7 +660,7 @@ handleTrusted('agent:write-doc', async (_event, payload = {}) => {
   try {
     const ws = getWorkspace();
     await ws.init();
-    const result = await ws.writeAgentDoc(payload.name, payload.content);
+    const result = await ws.withWriteLock(() => ws.writeAgentDoc(payload.name, payload.content));
     return { ok: true, ...result };
   } catch (error) {
     return { ok: false, error: error?.message || 'Could not write the agent document.', code: error?.code || '' };
@@ -671,7 +671,7 @@ handleTrusted('agent:ensure-docs', async (_event, payload = {}) => {
   try {
     const ws = getWorkspace();
     await ws.init();
-    const result = await ws.ensureAgentDocs(payload || {});
+    const result = await ws.withWriteLock(() => ws.ensureAgentDocs(payload || {}));
     return { ok: true, ...result };
   } catch (error) {
     return { ok: false, error: error?.message || 'Could not prepare the agent documents.', code: error?.code || '' };
@@ -694,7 +694,7 @@ handleTrusted('agent:notify', (_event, payload = {}) => {
     const cleanup = () => activeNotifications.delete(notification);
     notification.on('click', () => {
       const win = mainWindow || BrowserWindow.getAllWindows()[0];
-      if (win) {
+      if (win && !win.isDestroyed()) {
         if (win.isMinimized()) win.restore();
         win.show();
         win.focus();

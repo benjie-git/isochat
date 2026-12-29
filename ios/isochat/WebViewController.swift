@@ -343,10 +343,6 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         return controller
     }
 
-    func presentQuickLook(url: URL) {
-        presentDocument(url: url)
-    }
-
     func openWorkspaceInFiles() {
         do {
             _ = try bridge.workspace.initialize()
@@ -393,7 +389,6 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
             completion(urls)
             return
         }
-        // Folder browser (workspace open) — nothing to do.
         controller.dismiss(animated: true)
     }
 
@@ -494,7 +489,6 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
             "window.__isochatFocusTranscript && window.__isochatFocusTranscript();",
             completionHandler: nil
         )
-        StorageDiagnostics.schedule(webView: webView, serverPort: server?.currentPort)
     }
 
     private func openExternally(_ url: URL) {

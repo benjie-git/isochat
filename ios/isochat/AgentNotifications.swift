@@ -6,21 +6,30 @@ import UserNotifications
 final class AgentNotifications: NSObject, UNUserNotificationCenterDelegate {
     static let shared = AgentNotifications()
 
+    private let lock = NSLock()
     private var onOpenChat: ((String) -> Void)?
     private var pendingNotificationChatId: String?
     private var configured = false
 
     func setOpenChatHandler(_ handler: @escaping (String) -> Void) {
-        onOpenChat = handler
-        if let pending = pendingNotificationChatId {
+        let pending: String? = lock.withLock {
+            onOpenChat = handler
+            let id = pendingNotificationChatId
             pendingNotificationChatId = nil
+            return id
+        }
+        if let pending {
             DispatchQueue.main.async { handler(pending) }
         }
     }
 
     func configure() {
-        guard !configured else { return }
-        configured = true
+        let shouldConfigure = lock.withLock { () -> Bool in
+            guard !configured else { return false }
+            configured = true
+            return true
+        }
+        guard shouldConfigure else { return }
         UNUserNotificationCenter.current().delegate = self
     }
 
@@ -90,13 +99,15 @@ final class AgentNotifications: NSObject, UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let chatId = response.notification.request.content.userInfo["chatId"] as? String ?? ""
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
-            if let handler = self.onOpenChat {
-                handler(chatId)
-            } else {
-                self.pendingNotificationChatId = chatId
+        let handler: ((String) -> Void)? = lock.withLock {
+            if let existing = onOpenChat {
+                return existing
             }
+            pendingNotificationChatId = chatId
+            return nil
+        }
+        if let handler {
+            DispatchQueue.main.async { handler(chatId) }
         }
         completionHandler()
     }

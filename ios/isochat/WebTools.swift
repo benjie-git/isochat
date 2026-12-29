@@ -570,18 +570,18 @@ enum WebTools {
                 maxBytes: Workspace.maxDownloadBytes,
                 onBody: { try write($0) }
             )
+            if !result.response.ok {
+                let statusText = result.response.statusText.isEmpty ? "" : " \(result.response.statusText)"
+                throw ToolError("The server returned HTTP \(result.response.status)\(statusText).")
+            }
+            if result.response.truncated {
+                throw ToolError("File is too large (download limit is \(Workspace.maxDownloadBytes) bytes).")
+            }
             finalResponse = result.response
             finalURL = result.url
         }
         guard let response = finalResponse else {
             throw ToolError("Download failed.")
-        }
-        if !response.ok {
-            let statusText = response.statusText.isEmpty ? "" : " \(response.statusText)"
-            throw ToolError("The server returned HTTP \(response.status)\(statusText).")
-        }
-        if response.truncated {
-            throw ToolError("File is too large (download limit is \(Workspace.maxDownloadBytes) bytes).")
         }
         let contentType = (response.header("content-type") ?? "")
             .split(separator: ";").first

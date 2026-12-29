@@ -27,7 +27,7 @@ final class LocalWebServer {
     /// A stable port keeps the page origin (and therefore localStorage and
     /// IndexedDB) the same across launches. Never fall back to a random port:
     /// a different port is a different origin and makes existing data look lost.
-    private static let preferredPort = NWEndpoint.Port(rawValue: 47823)!
+    static let preferredPort = NWEndpoint.Port(rawValue: 47823)!
 
     private final class Attempt {
         let semaphore = DispatchSemaphore(value: 0)
@@ -89,7 +89,7 @@ final class LocalWebServer {
                 Thread.sleep(forTimeInterval: 0.25)
             }
         }
-        throw Self.preferredPort.rawValue > 0 ? ServerError.portInUse(Self.preferredPort.rawValue) : lastError
+        throw lastError
     }
 
     private func startListener(on port: NWEndpoint.Port) throws -> UInt16 {
@@ -106,7 +106,8 @@ final class LocalWebServer {
             throw ServerError.startupFailed(error.localizedDescription)
         }
         let attempt = Attempt()
-        listener.stateUpdateHandler = { state in
+        listener.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
             switch state {
             case .ready:
                 if let assigned = listener.port {

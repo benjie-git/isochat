@@ -176,11 +176,13 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     }
 
     private func isTrusted(_ message: WKScriptMessage) -> Bool {
+        guard message.frameInfo.isMainFrame else { return false }
+        let expectedPort = Int(LocalWebServer.preferredPort.rawValue)
         if let url = message.frameInfo.request.url {
-            return url.scheme == "http" && url.host == "127.0.0.1"
+            return url.scheme == "http" && url.host == "127.0.0.1" && url.port == expectedPort
         }
         let origin = message.frameInfo.securityOrigin
-        return origin.protocol == "http" && origin.host == "127.0.0.1"
+        return origin.protocol == "http" && origin.host == "127.0.0.1" && origin.port == expectedPort
     }
 
     // MARK: - JS replies

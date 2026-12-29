@@ -3117,6 +3117,10 @@
         cronTimer = null;
         cronQueuedJobs.length = 0;
         cronQueuedSet.clear();
+        for (const chatId of Array.from(state.streams.keys())) {
+          const chat = state.chats.find((c) => c.id === chatId);
+          if (chat && chat.kind === 'cron') stopStream(chatId);
+        }
         releaseCronLease();
         syncCronScheduleToNative();
       }
@@ -3517,6 +3521,8 @@
           scheduleMemoryCleanupCheck(30000);
           return { ok: false, waiting: true };
         }
+        memoryCleanupRunning = true;
+        let streamStarted = false;
         try {
           let content = await readMemoryDocForAgent();
           if (!content || !content.trim()) return { ok: false, error: 'MEMORY.md is empty.' };
@@ -3557,20 +3563,20 @@
           const userMsg = createUserMessage(AGENT.MEMORY_CLEANUP_PROMPT, []);
           const assistantMsg = createAssistantMessage();
           chat.messages.push(userMsg, assistantMsg);
-          memoryCleanupRunning = true;
           memoryCleanupChatId = chat.id;
           metaBefore.lastAttemptAt = now;
           delete metaBefore.lastError;
           saveMemoryMeta();
           await beginCompletion(chat, assistantMsg);
           if (!state.streams.has(chat.id) && memoryCleanupChatId === chat.id) {
-            memoryCleanupRunning = false;
             memoryCleanupChatId = null;
             return { ok: false, error: 'Could not start memory cleanup.' };
           }
+          streamStarted = true;
           return { ok: true, started: true, chatId: chat.id, reason: policy.reason };
         } catch (error) {
           if (memoryCleanupChatId && state.streams.has(memoryCleanupChatId)) {
+            streamStarted = true;
             // The stream will report its own failure through completeMemoryMaintenance.
             return { ok: false, error: (error && error.message) || 'Memory cleanup failed.' };
           }
@@ -3583,6 +3589,8 @@
           saveMemoryMeta();
           if (state.settings.agentEnabled) scheduleMemoryCleanupCheck(MEMORY_CLEANUP_RETRY_MS);
           return { ok: false, error: meta.lastError };
+        } finally {
+          if (!streamStarted) memoryCleanupRunning = false;
         }
       }
 
@@ -9318,14 +9326,7 @@
           }
           const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? els.chatScroll.clientHeight : 1;
           const delta = deltaY * unit;
-          if (!delta) {
-            if (deltaY < 0) {
-              if (els.chatScroll.scrollTop > 0) markUserScrollingUp();
-            } else if (deltaY > 0) {
-              upwardScrollIntent = false;
-            }
-            return;
-          }
+          if (!delta) return;
           const canInnerScroll = inner.scrollHeight > inner.clientHeight + 1;
           const atTop = inner.scrollTop <= 0.5;
           const atBottom = inner.scrollTop + inner.clientHeight >= inner.scrollHeight - 1;
@@ -9409,7 +9410,7 @@
         els.chatScroll.addEventListener('touchmove', (event) => {
           const touch = event.touches && event.touches[0];
           if (!touch) return;
-          if (lastTouchY !== null) {
+          if (!event.defaultPrevented && lastTouchY !== null) {
             const deltaY = touch.clientY - lastTouchY;
             if (deltaY > 0) {
               if (els.chatScroll.scrollTop > 0 && !nestedCanScrollUp(event.target)) markUserScrollingUp();
@@ -9420,6 +9421,7 @@
           lastTouchY = touch.clientY;
         }, { passive: true });
         els.chatScroll.addEventListener('touchend', () => { lastTouchY = null; }, { passive: true });
+        els.chatScroll.addEventListener('touchcancel', () => { lastTouchY = null; }, { passive: true });
         els.chatScroll.addEventListener('scroll', () => {
           const scrollTop = els.chatScroll.scrollTop;
           const scrollHeight = els.chatScroll.scrollHeight;
@@ -9772,6 +9774,7 @@
           els.input.focus();
         });
         document.addEventListener('paste', async (event) => {
+          if (document.querySelector('dialog[open]')) return;
           const files = clipboardFilesFromData(event.clipboardData);
           if (!files.length) return;
           event.preventDefault();
@@ -9854,24 +9857,6 @@
       // ---------------------------------------------------------------------
       // Boot
       // ---------------------------------------------------------------------
-      window.__isochatInitDiag = { steps: [], errors: [] };
-      function initDiagStep(name) {
-        window.__isochatInitDiag.steps.push(`${name}@${Math.round(performance.now())}`);
-      }
-      function initDiagError(error, context = '') {
-        const entry = {
-          context,
-          message: error && error.message ? String(error.message) : String(error),
-          stack: error && error.stack ? String(error.stack).slice(0, 2000) : '',
-        };
-        window.__isochatInitDiag.errors.push(entry);
-      }
-      window.addEventListener('error', (event) => {
-        initDiagError(event.error || event.message, 'window-error');
-      });
-      window.addEventListener('unhandledrejection', (event) => {
-        initDiagError(event.reason, 'unhandledrejection');
-      });
       // Never let a stalled bridge call or storage open leave the UI without
       // event handlers; the page stays usable even if startup data is slow.
       function withTimeout(promise, ms, fallback) {
@@ -9889,7 +9874,6 @@
       }
 
       async function init() {
-        initDiagStep('init-start');
         if (bridge && bridge.platform) document.body.classList.add(`platform-${bridge.platform}`);
         if (isIOS) {
           els.workspacePathInput.readOnly = true;
@@ -9910,11 +9894,9 @@
         if (!bridge) els.bridgeBanner.hidden = false;
 
         state.settings = loadSettings();
-        initDiagStep('settings-loaded');
         state.skills = loadSkills();
         loadCronJobs();
         loadMemoryMeta();
-        initDiagStep('local-state-loaded');
         state.deviceInfo = normalizeDeviceInfo(null);
         if (bridge && typeof bridge.onNotificationClick === 'function') {
           bridge.onNotificationClick((payload) => openNotificationChat(payload));
@@ -9924,38 +9906,30 @@
         // by timeouts and refresh the UI as they complete.
         ensureReasoningSupported();
         bindEvents();
-        initDiagStep('events-bound');
         renderAll({ anchor: 'bottom' });
-        initDiagStep('initial-render');
         autoGrow();
         await withTimeout(loadAppInfo(), 2000, null);
-        initDiagStep('app-info-loaded');
 
         const [hasKey, hasSearchKey] = await Promise.all([
           withTimeout(loadStoredApiKey(), 4000, false),
           withTimeout(loadStoredSearchKey(), 4000, false),
         ]);
-        initDiagStep('keys-loaded');
         state.settings.hasKey = Boolean(hasKey);
         state.settings.hasSearchKey = Boolean(hasSearchKey);
         updateEmptyState();
         updateComposerState();
         await withTimeout(refreshWorkspacePath(), 4000, null);
         await withTimeout(refreshToolCatalog(), 4000, null);
-        initDiagStep('tools-loaded');
         await withTimeout(loadChats(), 6000, null);
-        initDiagStep('chats-loaded');
         state.newChatDraft = loadNewChatDraft();
         ensureReasoningSupported();
         if (state.settings.agentEnabled) {
           // On launch, due jobs are coalesced to one catch-up run per job.
           await withTimeout(prepareAgenticMode({ catchUp: true }), 6000, null);
         }
-        initDiagStep('agent-prepared');
         await consumePendingNotification();
         renderAll({ anchor: 'bottom' });
         initCompleted = true;
-        initDiagStep('init-complete');
         autoGrow();
         queueAutoCompaction(activeChat());
         if (bridge) {
@@ -10012,128 +9986,7 @@
       };
       window.__isochatReleaseCronLease = releaseCronLease;
 
-      // Read-only diagnostic snapshot written to Documents by the iOS app.
-      window.__isochatStorageDiagnostics = async function () {
-        const result = {
-          origin: location.origin,
-          localStorage: {},
-          indexedDB: {},
-          state: {
-            chatCount: Array.isArray(state.chats) ? state.chats.length : 0,
-            agentEnabled: Boolean(state.settings.agentEnabled),
-            hasKey: Boolean(state.settings.hasKey),
-            hasSearchKey: Boolean(state.settings.hasSearchKey),
-            cronJobCount: Array.isArray(state.cronJobs) ? state.cronJobs.length : 0,
-            initCompleted,
-            workspacePath: state.workspacePath,
-            toolDefinitionCount: Array.isArray(state.toolDefinitions) ? state.toolDefinitions.length : 0,
-          },
-          initDiag: window.__isochatInitDiag,
-        };
-        try {
-          result.localStorage = {
-            keys: Object.keys(localStorage).sort().map((key) => ({
-              key,
-              chars: (localStorage.getItem(key) || '').length,
-            })),
-          };
-        } catch (error) {
-          result.localStorage = { error: String(error) };
-        }
-        try {
-          result.localStorage.settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
-          const jobs = JSON.parse(localStorage.getItem(CRON_JOBS_KEY) || '[]');
-          result.localStorage.cronJobs = Array.isArray(jobs)
-            ? jobs.map((job) => ({
-                id: job && job.id,
-                name: job && job.name,
-                enabled: job && job.enabled,
-                oneShot: job && job.oneShot,
-                nextRunAt: job && job.nextRunAt,
-              }))
-            : [];
-        } catch (error) {
-          result.localStorage.parseError = String(error);
-        }
-        result.indexedDB = await new Promise((resolve) => {
-          const info = { supported: typeof indexedDB !== 'undefined' };
-          if (!info.supported) {
-            resolve(info);
-            return;
-          }
-          let settled = false;
-          const finish = () => {
-            if (settled) return;
-            settled = true;
-            resolve(info);
-          };
-          setTimeout(() => {
-            info.timeout = true;
-            finish();
-          }, 2500);
-          try {
-            if (typeof indexedDB.databases === 'function') {
-              indexedDB.databases().then((databases) => {
-                info.databases = databases;
-              }).catch((error) => {
-                info.databasesError = String(error);
-              });
-            }
-            const request = indexedDB.open(DB_NAME);
-            request.onerror = () => {
-              info.openError = request.error ? `${request.error.name}: ${request.error.message}` : 'unknown';
-              finish();
-            };
-            request.onblocked = () => { info.blocked = true; };
-            request.onupgradeneeded = () => { info.upgraded = true; };
-            request.onsuccess = () => {
-              const database = request.result;
-              info.version = database.version;
-              info.stores = Array.from(database.objectStoreNames);
-              if (!database.objectStoreNames.contains(STORE)) {
-                database.close();
-                finish();
-                return;
-              }
-              try {
-                const tx = database.transaction(STORE, 'readonly');
-                const countRequest = tx.objectStore(STORE).count();
-                const getAllRequest = tx.objectStore(STORE).getAll();
-                tx.oncomplete = () => {
-                  info.chatCount = countRequest.result;
-                  const chats = Array.isArray(getAllRequest.result) ? getAllRequest.result : [];
-                  info.kinds = chats.reduce((counts, chat) => {
-                    const kind = (chat && chat.kind) || 'normal';
-                    counts[kind] = (counts[kind] || 0) + 1;
-                    return counts;
-                  }, {});
-                  database.close();
-                  finish();
-                };
-                const fail = () => {
-                  info.transactionError = tx.error ? `${tx.error.name}: ${tx.error.message}` : 'unknown';
-                  database.close();
-                  finish();
-                };
-                tx.onerror = fail;
-                tx.onabort = fail;
-              } catch (error) {
-                info.transactionError = String(error);
-                database.close();
-                finish();
-              }
-            };
-          } catch (error) {
-            info.openException = String(error);
-            finish();
-          }
-        });
-        return result;
-      };
-
-      init().catch((error) => {
-        initDiagError(error, 'init');
-      });
+      init();
     })();
   </script>
 </body>

@@ -197,17 +197,31 @@ enum PinnedHTTP {
         var resolved = try resolveSafe(rawUrl)
         for hop in 0...maxRedirects {
             if cancel?.isCancelled == true { throw ToolError("Aborted.") }
-            let request = PinnedRequest(
-                url: resolved.url,
-                address: resolved.addresses[0],
-                headers: requestHeaders,
-                timeout: timeoutMs / 1000,
-                timeoutLabel: timeoutLabel,
-                maxBytes: maxBytes,
-                cancel: cancel,
-                onBody: onBody
-            )
-            let response = try request.run()
+            var response: Response?
+            var lastError: Error?
+            for address in resolved.addresses {
+                if cancel?.isCancelled == true { throw ToolError("Aborted.") }
+                let request = PinnedRequest(
+                    url: resolved.url,
+                    address: address,
+                    headers: requestHeaders,
+                    timeout: timeoutMs / 1000,
+                    timeoutLabel: timeoutLabel,
+                    maxBytes: maxBytes,
+                    cancel: cancel,
+                    onBody: onBody
+                )
+                do {
+                    response = try request.run()
+                    break
+                } catch {
+                    lastError = error
+                    if cancel?.isCancelled == true { throw error }
+                }
+            }
+            guard let response else {
+                throw lastError ?? ToolError("Network error: could not connect to the server.")
+            }
             if [301, 302, 303, 307, 308].contains(response.status) {
                 guard let location = response.header("location"), !location.isEmpty else {
                     throw ToolError("HTTP \(response.status) redirect without a Location header.")
@@ -458,7 +472,7 @@ enum PinnedHTTP {
 
         private func consume(_ data: Data) {
             buffer.append(data)
-            if !headersParsed {
+            while !headersParsed {
                 let separator = Data("\r\n\r\n".utf8)
                 guard let range = buffer.range(of: separator) else {
                     if buffer.count > 64 * 1024 {
@@ -503,7 +517,7 @@ enum PinnedHTTP {
         }
 
         private func parseHeaders(_ headerData: Data) -> Bool {
-            guard let text = String(data: headerData, encoding: .utf8) else { return false }
+            guard let text = String(data: headerData, encoding: .utf8) ?? String(data: headerData, encoding: .isoLatin1) else { return false }
             let lines = text.components(separatedBy: "\r\n")
             guard let statusLine = lines.first else { return false }
             let parts = statusLine.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
