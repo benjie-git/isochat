@@ -31,7 +31,8 @@ workspace layer.
 | `AppIcon-square.svg`, `scripts/render-icon.sh` | Full-bleed square iOS icon source (opaque, no rounded corners) and renderer to `AppIcon.png` |
 | `scripts/build.sh` | Syncs web assets, runs XcodeGen, builds for the Simulator |
 | `scripts/run-sim.sh` | Builds, boots a Simulator, installs and launches |
-| `isochat/AppDelegate.swift`, `SceneDelegate.swift` | App/scene lifecycle |
+| `isochat/AppDelegate.swift`, `SceneDelegate.swift` | App/scene lifecycle and notification delegate setup |
+| `isochat/AgentNotifications.swift` | Local `UNUserNotificationCenter` notifications for cron sessions and tap-to-open-chat handling |
 | `isochat/LocalWebServer.swift` | `NWListener` loopback server for the bundled Web directory (stable origin for `localStorage`/IndexedDB) |
 | `isochat/WebViewController.swift` | WKWebView host, keyboard/safe-area layout, QuickLook, Files browser, external links |
 | `isochat/Bridge.swift` | `window.isochat` shim + trusted WKScriptMessageHandler IPC |
@@ -91,10 +92,24 @@ match the built app.
 
 ## What works
 
-- All 14 bridge methods used by the renderer: `chat`, `getKey`/`setKey`,
-  `listModels`/`listLocalModels`, `extractPdf`, `listTools`/`executeTool`/`cancelTool`,
+- All bridge methods used by the renderer: `chat`, `getKey`/`setKey`,
+  `getSearchKey`/`setSearchKey`, `listModels`/`listLocalModels`, `extractPdf`,
+  `listTools`/`executeTool`/`cancelTool`, `readWorkspaceText`,
   `getWorkspace`/`checkWorkspace`/`setWorkspace`/`openWorkspace`/`openWorkspaceFileUrl`,
-  `openExternal`, `appInfo`, `checkForUpdate`.
+  `openExternal`, `appInfo`, `checkForUpdate`, plus the agent-layer methods
+  (`readAgentDoc`/`writeAgentDoc`/`ensureAgentDocs`, `requestNotifications`,
+  `notify`, `takePendingNotification`, `onNotificationClick`).
+- Optional Agentic Mode (Settings): `AGENT.md` persona injection, `memory_*`
+  tools for the two-section `MEMORY.md` (`# Core Memories`, capped at 30 lines /
+  2,000 characters and injected into every session start, and `# Searchable
+  Memories`, searched with contextual multi-term results and read in narrow
+  section-aware windows), recurring and one-off `cron_*` schedule tools (one-off jobs are removed after they run, and jobs with no future occurrence are deleted), a built-in cron engine,
+  `notify_user` in scheduled sessions, and quiet threshold-based background
+  memory consolidation after memory writes (hidden maintenance session using
+  only memory tools, with a one-generation local backup). `AGENT.md` and `MEMORY.md` are hidden
+  from the regular file tools; agent docs are read/written atomically through
+  the workspace sandbox. On iOS the scheduler runs only while the app is active
+  (iOS suspends background apps); missed jobs run at most once on launch/resume.
 - Local inference server on `127.0.0.1:<port>` (HTTP allowed for loopback only).
 - Workspace tools: `list_files`, `read_file`, `file_info`, `file_diff`,
   `search_files`, `write_file`, `edit_file`, `patch_file`, `move_file`,
@@ -112,7 +127,7 @@ match the built app.
 
 ## Known gaps / next steps
 
-- All 16 tools are exposed. `check_syntax` runs the shared `lib/syntax.js`
+- 16 base tools plus 11 agent tools (when Agentic Mode is enabled). `check_syntax` runs the shared `lib/syntax.js`
   parsers in a lazily created Web Worker, bundled by `sync-web.mjs` into
   `Resources/Web/syntax-worker.js`; the renderer reads workspace text through
   the sandboxed `syntax:read-file` bridge method and posts it to the worker.
@@ -132,3 +147,24 @@ match the built app.
   the Brave Search API directly. Otherwise it falls back to Bing/DuckDuckGo
   scraping. The key is stored in Keychain and stripped on cross-origin
   redirects.
+
+## Background cron on iOS
+
+When Agentic Mode is enabled, the renderer sends the next due job time to
+`BackgroundCronManager` through the `syncCronSchedule` bridge call. The app
+registers two `BGTaskScheduler` tasks (`com.octopilot.isochat.cron.refresh` and
+`com.octopilot.isochat.cron.process`) and enables the `fetch` and `processing`
+background modes.
+
+When iOS wakes the app in the background, the manager reuses the foreground
+`WKWebView` if one exists, or creates a hidden `WKWebView` using the shared
+loopback server and the same renderer cron engine. No worker code is duplicated
+in Swift: the renderer's `__isochatBackgroundWake` hook runs the normal
+scheduler, catch-up, tool loop, chat persistence, and notifications. A local
+storage lease prevents two web views from firing the same job concurrently, and
+the background task stays alive while due sessions are still streaming.
+
+Limitations are imposed by iOS: background task timing is opportunistic (the
+system decides when to wake the app), force-quitting the app prevents runs, and
+long sessions may be suspended when the background time budget expires. The
+app still runs catch-up once per missed job the next time it is woken or opened.

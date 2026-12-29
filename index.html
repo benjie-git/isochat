@@ -188,6 +188,12 @@
     .chat-list::-webkit-scrollbar-thumb { border-radius: 6px; background: rgba(255, 255, 255, 0.12); }
     .chat-empty { padding: 18px 10px; font-size: 12.5px; line-height: 1.6; color: #77766f; }
     .chat-group-label { padding: 14px 10px 6px; font-size: 10px; font-weight: 600; letter-spacing: 0.11em; text-transform: uppercase; color: #707069; }
+    .cron-section { margin-top: 8px; padding-top: 2px; border-top: 1px solid rgba(255, 255, 255, 0.07); }
+    .cron-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: 12px 10px 6px; border: 0; background: transparent; color: #707069; font: inherit; font-size: 10px; font-weight: 600; letter-spacing: 0.11em; text-transform: uppercase; text-align: left; cursor: pointer; }
+    .cron-toggle:hover { color: #b9b5ab; }
+    .cron-toggle > svg { flex: none; width: 12px; height: 12px; transition: transform 0.12s ease; }
+    .cron-toggle[aria-expanded="true"] > svg { transform: rotate(90deg); }
+    .cron-count { margin-left: auto; font-variant-numeric: tabular-nums; opacity: 0.8; }
     .chat-item { position: relative; display: flex; align-items: center; gap: 2px; margin-bottom: 2px; border-radius: 10px; }
     .chat-item:hover { background: rgba(255, 255, 255, 0.055); }
     .chat-item.active { background: rgba(255, 255, 255, 0.095); }
@@ -270,10 +276,10 @@
       display: flex;
       flex: 1 1 0;
       align-items: center;
-      justify-content: center;
+      justify-content: flex-start;
       gap: 8px;
       min-width: 0;
-      padding: 10px 8px;
+      padding: 10px 12px;
       border: 0;
       border-radius: 11px;
       background: transparent;
@@ -285,6 +291,11 @@
     .side-settings:hover { background: rgba(255, 255, 255, 0.065); color: #fff; }
     .side-settings .btn-icon { width: 17px; height: 17px; color: #9a988f; }
     .side-settings:hover .btn-icon { color: #fff; }
+    .sidebar-agent { padding-top: 6px; }
+    .sidebar-agent[hidden] { display: none; }
+    .sidebar-cron-btn { flex: none; justify-content: flex-start; width: 100%; padding: 10px 12px; }
+    .sidebar-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: auto; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 1; }
+    .sidebar-badge[hidden] { display: none; }
 
     .sidebar-scrim { display: none; }
 
@@ -319,6 +330,7 @@
       gap: 12px;
       height: 66px;
       padding: 0 22px;
+      border-bottom: 1px solid var(--line);
       -webkit-app-region: drag;
       user-select: none;
     }
@@ -372,7 +384,7 @@
     }
     .model-picker:hover { border-color: var(--line-strong); background: #fff; }
     .model-picker:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 90, 47, 0.1); }
-    .model-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .model-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted-2); }
     .model-picker select {
       max-width: 198px;
       padding: 0 19px 0 0;
@@ -462,13 +474,14 @@
     .setup-text span { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 
     /* ---------- Messages ---------- */
+    .messages:focus { outline: none; }
     .messages {
       display: flex;
       flex-direction: column;
       gap: 30px;
       width: 100%;
       margin: 0 auto;
-      padding: 26px 30px 34px;
+      padding: 22px 30px 34px;
     }
     .msg { display: flex; width: 100%; animation: msg-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; content-visibility: auto; contain-intrinsic-size: auto 120px; }
     .msg.is-latest { content-visibility: visible; }
@@ -482,12 +495,12 @@
       max-width: min(80%, 640px);
       padding: 11px 16px 12px;
       border-radius: 20px 20px 7px 20px;
-      background: #1c1d19;
+      background: #343530;
       color: #f6f3ec;
-      box-shadow: 0 10px 26px -16px rgba(28, 29, 25, 0.55);
+      box-shadow: 0 10px 24px -18px rgba(28, 29, 25, 0.38);
     }
     .user-text { font-size: 14.5px; line-height: 1.58; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .msg.user.pending .bubble { background: #3c3d37; box-shadow: none; opacity: 0.92; }
+    .msg.user.pending .bubble { background: #45463f; box-shadow: none; opacity: 0.92; }
     .pending-label { display: inline-flex; align-items: center; gap: 6px; color: rgba(246, 243, 236, 0.62); font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; }
     .pending-label::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: chat-live-pulse 1.2s ease-in-out infinite; }
     .user-attachments { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -521,6 +534,7 @@
       user-select: none;
     }
     .reasoning summary::-webkit-details-marker { display: none; }
+    .reasoning summary > * { pointer-events: none; }
     .reasoning summary:hover { color: var(--ink-2); }
     .reasoning summary .r-spark, .reasoning summary .r-chev { display: inline-flex; flex: none; width: 13px; height: 13px; }
     .reasoning summary .r-spark { color: var(--accent); }
@@ -539,14 +553,10 @@
       overflow-wrap: anywhere;
     }
     .reasoning.streaming summary .r-label {
-      background: linear-gradient(90deg, var(--muted) 0%, var(--ink) 48%, var(--muted) 100%);
-      background-size: 200% 100%;
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-      animation: shimmer 1.5s linear infinite;
+      color: var(--ink-2);
+      animation: reasoning-pulse 1.5s ease-in-out infinite;
     }
-    @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+    @keyframes reasoning-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
 
     .tool-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; white-space: normal; }
     .tool-card { border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.55); overflow: hidden; }
@@ -569,7 +579,7 @@
     .tool-card.preparing > summary:hover { background: transparent; }
     .tool-card > summary > * { pointer-events: none; }
     .tool-card .tc-name { flex: none; font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--ink); }
-    .tool-card .tc-arg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-family: var(--mono); font-size: 11px; }
+    .tool-card .tc-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; }
     .tool-card .tc-status { flex: none; color: var(--muted); font-size: 10.5px; font-weight: 600; }
     .tool-card.running .tc-status, .tool-card.preparing .tc-status { color: var(--accent-ink); }
     .tool-card.error .tc-status { color: var(--red); }
@@ -1001,8 +1011,6 @@
     .check-row input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
     .check-label { display: block; color: var(--ink-2); font-size: 12.5px; font-weight: 600; }
     .check-row .field-help { display: block; margin-top: 1px; }
-    .file-options { margin-left: 25px; padding-left: 11px; border-left: 2px solid var(--line); transition: opacity 0.12s ease; }
-    .file-options.disabled { opacity: 0.45; }
     .workspace-row { display: flex; align-items: center; gap: 8px; }
     .workspace-row input { flex: 1; min-width: 0; }
     .workspace-open-btn { flex: none; height: 42px; padding: 0 12px; font-size: 12.5px; white-space: nowrap; }
@@ -1062,6 +1070,25 @@
     .skill-card-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 5px; max-width: 40%; }
     .skill-card-actions .btn { height: 27px; padding: 0 8px; font-size: 11.5px; border-radius: 7px; }
     .skill-card-actions .btn-danger-ghost { color: #a04430; }
+
+    /* ---------- Scheduled jobs viewer ---------- */
+    .cron-modal-card { width: min(620px, 100%); }
+    #cronEditor[hidden], #cronListView[hidden] { display: none; }
+    .cron-list { display: flex; flex-direction: column; gap: 9px; }
+    .cron-empty { margin: 0; padding: 14px 13px; border: 1px dashed var(--line-strong); border-radius: 13px; color: var(--muted); font-size: 12.5px; line-height: 1.5; text-align: center; }
+    .cron-card { display: flex; align-items: flex-start; gap: 12px; padding: 12px 13px; border: 1px solid var(--line); border-radius: 13px; background: #fff; }
+    .cron-card-main { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
+    .cron-card-top { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+    .cron-card-name { color: var(--ink); font-size: 13.5px; font-weight: 650; overflow-wrap: anywhere; }
+    .cron-badge { padding: 1px 7px; border-radius: 999px; background: #f1eee7; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; }
+    .cron-badge.enabled { background: var(--accent-soft); color: var(--accent-ink); }
+    .cron-card-meta { color: var(--muted); font-size: 11.5px; line-height: 1.45; overflow-wrap: anywhere; }
+    .cron-card-meta strong { color: var(--ink-2); font-weight: 600; }
+    .cron-card-prompt { margin-top: 2px; color: var(--ink-2); font-size: 11.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .cron-card-actions { display: flex; flex: none; gap: 5px; }
+    .cron-card-actions .btn { height: 27px; padding: 0 9px; font-size: 11.5px; border-radius: 7px; }
+    .field input[type="datetime-local"] { width: 100%; height: 42px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 11px; outline: 0; background: #fff; color: var(--ink); font: inherit; font-size: 14px; }
+    .field input[type="datetime-local"]:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 90, 47, 0.12); }
 
     /* ---------- Popover menu ---------- */
     .popover-menu { position: fixed; z-index: 100; display: flex; flex-direction: column; min-width: 150px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: var(--shadow-md); animation: menu-in 0.12s ease both; }
@@ -1162,6 +1189,14 @@
       </div>
       <nav class="chat-list" id="chatList" aria-label="Saved chats"></nav>
 
+      <div class="sidebar-agent" id="sidebarAgent" hidden>
+        <button type="button" class="side-settings sidebar-cron-btn" id="sidebarCronBtn" title="Manage scheduled jobs">
+          <span class="btn-icon" data-icon="clock"></span>
+          <span>Scheduled jobs</span>
+          <span class="sidebar-badge" id="sidebarCronBadge" hidden>0</span>
+        </button>
+      </div>
+
       <div class="sidebar-foot">
         <button type="button" class="side-settings" id="settingsBtnSide" title="Open settings">
           <span class="btn-icon" data-icon="sliders"></span>
@@ -1221,7 +1256,7 @@
 
           </div>
         </div>
-        <div class="messages" id="messages"></div>
+        <div class="messages" id="messages" tabindex="-1"></div>
       </section>
 
       <button type="button" class="jump-btn" id="jumpBtn" aria-label="Jump to the latest message" title="Jump to the latest message">
@@ -1317,17 +1352,13 @@
                 <span class="field-help">Adds list, read, search, attach, write, edit, patch, and move tools restricted to the workspace folder below. Enables web_download when Web Search is also on.</span>
               </span>
             </label>
-            <div class="file-options" id="fileOptions">
-              <div class="field">
-                <span class="field-label">Workspace folder</span>
-                <span class="workspace-row">
-                  <input type="text" id="workspacePathInput" placeholder="~/Documents/isochat" autocomplete="off" spellcheck="false">
-                  <button type="button" class="btn btn-ghost workspace-open-btn" id="openWorkspaceBtn" title="Open the workspace folder in Finder">Open in Finder</button>
-                </span>
-                <span class="workspace-hint" id="workspaceHint" hidden></span>
-                <span class="field-help">File tools can only access files inside this folder. Use ~ for your home directory. The folder is created if it doesn’t exist.</span>
-              </div>
-            </div>
+            <label class="check-row">
+              <input type="checkbox" id="agentEnabledInput">
+              <span>
+                <span class="check-label">Enable Agentic Mode</span>
+                <span class="field-help">Adds AGENT.md persona injection, memory_* tools for MEMORY.md (Core Memories injected each session, Searchable Memories on demand), and cron_* tools with a built-in local scheduler. Scheduled sessions start fresh, run only while isochat is open and the computer is awake (on iOS, while the app is active), and use your API credits. Agentic Mode may occasionally run a quiet background memory-consolidation pass after memory writes, also using API credits, and keeps a one-generation local backup. AGENT.md and MEMORY.md are hidden from the regular file tools.</span>
+              </span>
+            </label>
           </div>
 
           <details class="advanced" id="advancedDetails">
@@ -1335,6 +1366,15 @@
               <span class="adv-chev" data-icon="chevronRight"></span>
               <span>Advanced</span>
             </summary>
+            <div class="field">
+              <span class="field-label">Workspace folder</span>
+              <span class="workspace-row">
+                <input type="text" id="workspacePathInput" placeholder="~/Documents/isochat" autocomplete="off" spellcheck="false">
+                <button type="button" class="btn btn-ghost workspace-open-btn" id="openWorkspaceBtn" title="Open the workspace folder in Finder">Open in Finder</button>
+              </span>
+              <span class="workspace-hint" id="workspaceHint" hidden></span>
+              <span class="field-help">File tools can only access files inside this folder. Use ~ for your home directory. The folder is created if it doesn’t exist.</span>
+            </div>
             <label class="field">
               <span class="field-label">API base URL</span>
               <input type="url" id="apiBaseInput" placeholder="https://api.isoquant.ai/v1" autocomplete="off" spellcheck="false">
@@ -1373,6 +1413,81 @@
           <button type="submit" class="btn btn-primary" id="saveSettingsBtn" title="Save settings">Save changes</button>
         </div>
       </form>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="cronDialog" aria-labelledby="cronTitle">
+    <div class="modal-shell">
+      <div class="modal-card cron-modal-card">
+        <div class="modal-head">
+          <div>
+            <p class="modal-kicker">Agentic Mode</p>
+            <h2 id="cronTitle">Scheduled jobs</h2>
+          </div>
+          <button type="button" class="modal-close" id="closeCronBtn" aria-label="Close scheduled jobs" title="Close scheduled jobs">
+            <span class="btn-icon" data-icon="x"></span>
+          </button>
+        </div>
+
+        <div id="cronListView">
+          <div class="modal-body">
+            <p class="field-help">Jobs fire in the device’s current local time zone and start a fresh session. Scheduled sessions run only while isochat is open and the computer is awake (on iOS, while the app is active or during a background refresh). All times below are local.</p>
+            <div class="cron-list" id="cronList"></div>
+          </div>
+          <div class="modal-foot">
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-primary" id="newCronBtn" title="Create a new scheduled job">New job</button>
+            <button type="button" class="btn btn-ghost" id="closeCronFootBtn" title="Close scheduled jobs">Done</button>
+          </div>
+        </div>
+
+        <form id="cronEditor" hidden novalidate>
+          <div class="modal-body">
+            <input type="hidden" id="cronEditId">
+            <label class="field">
+              <span class="field-label">Name</span>
+              <input type="text" id="cronNameInput" maxlength="80" placeholder="e.g. Morning release check" autocomplete="off" spellcheck="false">
+              <span class="field-help">Shown in the sidebar for sessions created by this job.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Timing</span>
+              <select id="cronTimingTypeInput">
+                <option value="recurring">Recurring schedule</option>
+                <option value="once">One-off</option>
+              </select>
+            </label>
+            <label class="field" id="cronScheduleField">
+              <span class="field-label">Cron schedule</span>
+              <input type="text" id="cronScheduleInput" placeholder="0 8 * * *" autocomplete="off" autocapitalize="off" spellcheck="false">
+              <span class="field-help">Standard 5-field cron in local time (minute hour day-of-month month day-of-week), or @hourly, @daily, @weekly, @monthly, @yearly. Example: <code>0 8 * * *</code> runs every day at 8:00 AM.</span>
+            </label>
+            <label class="field" id="cronRunAtField" hidden>
+              <span class="field-label">Run once at</span>
+              <input type="datetime-local" id="cronRunAtInput">
+              <span class="field-help">Uses the device’s local time zone. One-off jobs are removed after they run.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Prompt</span>
+              <textarea id="cronPromptInput" rows="9" maxlength="8000" placeholder="What should the agent do when this job fires? Include what to check, what counts as noteworthy, and whether to notify you."></textarea>
+              <span class="field-help">Each run starts a fresh session. The job prompt should be self-contained; memory is available through memory_* tools.</span>
+            </label>
+            <label class="check-row">
+              <input type="checkbox" id="cronEnabledInput">
+              <span>
+                <span class="check-label">Enabled</span>
+                <span class="field-help">Paused jobs keep their timing and prompt but do not run.</span>
+              </span>
+            </label>
+            <p class="settings-error" id="cronEditorError" role="alert" hidden></p>
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn btn-danger-ghost" id="deleteCronBtn" title="Delete this scheduled job" hidden>Delete</button>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-ghost" id="cancelCronEditBtn" title="Cancel editing and return to scheduled jobs">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="saveCronBtn" title="Save this scheduled job">Save job</button>
+          </div>
+        </form>
+      </div>
     </div>
   </dialog>
 
@@ -1480,6 +1595,7 @@
   <script src="lib/shared.js"></script>
   <script src="lib/compaction.js"></script>
   <script src="lib/sanitize.js"></script>
+  <script src="lib/agent.js"></script>
   <script src="lib/tokens.js"></script>
   <script src="node_modules/@highlightjs/cdn-assets/highlight.min.js"></script>
   <script src="lib/markdown.js"></script>
@@ -1494,6 +1610,7 @@
       const SANITIZE = window.ISOCHAT_SANITIZE;
       const TOKENS = window.ISOCHAT_TOKENS;
       const MARKDOWN = window.ISOCHAT_MARKDOWN;
+      const AGENT = window.ISOCHAT_AGENT;
       const DEFAULT_API_BASE = SHARED.DEFAULT_API_BASE;
       const DEFAULT_SOFT_MAX_TOKENS = 200000;
       const MIN_SOFT_MAX_TOKENS = 8000;
@@ -1516,6 +1633,17 @@
       const MAX_TEXT_BYTES = 256 * 1024;
       const MAX_PDF_BYTES = 25 * 1024 * 1024;
       const SETTINGS_KEY = 'isochat.settings.v1';
+      const CRON_JOBS_KEY = 'isochat.agent.cron.v1';
+      const CRON_TZ_KEY = 'isochat.agent.cronTz.v1';
+      const CRON_SIDEBAR_KEY = 'isochat.agent.cronSidebarExpanded.v1';
+      const CRON_TICK_MS = 15000;
+      const CRON_MAX_CONCURRENT = 2;
+      const CRON_LEASE_KEY = 'isochat.agent.cron.lease.v1';
+      const CRON_LEASE_MS = 45000;
+      const MEMORY_META_KEY = 'isochat.agent.memory.meta.v1';
+      const MEMORY_BACKUP_KEY = 'isochat.agent.memory.backup.v1';
+      const MEMORY_CLEANUP_DEBOUNCE_MS = 15000;
+      const MEMORY_CLEANUP_RETRY_MS = 60 * 60 * 1000;
       const SKILLS_KEY = 'isochat.skills.v1';
       const SKILLS_SEEDED_KEY = 'isochat.skills.seeded.v1';
       const NEW_CHAT_DRAFT_KEY = 'isochat.newChatDraft.v1';
@@ -1677,6 +1805,7 @@
         undo: svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
         wrench: svg('<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>'),
         folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'),
+        clock: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
       };
 
       // ---------------------------------------------------------------------
@@ -1708,7 +1837,7 @@
         workspaceBtn: $('#workspaceBtn'),
         webEnabledInput: $('#webEnabledInput'),
         fileEnabledInput: $('#fileEnabledInput'),
-        fileOptions: $('#fileOptions'),
+        agentEnabledInput: $('#agentEnabledInput'),
         workspacePathInput: $('#workspacePathInput'),
         workspaceHint: $('#workspaceHint'),
         openWorkspaceBtn: $('#openWorkspaceBtn'),
@@ -1745,6 +1874,29 @@
         settingsVersion: $('#settingsVersion'),
         checkUpdatesBtn: $('#checkUpdatesBtn'),
         clearChatsBtn: $('#clearChatsBtn'),
+        sidebarAgent: $('#sidebarAgent'),
+        sidebarCronBtn: $('#sidebarCronBtn'),
+        sidebarCronBadge: $('#sidebarCronBadge'),
+        cronDialog: $('#cronDialog'),
+        closeCronBtn: $('#closeCronBtn'),
+        cronListView: $('#cronListView'),
+        cronList: $('#cronList'),
+        newCronBtn: $('#newCronBtn'),
+        closeCronFootBtn: $('#closeCronFootBtn'),
+        cronEditor: $('#cronEditor'),
+        cronEditId: $('#cronEditId'),
+        cronNameInput: $('#cronNameInput'),
+        cronTimingTypeInput: $('#cronTimingTypeInput'),
+        cronScheduleField: $('#cronScheduleField'),
+        cronScheduleInput: $('#cronScheduleInput'),
+        cronRunAtField: $('#cronRunAtField'),
+        cronRunAtInput: $('#cronRunAtInput'),
+        cronPromptInput: $('#cronPromptInput'),
+        cronEnabledInput: $('#cronEnabledInput'),
+        cronEditorError: $('#cronEditorError'),
+        deleteCronBtn: $('#deleteCronBtn'),
+        cancelCronEditBtn: $('#cancelCronEditBtn'),
+        saveCronBtn: $('#saveCronBtn'),
         skillsDialog: $('#skillsDialog'),
         closeSkillsBtn: $('#closeSkillsBtn'),
         skillsListView: $('#skillsListView'),
@@ -1830,7 +1982,13 @@
           reasoningBlocksOpen: false,
           webEnabled: true,
           fileEnabled: true,
+          agentEnabled: false,
         },
+        agentDoc: '',
+        memoryExcerpt: '',
+        memoryMeta: { lastCleanupAt: 0, additionsSinceCleanup: 0, lastError: '' },
+        cronJobs: [],
+        cronSidebarExpanded: false,
         toolDefinitions: [],
         workspacePath: '',
         deviceInfo: null,
@@ -1851,6 +2009,39 @@
       };
 
       let pinnedToBottom = true;
+      let appForeground = !document.hidden;
+      const pendingBackgroundResumes = new Map();
+      let backgroundResumeScheduled = false;
+      let transcriptPointerActive = false;
+      let transcriptInteractionUntil = 0;
+      let transcriptInteractionTimer = 0;
+      let lastUserTranscriptScrollAt = 0;
+      let deferredPaintTimer = 0;
+      function transcriptInteractionActive() {
+        return transcriptPointerActive || performance.now() < transcriptInteractionUntil;
+      }
+      function transcriptScrolling() {
+        return performance.now() - lastUserTranscriptScrollAt < 160;
+      }
+      function beginTranscriptInteraction() {
+        transcriptPointerActive = true;
+        transcriptInteractionUntil = performance.now() + 1000;
+        if (transcriptInteractionTimer) {
+          clearTimeout(transcriptInteractionTimer);
+          transcriptInteractionTimer = 0;
+        }
+      }
+      function endTranscriptInteraction() {
+        transcriptPointerActive = false;
+        transcriptInteractionUntil = performance.now() + 350;
+        if (transcriptInteractionTimer) clearTimeout(transcriptInteractionTimer);
+        // Let the click/toggle from the tap finish before resuming auto-scroll.
+        transcriptInteractionTimer = setTimeout(() => {
+          transcriptInteractionTimer = 0;
+          if (transcriptPointerActive || !pinnedToBottom || activeChat() !== state.activeChatId) return;
+          setChatScrollTop(els.chatScroll.scrollHeight);
+        }, 380);
+      }
       let programmaticScrollTops = [];
       let lastChatScrollTop = 0;
       let lastChatScrollHeight = 0;
@@ -1861,6 +2052,19 @@
       let renderWindowStartIndex = 0;
       let scrollLoadQueued = false;
       let scrollSettleRun = 0;
+      let cronTimer = null;
+      let memoryCleanupTimer = null;
+      let memoryCleanupRunning = false;
+      let memoryCleanupChatId = null;
+      let initCompleted = false;
+      const cronEngineOwnerId = `renderer-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      let cronTimezoneSignature = '';
+      let cronTickRunning = false;
+      let cronPruneInFlight = null;
+      let agentToolQueue = Promise.resolve();
+      const cronRunningJobs = new Set();
+      const cronQueuedJobs = [];
+      const cronQueuedSet = new Set();
 
       function activeChat() {
         return state.chats.find((chat) => chat.id === state.activeId) || null;
@@ -2248,6 +2452,323 @@
       }
 
       // ---------------------------------------------------------------------
+      // Scheduled jobs viewer
+      // ---------------------------------------------------------------------
+      function formatCronLocalTime(ms) {
+        const date = new Date(ms);
+        if (!Number.isFinite(date.getTime())) return '';
+        return date.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      }
+
+      function toDateTimeLocalValue(ms) {
+        const date = new Date(ms);
+        if (!Number.isFinite(date.getTime())) return '';
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+      }
+
+      function defaultOneOffDateTimeValue() {
+        const date = new Date(Date.now() + 60 * 60 * 1000);
+        date.setSeconds(0, 0);
+        date.setMinutes(Math.ceil(date.getMinutes() / 5) * 5);
+        return toDateTimeLocalValue(date.getTime());
+      }
+
+      function cronTimingSummary(job) {
+        if (job.oneShot) return `One-off at ${formatCronLocalTime(job.runAt)}`;
+        return `Schedule: ${job.schedule}`;
+      }
+
+      function updateSidebarAgentUi() {
+        if (!els.sidebarAgent || !els.sidebarCronBtn) return;
+        const enabled = Boolean(state.settings.agentEnabled);
+        els.sidebarAgent.hidden = !enabled;
+        if (!enabled) return;
+        const count = state.cronJobs.length;
+        if (els.sidebarCronBadge) {
+          els.sidebarCronBadge.hidden = count === 0;
+          els.sidebarCronBadge.textContent = String(count);
+        }
+        const upcoming = state.cronJobs
+          .filter((job) => job && job.enabled !== false && Number.isFinite(job.nextRunAt))
+          .sort((a, b) => a.nextRunAt - b.nextRunAt);
+        let detail = 'No scheduled jobs yet';
+        if (upcoming.length) detail = `Next run: ${formatCronLocalTime(upcoming[0].nextRunAt)}`;
+        else if (count) detail = 'No enabled jobs scheduled';
+        els.sidebarCronBtn.title = `Manage scheduled jobs — ${detail}`;
+      }
+
+      function updateCronJobCount() {
+        updateSidebarAgentUi();
+      }
+
+      function renderCronList() {
+        if (!els.cronList) return;
+        els.cronList.textContent = '';
+        const jobs = state.cronJobs.slice().sort((a, b) => {
+          const aNext = a.enabled && Number.isFinite(a.nextRunAt) ? a.nextRunAt : Infinity;
+          const bNext = b.enabled && Number.isFinite(b.nextRunAt) ? b.nextRunAt : Infinity;
+          if (aNext !== bNext) return aNext - bNext;
+          return String(a.name || '').localeCompare(String(b.name || ''));
+        });
+        if (!jobs.length) {
+          const empty = document.createElement('p');
+          empty.className = 'cron-empty';
+          empty.textContent = 'No scheduled jobs yet. Create one here or ask the assistant to schedule something in chat.';
+          els.cronList.appendChild(empty);
+          return;
+        }
+        for (const job of jobs) {
+          const card = document.createElement('div');
+          card.className = 'cron-card';
+
+          const main = document.createElement('div');
+          main.className = 'cron-card-main';
+
+          const top = document.createElement('div');
+          top.className = 'cron-card-top';
+          const name = document.createElement('span');
+          name.className = 'cron-card-name';
+          name.textContent = job.name || 'Scheduled job';
+          const badge = document.createElement('span');
+          const running = job.lastStatus === 'running';
+          badge.className = `cron-badge${job.enabled && !running ? ' enabled' : ''}`;
+          badge.textContent = running ? 'Running' : job.enabled ? 'Enabled' : 'Paused';
+          top.append(name, badge);
+
+          const timing = document.createElement('div');
+          timing.className = 'cron-card-meta';
+          const timingLabel = document.createElement('strong');
+          timingLabel.textContent = 'Timing: ';
+          timing.append(timingLabel, document.createTextNode(cronTimingSummary(job)));
+
+          const next = document.createElement('div');
+          next.className = 'cron-card-meta';
+          const nextLabel = document.createElement('strong');
+          nextLabel.textContent = 'Next run: ';
+          const nextText = !job.enabled
+            ? 'Paused'
+            : job.oneShot
+              ? formatCronLocalTime(job.runAt)
+              : Number.isFinite(job.nextRunAt)
+                ? formatCronLocalTime(job.nextRunAt)
+                : 'Not scheduled';
+          next.append(nextLabel, document.createTextNode(nextText));
+
+          const last = document.createElement('div');
+          last.className = 'cron-card-meta';
+          const lastLabel = document.createElement('strong');
+          lastLabel.textContent = 'Last run: ';
+          let lastText = 'Never';
+          if (job.lastRunAt) {
+            lastText = `${formatCronLocalTime(job.lastRunAt)} — ${job.lastStatus || 'completed'}`;
+            if (job.lastError) lastText += ` (${job.lastError})`;
+          } else if (running) {
+            lastText = 'Running now';
+          }
+          last.append(lastLabel, document.createTextNode(lastText));
+
+          const prompt = document.createElement('div');
+          prompt.className = 'cron-card-prompt';
+          prompt.textContent = job.prompt || '';
+
+          main.append(top, timing, next, last, prompt);
+
+          const actions = document.createElement('div');
+          actions.className = 'cron-card-actions';
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.className = 'btn btn-ghost btn-sm';
+          edit.dataset.cronAction = 'edit';
+          edit.dataset.cronId = job.id;
+          edit.textContent = 'Edit';
+          edit.title = `Edit ${job.name || 'scheduled job'}`;
+          actions.appendChild(edit);
+
+          card.append(main, actions);
+          els.cronList.appendChild(card);
+        }
+      }
+
+      function showCronEditorError(message) {
+        if (!els.cronEditorError) return;
+        els.cronEditorError.textContent = message || '';
+        els.cronEditorError.hidden = !message;
+      }
+
+      function updateCronTimingFields() {
+        const once = els.cronTimingTypeInput.value === 'once';
+        els.cronScheduleField.hidden = once;
+        els.cronRunAtField.hidden = !once;
+      }
+
+      function openCronEditor(job = null) {
+        if (!els.cronEditor) return;
+        els.cronListView.hidden = true;
+        els.cronEditor.hidden = false;
+        showCronEditorError('');
+        const source = job || null;
+        const oneShot = Boolean(source && source.oneShot);
+        els.cronEditId.value = source ? source.id : '';
+        els.cronNameInput.value = source ? source.name || '' : '';
+        els.cronTimingTypeInput.value = oneShot ? 'once' : 'recurring';
+        els.cronScheduleInput.value = source && !source.oneShot ? source.schedule || '' : '';
+        els.cronRunAtInput.value = source && source.oneShot
+          ? toDateTimeLocalValue(source.runAt)
+          : defaultOneOffDateTimeValue();
+        els.cronPromptInput.value = source ? source.prompt || '' : '';
+        els.cronEnabledInput.checked = source ? source.enabled !== false : true;
+        els.deleteCronBtn.hidden = !source;
+        updateCronTimingFields();
+        setTimeout(() => els.cronNameInput.focus(), 20);
+      }
+
+      function closeCronEditor() {
+        showCronEditorError('');
+        els.cronEditor.hidden = true;
+        els.cronListView.hidden = false;
+        renderCronList();
+      }
+
+      function openCronDialog() {
+        if (!els.cronDialog) return;
+        closeChatMenu();
+        closeSidebar();
+        closeCronEditor();
+        updateCronJobCount();
+        if (!els.cronDialog.open) els.cronDialog.showModal();
+      }
+
+      function closeCronDialog() {
+        if (els.cronDialog && els.cronDialog.open) els.cronDialog.close();
+      }
+
+      function handleCronEditorSubmit(event) {
+        event.preventDefault();
+        showCronEditorError('');
+        const name = clampText(els.cronNameInput.value, AGENT.MAX_CRON_NAME_CHARS);
+        const prompt = els.cronPromptInput.value.trim();
+        const timing = els.cronTimingTypeInput.value === 'once' ? 'once' : 'recurring';
+        const enabled = els.cronEnabledInput.checked;
+        const editId = els.cronEditId.value;
+        const existing = editId ? state.cronJobs.find((job) => job.id === editId) : null;
+        if (editId && !existing) {
+          showCronEditorError('That scheduled job no longer exists.');
+          return;
+        }
+        if (!name) {
+          showCronEditorError('Give the job a name.');
+          els.cronNameInput.focus();
+          return;
+        }
+        if (!prompt) {
+          showCronEditorError('Add a prompt describing what the job should do.');
+          els.cronPromptInput.focus();
+          return;
+        }
+        if (prompt.length > AGENT.MAX_CRON_PROMPT_CHARS) {
+          showCronEditorError(`Keep the prompt under ${AGENT.MAX_CRON_PROMPT_CHARS} characters.`);
+          els.cronPromptInput.focus();
+          return;
+        }
+        if (!existing && state.cronJobs.length >= AGENT.MAX_CRON_JOBS) {
+          showCronEditorError(`You can have up to ${AGENT.MAX_CRON_JOBS} scheduled jobs. Delete one first.`);
+          return;
+        }
+        const now = Date.now();
+        let timingFields;
+        if (timing === 'once') {
+          const raw = els.cronRunAtInput.value;
+          if (!raw) {
+            showCronEditorError('Choose when this one-off job should run.');
+            els.cronRunAtInput.focus();
+            return;
+          }
+          const runAt = new Date(raw).getTime();
+          if (!Number.isFinite(runAt)) {
+            showCronEditorError('Choose a valid date and time.');
+            els.cronRunAtInput.focus();
+            return;
+          }
+          if (runAt <= now) {
+            showCronEditorError('The run time must be in the future.');
+            els.cronRunAtInput.focus();
+            return;
+          }
+          timingFields = { oneShot: true, schedule: '', runAt, nextRunAt: enabled ? runAt : null };
+        } else {
+          const schedule = els.cronScheduleInput.value.trim();
+          if (!schedule) {
+            showCronEditorError('Enter a cron schedule, for example 0 8 * * *.');
+            els.cronScheduleInput.focus();
+            return;
+          }
+          let parsed;
+          try {
+            parsed = AGENT.parseCronExpression(schedule);
+          } catch (error) {
+            showCronEditorError(error && error.message ? error.message : 'Invalid cron schedule.');
+            els.cronScheduleInput.focus();
+            return;
+          }
+          const nextRunAt = enabled ? AGENT.nextCronOccurrence(parsed, now) : null;
+          if (enabled && !nextRunAt) {
+            showCronEditorError('That schedule has no upcoming run.');
+            els.cronScheduleInput.focus();
+            return;
+          }
+          timingFields = { oneShot: false, schedule, nextRunAt };
+        }
+
+        const backup = existing ? { ...existing } : null;
+        let created = null;
+        if (existing) {
+          Object.assign(existing, {
+            name,
+            prompt,
+            enabled,
+            updatedAt: now,
+            ...timingFields,
+          });
+          if (!timingFields.oneShot) delete existing.runAt;
+        } else {
+          created = {
+            id: uid('cron'),
+            name,
+            prompt,
+            enabled,
+            createdAt: now,
+            updatedAt: now,
+            ...timingFields,
+          };
+          state.cronJobs.push(created);
+        }
+        if (!saveCronJobs()) {
+          if (existing && backup) {
+            Object.keys(existing).forEach((key) => delete existing[key]);
+            Object.assign(existing, backup);
+          } else if (created) {
+            state.cronJobs = state.cronJobs.filter((job) => job.id !== created.id);
+          }
+          showCronEditorError('Could not save the scheduled job. Try again.');
+          return;
+        }
+        closeCronEditor();
+        updateCronJobCount();
+        toast(existing ? 'Scheduled job updated.' : 'Scheduled job created.');
+      }
+
+      function deleteCronFromViewer(id) {
+        const job = state.cronJobs.find((item) => item.id === id);
+        if (!job) return;
+        if (!window.confirm(`Delete “${job.name || 'Scheduled job'}”? Future runs will stop; past sessions remain until retention removes them.`)) return;
+        removeCronJobsByIds([id]);
+        closeCronEditor();
+        updateCronJobCount();
+        toast('Scheduled job deleted.');
+      }
+
+      // ---------------------------------------------------------------------
       // Settings persistence (localStorage)
       // ---------------------------------------------------------------------
       function normalizeSoftMaxTokens(value) {
@@ -2277,6 +2798,7 @@
           reasoningBlocksOpen: raw.reasoningBlocksOpen === true,
           webEnabled: raw.webEnabled !== false,
           fileEnabled: raw.fileEnabled !== false,
+          agentEnabled: raw.agentEnabled === true,
         };
       }
 
@@ -2293,6 +2815,7 @@
             reasoningBlocksOpen: Boolean(state.settings.reasoningBlocksOpen),
             webEnabled: state.settings.webEnabled,
             fileEnabled: state.settings.fileEnabled,
+            agentEnabled: state.settings.agentEnabled,
           }));
         } catch {
           toast('Could not save settings locally.', 'error');
@@ -2328,6 +2851,7 @@
           const result = await bridge.listTools({
             allowFiles: state.settings.fileEnabled,
             allowWeb: state.settings.webEnabled,
+            allowAgent: state.settings.agentEnabled,
           });
           if (result && result.ok) {
             state.toolDefinitions = Array.isArray(result.definitions) ? result.definitions : [];
@@ -2338,6 +2862,956 @@
         } catch {
           state.toolDefinitions = [];
         }
+      }
+
+      // ---------------------------------------------------------------------
+      // Agent layer: AGENT.md persona, MEMORY.md tools, and the local cron engine
+      // ---------------------------------------------------------------------
+      function openNotificationChat(payload) {
+        const chatId = typeof payload === 'string' ? payload : (payload && payload.chatId) || '';
+        if (!chatId) return;
+        const chat = state.chats.find((item) => item.id === chatId);
+        if (!chat) {
+          toast('That scheduled session is no longer available.', 'error');
+          return;
+        }
+        if (chat.kind === 'cron' && !state.cronSidebarExpanded) {
+          state.cronSidebarExpanded = true;
+          saveCronSidebarPreference();
+        }
+        openChat(chatId);
+      }
+
+      async function consumePendingNotification() {
+        if (!bridge || typeof bridge.takePendingNotification !== 'function') return;
+        try {
+          const pending = await withTimeout(bridge.takePendingNotification(), 2000, null);
+          if (pending && pending.chatId) openNotificationChat(pending.chatId);
+        } catch {
+          // No pending notification.
+        }
+      }
+
+      function toolDefinitionsForChat(chat) {
+        const isCronChat = Boolean(chat && chat.kind === 'cron');
+        const isMaintenanceChat = Boolean(chat && chat.kind === 'memory-maintenance');
+        const agentEnabled = Boolean(state.settings.agentEnabled);
+        const maintenanceTools = new Set(['memory_read', 'memory_search', 'memory_replace', 'memory_write']);
+        return (Array.isArray(state.toolDefinitions) ? state.toolDefinitions : []).filter((tool) => {
+          const name = tool && tool.function && tool.function.name;
+          if (!name) return false;
+          if (isMaintenanceChat) return agentEnabled && maintenanceTools.has(name);
+          if (name === 'notify_user') return isCronChat && agentEnabled;
+          if (name.startsWith('cron_')) return !isCronChat && agentEnabled;
+          if (name.startsWith('memory_')) return agentEnabled;
+          return true;
+        });
+      }
+
+      function currentTimezoneSignature() {
+        try {
+          const now = new Date();
+          const zone = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').trim();
+          return `${zone}|${now.getTimezoneOffset()}`;
+        } catch {
+          return String(new Date().getTimezoneOffset());
+        }
+      }
+
+      function loadCronJobs() {
+        try {
+          state.cronJobs = AGENT.sanitizeCronJobs(JSON.parse(localStorage.getItem(CRON_JOBS_KEY) || '[]'));
+        } catch {
+          state.cronJobs = [];
+        }
+        try {
+          cronTimezoneSignature = localStorage.getItem(CRON_TZ_KEY) || '';
+        } catch {
+          cronTimezoneSignature = '';
+        }
+      }
+
+      function loadMemoryMeta() {
+        const fallback = { lastCleanupAt: 0, additionsSinceCleanup: 0, lastError: '' };
+        try {
+          const raw = JSON.parse(localStorage.getItem(MEMORY_META_KEY) || 'null');
+          if (!raw || typeof raw !== 'object') {
+            state.memoryMeta = fallback;
+            return;
+          }
+          state.memoryMeta = {
+            lastCleanupAt: Number.isFinite(Number(raw.lastCleanupAt)) && Number(raw.lastCleanupAt) > 0 ? Math.floor(Number(raw.lastCleanupAt)) : 0,
+            additionsSinceCleanup: Number.isFinite(Number(raw.additionsSinceCleanup)) && Number(raw.additionsSinceCleanup) > 0 ? Math.floor(Number(raw.additionsSinceCleanup)) : 0,
+            lastAttemptAt: Number.isFinite(Number(raw.lastAttemptAt)) && Number(raw.lastAttemptAt) > 0 ? Math.floor(Number(raw.lastAttemptAt)) : 0,
+            lastCleanupSize: Number.isFinite(Number(raw.lastCleanupSize)) && Number(raw.lastCleanupSize) > 0 ? Math.floor(Number(raw.lastCleanupSize)) : 0,
+            lastError: typeof raw.lastError === 'string' ? raw.lastError.slice(0, 1000) : '',
+          };
+        } catch {
+          state.memoryMeta = fallback;
+        }
+      }
+
+      function saveMemoryMeta() {
+        try {
+          localStorage.setItem(MEMORY_META_KEY, JSON.stringify(state.memoryMeta || {}));
+        } catch {
+          // Cleanup bookkeeping is best-effort.
+        }
+      }
+
+      function nextCronRunTime() {
+        let next = null;
+        for (const job of state.cronJobs) {
+          if (!job || !job.enabled) continue;
+          const at = Number(job.nextRunAt);
+          if (!Number.isFinite(at) || at <= 0) continue;
+          if (next === null || at < next) next = at;
+        }
+        return next;
+      }
+
+      function syncCronScheduleToNative() {
+        if (!bridge || typeof bridge.syncCronSchedule !== 'function') return;
+        const enabled = Boolean(state.settings && state.settings.agentEnabled);
+        const nextRunAt = enabled ? nextCronRunTime() : null;
+        try {
+          Promise.resolve(bridge.syncCronSchedule({
+            enabled,
+            nextRunAt: nextRunAt === null ? null : Math.floor(nextRunAt),
+          })).catch(() => {});
+        } catch {
+          // Native background scheduling is best-effort; the in-app engine still runs.
+        }
+      }
+
+      function saveCronJobs() {
+        try {
+          localStorage.setItem(CRON_JOBS_KEY, JSON.stringify(state.cronJobs));
+          syncCronScheduleToNative();
+          return true;
+        } catch {
+          toast('Could not save cron jobs locally.', 'error');
+          return false;
+        }
+      }
+
+      function acquireCronLease(now) {
+        try {
+          const raw = JSON.parse(localStorage.getItem(CRON_LEASE_KEY) || 'null');
+          if (raw && raw.owner && raw.owner !== cronEngineOwnerId && Number(raw.expiresAt) > now) return false;
+          localStorage.setItem(CRON_LEASE_KEY, JSON.stringify({
+            owner: cronEngineOwnerId,
+            expiresAt: now + CRON_LEASE_MS,
+          }));
+          return true;
+        } catch {
+          return true;
+        }
+      }
+
+      function releaseCronLease() {
+        try {
+          const raw = JSON.parse(localStorage.getItem(CRON_LEASE_KEY) || 'null');
+          if (raw && raw.owner === cronEngineOwnerId) localStorage.removeItem(CRON_LEASE_KEY);
+        } catch {
+          // Ignore localStorage errors.
+        }
+      }
+
+      // Remove jobs that will never run again (completed one-off jobs, or
+      // schedules with no future occurrence). Existing sessions are retained.
+      function removeCronJobsByIds(ids) {
+        const removeSet = new Set((Array.isArray(ids) ? ids : [ids]).filter(Boolean));
+        if (!removeSet.size) return [];
+        const removed = state.cronJobs.filter((job) => removeSet.has(job.id));
+        if (!removed.length) return [];
+        state.cronJobs = state.cronJobs.filter((job) => !removeSet.has(job.id));
+        for (const id of removeSet) {
+          cronQueuedSet.delete(id);
+          const queuedIndex = cronQueuedJobs.indexOf(id);
+          if (queuedIndex !== -1) cronQueuedJobs.splice(queuedIndex, 1);
+        }
+        saveCronJobs();
+        return removed;
+      }
+
+      function loadCronSidebarPreference() {
+        try {
+          state.cronSidebarExpanded = localStorage.getItem(CRON_SIDEBAR_KEY) === '1';
+        } catch {
+          state.cronSidebarExpanded = false;
+        }
+      }
+
+      function saveCronSidebarPreference() {
+        try {
+          localStorage.setItem(CRON_SIDEBAR_KEY, state.cronSidebarExpanded ? '1' : '0');
+        } catch {
+          // A failed UI preference save is harmless.
+        }
+      }
+
+      async function refreshAgentContext() {
+        if (!state.settings.agentEnabled) {
+          state.agentDoc = '';
+          state.memoryExcerpt = '';
+          return;
+        }
+        if (!bridge || typeof bridge.readAgentDoc !== 'function') {
+          state.agentDoc = '';
+          state.memoryExcerpt = '';
+          return;
+        }
+        try {
+          const [agentResult, memoryResult] = await Promise.all([
+            withTimeout(bridge.readAgentDoc(AGENT.AGENT_DOC_NAME), 2500, null),
+            withTimeout(bridge.readAgentDoc(AGENT.MEMORY_DOC_NAME), 2500, null),
+          ]);
+          state.agentDoc = agentResult && agentResult.ok && agentResult.exists && typeof agentResult.content === 'string'
+            ? AGENT.cleanAgentDoc(agentResult.content)
+            : '';
+          const memoryContent = memoryResult && memoryResult.ok && memoryResult.exists && typeof memoryResult.content === 'string'
+            ? memoryResult.content
+            : '';
+          state.memoryExcerpt = memoryContent ? AGENT.memoryCoreExcerpt(memoryContent) : '';
+        } catch {
+          state.agentDoc = '';
+          state.memoryExcerpt = '';
+        }
+      }
+
+      async function ensureAgentDocsInWorkspace() {
+        if (!state.settings.agentEnabled) return { ok: true };
+        if (!bridge || typeof bridge.ensureAgentDocs !== 'function') {
+          return { ok: false, error: 'Agent documents are unavailable.' };
+        }
+        try {
+          const result = await withTimeout(bridge.ensureAgentDocs({
+            agentTemplate: AGENT.DEFAULT_AGENT_DOC,
+            memoryTemplate: AGENT.DEFAULT_MEMORY_DOC,
+          }), 4000, null);
+          if (!result || !result.ok) {
+            return { ok: false, error: (result && result.error) || 'Could not prepare AGENT.md and MEMORY.md.' };
+          }
+          return result;
+        } catch (error) {
+          return { ok: false, error: (error && error.message) || 'Could not prepare AGENT.md and MEMORY.md.' };
+        }
+      }
+
+      function startCronEngine() {
+        if (cronTimer) return;
+        cronTimer = setInterval(() => {
+          tickCronEngine().catch(() => {});
+        }, CRON_TICK_MS);
+      }
+
+      function stopCronEngine() {
+        if (cronTimer) clearInterval(cronTimer);
+        cronTimer = null;
+        cronQueuedJobs.length = 0;
+        cronQueuedSet.clear();
+        releaseCronLease();
+        syncCronScheduleToNative();
+      }
+
+      async function prepareAgenticMode({ catchUp = false } = {}) {
+        if (!state.settings.agentEnabled) return;
+        const prepared = await ensureAgentDocsInWorkspace();
+        if (!prepared.ok) toast(prepared.error || 'Could not prepare AGENT.md and MEMORY.md.', 'error');
+        await refreshAgentContext();
+        startCronEngine();
+        syncCronScheduleToNative();
+        scheduleMemoryCleanupCheck(3000);
+        if (catchUp) await tickCronEngine({ catchUp: true });
+      }
+
+      async function tickCronEngine({ catchUp = false } = {}) {
+        if (!state.settings.agentEnabled || !bridge) return;
+        if (cronTickRunning) return;
+        cronTickRunning = true;
+        try {
+          const now = Date.now();
+          // Only one renderer (foreground or hidden background runner) may fire
+          // jobs at a time; both web views share localStorage on the same origin.
+          if (!acquireCronLease(now)) return;
+          let changed = false;
+          const tzSignature = currentTimezoneSignature();
+          if (!cronTimezoneSignature) {
+            cronTimezoneSignature = tzSignature;
+            try { localStorage.setItem(CRON_TZ_KEY, tzSignature); } catch { /* ignore */ }
+          } else if (cronTimezoneSignature !== tzSignature) {
+            // The device time zone or DST offset changed: recompute future runs
+            // so "every morning at 8" stays at 8 in the new local time.
+            cronTimezoneSignature = tzSignature;
+            try { localStorage.setItem(CRON_TZ_KEY, tzSignature); } catch { /* ignore */ }
+            const removeIds = [];
+            for (const job of state.cronJobs) {
+              if (!job.enabled) { job.nextRunAt = null; continue; }
+              if (job.oneShot) {
+                if (!Number.isFinite(job.runAt) || job.runAt <= 0) removeIds.push(job.id);
+                else job.nextRunAt = job.runAt;
+                continue;
+              }
+              try {
+                job.nextRunAt = AGENT.nextCronOccurrence(job.schedule, now);
+              } catch {
+                job.nextRunAt = null;
+              }
+              if (!job.nextRunAt) removeIds.push(job.id);
+            }
+            if (removeIds.length) removeCronJobsByIds(removeIds);
+            changed = true;
+          }
+          const removeIds = [];
+          for (const job of state.cronJobs) {
+            if (!job.enabled) continue;
+            if (job.oneShot) {
+              if (!Number.isFinite(job.runAt) || job.runAt <= 0) {
+                removeIds.push(job.id);
+                continue;
+              }
+              if (!Number.isFinite(job.nextRunAt) || job.nextRunAt <= 0) {
+                job.nextRunAt = job.runAt;
+                changed = true;
+              }
+            } else if (!Number.isFinite(job.nextRunAt) || job.nextRunAt <= 0) {
+              try {
+                job.nextRunAt = AGENT.nextCronOccurrence(job.schedule, now);
+              } catch {
+                job.nextRunAt = null;
+              }
+              if (!job.nextRunAt) {
+                removeIds.push(job.id);
+                continue;
+              }
+              changed = true;
+            }
+            if (!job.enabled || !job.nextRunAt) continue;
+            if (job.nextRunAt <= now && !cronRunningJobs.has(job.id) && !cronQueuedSet.has(job.id)) {
+              // Catch up at most once per job: missed occurrences are coalesced
+              // into a single run (one-off jobs run once and are then removed).
+              cronQueuedSet.add(job.id);
+              cronQueuedJobs.push(job.id);
+            }
+          }
+          if (removeIds.length) removeCronJobsByIds(removeIds);
+          if (changed) saveCronJobs();
+          processCronQueue();
+        } finally {
+          cronTickRunning = false;
+        }
+      }
+
+      function processCronQueue() {
+        if (!state.settings.agentEnabled) return;
+        while (cronRunningJobs.size < CRON_MAX_CONCURRENT && cronQueuedJobs.length) {
+          const id = cronQueuedJobs.shift();
+          cronQueuedSet.delete(id);
+          const job = state.cronJobs.find((item) => item.id === id);
+          if (!job || !job.enabled || cronRunningJobs.has(job.id)) continue;
+          const now = Date.now();
+          if (job.oneShot) {
+            if (!Number.isFinite(job.runAt) || job.runAt <= 0) {
+              removeCronJobsByIds([job.id]);
+              continue;
+            }
+          } else if (Number.isFinite(job.nextRunAt) && job.nextRunAt <= now) {
+            let next = null;
+            try {
+              next = AGENT.nextCronOccurrence(job.schedule, now);
+            } catch {
+              next = null;
+            }
+            if (!next) {
+              removeCronJobsByIds([job.id]);
+              continue;
+            }
+            job.nextRunAt = next;
+          }
+          job.updatedAt = now;
+          saveCronJobs();
+          const failScheduledStart = (message) => {
+            job.lastRunAt = Date.now();
+            job.lastStatus = 'error';
+            job.lastError = message || 'Could not start the scheduled session.';
+            job.updatedAt = Date.now();
+            if (job.oneShot) {
+              // Keep a failed one-off job so it can catch up once the blocker
+              // (for example a missing API key) is fixed, but back off instead
+              // of retrying on every tick.
+              job.nextRunAt = Date.now() + 60 * 1000;
+            }
+            saveCronJobs();
+            processCronQueue();
+          };
+          startCronSession(job, { source: 'schedule' }).then((result) => {
+            if (!result || !result.ok) {
+              failScheduledStart(result && result.error);
+            }
+          }).catch((error) => {
+            failScheduledStart(error && error.message);
+          });
+        }
+      }
+
+      async function startCronSession(job, { source = 'schedule' } = {}) {
+        if (!job || !state.settings.agentEnabled) {
+          return { ok: false, error: 'Agentic Mode is disabled in Settings.' };
+        }
+        if (cronRunningJobs.has(job.id)) {
+          return { ok: false, error: `Cron job "${job.name}" is already running.` };
+        }
+        if (cronRunningJobs.size >= CRON_MAX_CONCURRENT) {
+          return { ok: false, error: `Too many scheduled sessions are already running (limit ${CRON_MAX_CONCURRENT}). Try again shortly.` };
+        }
+        if (!bridge) return { ok: false, error: 'Scheduled sessions need the isochat app.' };
+        if (!canSendWithCurrentModel()) {
+          return { ok: false, error: 'Add your Isoquant API key before scheduled jobs can run.' };
+        }
+        cronRunningJobs.add(job.id);
+        try {
+          await refreshAgentContext();
+          if (!state.cronJobs.includes(job)) {
+            cronRunningJobs.delete(job.id);
+            return { ok: false, error: 'That cron job no longer exists.' };
+          }
+          const now = Date.now();
+          const chat = {
+            id: uid('chat'),
+            title: clampText(job.name || 'Scheduled job', 80),
+            createdAt: now,
+            updatedAt: now,
+            draft: '',
+            kind: 'cron',
+            cronJobId: job.id,
+            cronJobName: job.name,
+            cronRunId: uid('run'),
+            memoryExcerpt: typeof state.memoryExcerpt === 'string' ? state.memoryExcerpt : '',
+            messages: [],
+          };
+          const userMsg = createUserMessage(job.prompt, []);
+          const assistantMsg = createAssistantMessage();
+          chat.messages.push(userMsg, assistantMsg);
+          state.chats.push(chat);
+          job.lastRunAt = now;
+          job.lastStatus = 'running';
+          job.lastChatId = chat.id;
+          delete job.lastError;
+          job.updatedAt = now;
+          saveChat(chat);
+          saveCronJobs();
+          renderSidebar();
+          await beginCompletion(chat, assistantMsg);
+          let oneShotRemoved = false;
+          if (job.oneShot && state.cronJobs.includes(job)) {
+            // One-off jobs are consumed once their session has started.
+            removeCronJobsByIds([job.id]);
+            oneShotRemoved = true;
+          }
+          return { ok: true, chatId: chat.id, chat, source, oneShotRemoved };
+        } catch (error) {
+          cronRunningJobs.delete(job.id);
+          return { ok: false, error: (error && error.message) || 'Could not start the scheduled session.' };
+        }
+      }
+
+      function completeCronRun(chat, status, errorMessage = '') {
+        if (!chat || chat.kind !== 'cron' || !chat.cronJobId) return;
+        const job = state.cronJobs.find((item) => item.id === chat.cronJobId);
+        if (job && job.lastChatId === chat.id && job.lastStatus === 'running') {
+          const finalStatus = status === 'error' ? 'error' : status === 'stopped' ? 'stopped' : 'done';
+          job.lastStatus = finalStatus;
+          if (finalStatus === 'error') job.lastError = errorMessage || 'Scheduled session failed.';
+          else delete job.lastError;
+          job.updatedAt = Date.now();
+          saveCronJobs();
+        }
+        cronRunningJobs.delete(chat.cronJobId);
+        processCronQueue();
+        pruneCronSessions().catch(() => {});
+      }
+
+      function pruneCronSessions() {
+        if (cronPruneInFlight) return cronPruneInFlight;
+        cronPruneInFlight = (async () => {
+          try {
+            const protectedIds = [state.activeId, ...state.streams.keys()].filter(Boolean);
+            const remove = AGENT.selectCronSessionsToPrune(state.chats, {
+              now: Date.now(),
+              protectedIds,
+            });
+            if (!remove.length) return;
+            const removeSet = new Set(remove);
+            state.chats = state.chats.filter((chat) => !removeSet.has(chat.id));
+            if (removeSet.has(state.editingChatId)) state.editingChatId = null;
+            for (const id of remove) await deleteChatRecord(id);
+            renderSidebar();
+          } catch {
+            // Pruning is best-effort; try again after the next run.
+          } finally {
+            cronPruneInFlight = null;
+          }
+        })();
+        return cronPruneInFlight;
+      }
+
+      function parseToolArguments(raw) {
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
+        if (typeof raw !== 'string' || !raw.trim()) return {};
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          throw new Error('Tool arguments must be a JSON object.');
+        }
+        return parsed;
+      }
+
+      function withAgentToolLock(fn) {
+        const run = agentToolQueue.then(fn, fn);
+        agentToolQueue = run.catch(() => {});
+        return run;
+      }
+
+      async function executeAgentTool(name, rawArguments, chat) {
+        const isMemory = name.startsWith('memory_');
+        const isCron = name.startsWith('cron_');
+        const isNotify = name === 'notify_user';
+        if (!isMemory && !isCron && !isNotify) return null;
+        if (!state.settings.agentEnabled) {
+          return { ok: false, error: 'Agentic Mode is disabled in Settings.' };
+        }
+        const isCronChat = Boolean(chat && chat.kind === 'cron');
+        if (isNotify && !isCronChat) {
+          return { ok: false, error: 'notify_user is only available in scheduled cron sessions.' };
+        }
+        if (isCron && isCronChat) {
+          return { ok: false, error: 'Cron management tools are not available in scheduled sessions.' };
+        }
+        return withAgentToolLock(async () => {
+          try {
+            const args = parseToolArguments(rawArguments);
+            if (isNotify) {
+              const title = clampText(args.title, 80) || 'isochat scheduled update';
+              const body = clampText(args.body, 500);
+              if (!body) return { ok: false, error: 'notify_user requires a non-empty body.' };
+              if (!bridge || typeof bridge.notify !== 'function') {
+                return { ok: false, error: 'Notifications are unavailable.' };
+              }
+              const result = await bridge.notify({ title, body, chatId: chat.id });
+              if (!result || !result.ok) {
+                return { ok: false, error: (result && result.error) || 'Could not show the notification.' };
+              }
+              return { ok: true, content: `Notification shown: ${title}` };
+            }
+            if (isMemory) return await executeMemoryTool(name, args);
+            return await executeCronTool(name, args);
+          } catch (error) {
+            return { ok: false, error: (error && error.message) || 'Agent tool failed.' };
+          }
+        });
+      }
+
+      async function readMemoryDocForAgent() {
+        if (!bridge || typeof bridge.readAgentDoc !== 'function') throw new Error('MEMORY.md is unavailable.');
+        const result = await bridge.readAgentDoc(AGENT.MEMORY_DOC_NAME);
+        if (!result || !result.ok) throw new Error((result && result.error) || 'Could not read MEMORY.md.');
+        return result.exists && typeof result.content === 'string' ? result.content : '';
+      }
+
+      async function writeMemoryDocForAgent(content) {
+        if (!bridge || typeof bridge.writeAgentDoc !== 'function') throw new Error('MEMORY.md is unavailable.');
+        const result = await bridge.writeAgentDoc(AGENT.MEMORY_DOC_NAME, content);
+        if (!result || !result.ok) throw new Error((result && result.error) || 'Could not write MEMORY.md.');
+        return result;
+      }
+
+      function recordMemoryMutation(name) {
+        if (!state.settings.agentEnabled || memoryCleanupRunning) return;
+        const meta = state.memoryMeta || { lastCleanupAt: 0, additionsSinceCleanup: 0, lastError: '' };
+        state.memoryMeta = meta;
+        if (name === 'memory_add' || name === 'memory_write') {
+          meta.additionsSinceCleanup = Math.max(0, Number(meta.additionsSinceCleanup) || 0) + 1;
+        }
+        saveMemoryMeta();
+        scheduleMemoryCleanupCheck();
+      }
+
+      function scheduleMemoryCleanupCheck(delay = MEMORY_CLEANUP_DEBOUNCE_MS) {
+        if (!state.settings.agentEnabled || !bridge) return;
+        if (memoryCleanupTimer) clearTimeout(memoryCleanupTimer);
+        const wait = Math.max(1000, Number(delay) || MEMORY_CLEANUP_DEBOUNCE_MS);
+        memoryCleanupTimer = setTimeout(() => {
+          memoryCleanupTimer = null;
+          maybeStartMemoryCleanup().catch(() => {});
+        }, wait);
+      }
+
+      function stopMemoryCleanup() {
+        if (memoryCleanupTimer) clearTimeout(memoryCleanupTimer);
+        memoryCleanupTimer = null;
+        if (memoryCleanupChatId) {
+          const stream = state.streams.get(memoryCleanupChatId);
+          if (stream) {
+            try {
+              stopStream(stream, { discardQueued: true });
+            } catch {
+              // Fall through and reset local cleanup state.
+            }
+          }
+          if (!stream || !state.streams.has(memoryCleanupChatId)) {
+            memoryCleanupRunning = false;
+            memoryCleanupChatId = null;
+          }
+        }
+      }
+
+      function completeMemoryMaintenance(chat, status, errorMessage = '') {
+        if (!chat || chat.kind !== 'memory-maintenance' || memoryCleanupChatId !== chat.id) return;
+        memoryCleanupRunning = false;
+        memoryCleanupChatId = null;
+        const meta = state.memoryMeta || { lastCleanupAt: 0, additionsSinceCleanup: 0, lastError: '' };
+        state.memoryMeta = meta;
+        if (status === 'done') {
+          meta.lastCleanupAt = Date.now();
+          meta.lastAttemptAt = meta.lastCleanupAt;
+          meta.additionsSinceCleanup = 0;
+          delete meta.lastError;
+          saveMemoryMeta();
+          readMemoryDocForAgent().then((content) => {
+            if (!content) return;
+            meta.lastCleanupSize = AGENT.memoryStats(content).bytes;
+            saveMemoryMeta();
+          }).catch(() => {});
+        } else if (status === 'error') {
+          meta.lastAttemptAt = Date.now();
+          meta.lastError = String(errorMessage || 'Memory cleanup failed.').slice(0, 1000);
+          saveMemoryMeta();
+          if (state.settings.agentEnabled) scheduleMemoryCleanupCheck(MEMORY_CLEANUP_RETRY_MS);
+        }
+      }
+
+      async function maybeStartMemoryCleanup({ force = false } = {}) {
+        if (!state.settings.agentEnabled || !bridge || memoryCleanupRunning) {
+          if (!state.settings.agentEnabled || !bridge) return { ok: false, error: 'Agentic Mode or memory storage is unavailable.' };
+          return { ok: false, error: 'Memory cleanup is already running.' };
+        }
+        if (!canSendWithCurrentModel()) {
+          return { ok: false, error: 'Add your Isoquant API key before memory cleanup can run.' };
+        }
+        const metaBefore = state.memoryMeta || { lastCleanupAt: 0, additionsSinceCleanup: 0, lastError: '' };
+        state.memoryMeta = metaBefore;
+        if (!force && metaBefore.lastError && Number(metaBefore.lastAttemptAt) > 0) {
+          const elapsed = Date.now() - Number(metaBefore.lastAttemptAt);
+          if (elapsed < MEMORY_CLEANUP_RETRY_MS) {
+            scheduleMemoryCleanupCheck(MEMORY_CLEANUP_RETRY_MS - elapsed);
+            return { ok: false, error: metaBefore.lastError };
+          }
+        }
+        if (!force && state.streams.size > 0) {
+          scheduleMemoryCleanupCheck(30000);
+          return { ok: false, waiting: true };
+        }
+        try {
+          let content = await readMemoryDocForAgent();
+          if (!content || !content.trim()) return { ok: false, error: 'MEMORY.md is empty.' };
+          const normalized = AGENT.normalizeMemoryDocument(content);
+          if (normalized !== content) {
+            content = normalized;
+            try {
+              await writeMemoryDocForAgent(content);
+            } catch {
+              // Continue with the normalized view; cleanup writes are validated again.
+            }
+          }
+          const policy = force
+            ? { due: true, reason: 'Manual memory cleanup.' }
+            : AGENT.shouldCleanupMemory({
+              content,
+              additionsSinceCleanup: metaBefore.additionsSinceCleanup,
+              lastCleanupAt: metaBefore.lastCleanupAt,
+              now: Date.now(),
+            });
+          if (!policy.due) return { ok: false, error: policy.reason || 'Memory cleanup is not due.' };
+          try {
+            localStorage.setItem(MEMORY_BACKUP_KEY, JSON.stringify({ content, savedAt: Date.now() }));
+          } catch {
+            // A failed backup should not block cleanup; memory writes still enforce caps.
+          }
+          const now = Date.now();
+          const chat = {
+            id: uid('maint'),
+            title: 'Memory cleanup',
+            createdAt: now,
+            updatedAt: now,
+            draft: '',
+            kind: 'memory-maintenance',
+            memoryExcerpt: '',
+            messages: [],
+          };
+          const userMsg = createUserMessage(AGENT.MEMORY_CLEANUP_PROMPT, []);
+          const assistantMsg = createAssistantMessage();
+          chat.messages.push(userMsg, assistantMsg);
+          memoryCleanupRunning = true;
+          memoryCleanupChatId = chat.id;
+          metaBefore.lastAttemptAt = now;
+          delete metaBefore.lastError;
+          saveMemoryMeta();
+          await beginCompletion(chat, assistantMsg);
+          if (!state.streams.has(chat.id) && memoryCleanupChatId === chat.id) {
+            memoryCleanupRunning = false;
+            memoryCleanupChatId = null;
+            return { ok: false, error: 'Could not start memory cleanup.' };
+          }
+          return { ok: true, started: true, chatId: chat.id, reason: policy.reason };
+        } catch (error) {
+          if (memoryCleanupChatId && state.streams.has(memoryCleanupChatId)) {
+            // The stream will report its own failure through completeMemoryMaintenance.
+            return { ok: false, error: (error && error.message) || 'Memory cleanup failed.' };
+          }
+          memoryCleanupRunning = false;
+          memoryCleanupChatId = null;
+          const meta = state.memoryMeta || { lastCleanupAt: 0, additionsSinceCleanup: 0, lastError: '' };
+          state.memoryMeta = meta;
+          meta.lastAttemptAt = Date.now();
+          meta.lastError = String((error && error.message) || 'Memory cleanup failed.').slice(0, 1000);
+          saveMemoryMeta();
+          if (state.settings.agentEnabled) scheduleMemoryCleanupCheck(MEMORY_CLEANUP_RETRY_MS);
+          return { ok: false, error: meta.lastError };
+        }
+      }
+
+      async function executeMemoryTool(name, args) {
+        if (name === 'memory_read') {
+          const content = await readMemoryDocForAgent();
+          return {
+            ok: true,
+            content: AGENT.formatMemoryRead(content, {
+              section: typeof args.section === 'string' ? args.section : 'searchable',
+              offset: args.offset,
+              limit: args.limit,
+            }),
+          };
+        }
+        if (name === 'memory_search') {
+          if (typeof args.query !== 'string' || !args.query.trim()) {
+            return { ok: false, error: 'memory_search requires a query string.' };
+          }
+          const content = await readMemoryDocForAgent();
+          return { ok: true, content: AGENT.memorySearch(content, args.query, args.max_results) };
+        }
+        if (name === 'memory_add') {
+          if (typeof args.content !== 'string' || !args.content.trim()) {
+            return { ok: false, error: 'memory_add requires non-empty content.' };
+          }
+          const section = args.section === 'core' ? 'core' : 'searchable';
+          if (args.section !== undefined && args.section !== 'core' && args.section !== 'searchable') {
+            return { ok: false, error: 'section must be "core" or "searchable".' };
+          }
+          const current = await readMemoryDocForAgent();
+          const result = AGENT.memoryAdd(current, {
+            section,
+            content: args.content,
+            after: typeof args.after === 'string' ? args.after : undefined,
+          });
+          await writeMemoryDocForAgent(result.content);
+          recordMemoryMutation('memory_add');
+          const stats = result.stats;
+          const label = result.section === 'core' ? 'Core Memories' : 'Searchable Memories';
+          let message = `Added ${result.linesAdded} line${result.linesAdded === 1 ? '' : 's'} to ${label}. MEMORY.md is ${stats.bytes}/${AGENT.MAX_MEMORY_BYTES} bytes; Core Memories is ${stats.coreLines}/${AGENT.MAX_CORE_MEMORY_LINES} lines and ${stats.coreChars}/${AGENT.MAX_CORE_MEMORY_CHARS} characters.`;
+          if (result.autoPlaced && result.related) {
+            message += ` Placed after a related entry: "${result.related.slice(0, 140)}".`;
+          }
+          if (stats.bytes >= AGENT.MEMORY_CLEANUP_HARD_BYTES) {
+            message += ' MEMORY.md is approaching its size limit; consider consolidating or pruning old details with memory_replace or memory_write.';
+          }
+          return { ok: true, content: message };
+        }
+        if (name === 'memory_replace') {
+          if (typeof args.old_string !== 'string' || !args.old_string) {
+            return { ok: false, error: 'memory_replace requires old_string.' };
+          }
+          if (typeof args.new_string !== 'string') {
+            return { ok: false, error: 'memory_replace requires new_string.' };
+          }
+          const current = await readMemoryDocForAgent();
+          const result = AGENT.memoryReplace(current, args.old_string, args.new_string, args.replace_all === true);
+          await writeMemoryDocForAgent(result.content);
+          recordMemoryMutation('memory_replace');
+          const stats = AGENT.memoryStats(result.content);
+          return { ok: true, content: `Replaced ${result.count} occurrence${result.count === 1 ? '' : 's'} in MEMORY.md (${stats.bytes}/${AGENT.MAX_MEMORY_BYTES} bytes; Core Memories ${stats.coreLines}/${AGENT.MAX_CORE_MEMORY_LINES} lines, ${stats.coreChars}/${AGENT.MAX_CORE_MEMORY_CHARS} characters).` };
+        }
+        if (name === 'memory_write') {
+          if (typeof args.content !== 'string') {
+            return { ok: false, error: 'memory_write requires content.' };
+          }
+          const next = AGENT.memoryWrite(args.content);
+          await writeMemoryDocForAgent(next);
+          recordMemoryMutation('memory_write');
+          const stats = AGENT.memoryStats(next);
+          return { ok: true, content: `Updated MEMORY.md (${stats.bytes}/${AGENT.MAX_MEMORY_BYTES} bytes; Core Memories ${stats.coreLines}/${AGENT.MAX_CORE_MEMORY_LINES} lines, ${stats.coreChars}/${AGENT.MAX_CORE_MEMORY_CHARS} characters).` };
+        }
+        return { ok: false, error: `Unknown memory tool: ${name}` };
+      }
+
+      async function executeCronTool(name, args) {
+        if (name === 'cron_list') {
+          if (!state.cronJobs.length) return { ok: true, content: 'No cron jobs are configured.' };
+          const lines = state.cronJobs.map((job) => AGENT.formatCronJob(job)).join('\n\n');
+          return { ok: true, content: `${lines}\n\nSchedules use the device's current local time zone.` };
+        }
+        if (name === 'cron_create') {
+          const nameValue = clampText(args.name, AGENT.MAX_CRON_NAME_CHARS);
+          const scheduleProvided = args.schedule !== undefined && args.schedule !== null && args.schedule !== '';
+          const runAtProvided = args.run_at !== undefined && args.run_at !== null && args.run_at !== '';
+          const schedule = typeof args.schedule === 'string' ? args.schedule.trim() : '';
+          const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
+          if (!nameValue) return { ok: false, error: 'cron_create requires a job name.' };
+          if (scheduleProvided && runAtProvided) {
+            return { ok: false, error: 'Provide either schedule (recurring) or run_at (one-off), not both.' };
+          }
+          if (!scheduleProvided && !runAtProvided) {
+            return { ok: false, error: 'cron_create requires either schedule (recurring) or run_at (one-off).' };
+          }
+          if (!prompt) return { ok: false, error: 'cron_create requires a prompt.' };
+          if (prompt.length > AGENT.MAX_CRON_PROMPT_CHARS) {
+            return { ok: false, error: `Cron prompt is too long (max ${AGENT.MAX_CRON_PROMPT_CHARS} characters).` };
+          }
+          if (state.cronJobs.length >= AGENT.MAX_CRON_JOBS) {
+            return { ok: false, error: `Too many cron jobs (limit ${AGENT.MAX_CRON_JOBS}). Delete one before creating another.` };
+          }
+          const enabled = args.enabled !== false;
+          const now = Date.now();
+          let oneShot = false;
+          let runAt = null;
+          let nextRunAt = null;
+          if (runAtProvided) {
+            try {
+              runAt = AGENT.parseOneOffRunAt(args.run_at, now);
+            } catch (error) {
+              return { ok: false, error: error.message };
+            }
+            oneShot = true;
+            nextRunAt = enabled ? runAt : null;
+          } else {
+            if (!schedule) return { ok: false, error: 'cron_create requires a non-empty schedule.' };
+            let parsed;
+            try {
+              parsed = AGENT.parseCronExpression(schedule);
+            } catch (error) {
+              return { ok: false, error: error.message };
+            }
+            nextRunAt = enabled ? AGENT.nextCronOccurrence(parsed, now) : null;
+            if (enabled && !nextRunAt) {
+              return { ok: false, error: 'That schedule has no upcoming run in the next 10 years.' };
+            }
+          }
+          const job = {
+            id: uid('cron'),
+            name: nameValue,
+            oneShot,
+            schedule: oneShot ? '' : schedule,
+            prompt,
+            enabled,
+            createdAt: now,
+            updatedAt: now,
+            nextRunAt,
+            ...(oneShot ? { runAt } : {}),
+          };
+          state.cronJobs.push(job);
+          saveCronJobs();
+          return { ok: true, content: `Created cron job.\n\n${AGENT.formatCronJob(job)}` };
+        }
+        if (name === 'cron_update') {
+          const id = typeof args.id === 'string' ? args.id.trim() : '';
+          const job = state.cronJobs.find((item) => item.id === id);
+          if (!job) return { ok: false, error: `No cron job found with id "${id}". Use cron_list to see job ids.` };
+          if (args.schedule !== undefined && args.run_at !== undefined) {
+            return { ok: false, error: 'Set either schedule (recurring) or run_at (one-off), not both.' };
+          }
+          const candidate = { ...job };
+          const now = Date.now();
+          let timingChanged = false;
+          let enabling = false;
+          if (args.name !== undefined) {
+            const nameValue = clampText(args.name, AGENT.MAX_CRON_NAME_CHARS);
+            if (!nameValue) return { ok: false, error: 'Job name cannot be empty.' };
+            candidate.name = nameValue;
+          }
+          if (args.run_at !== undefined) {
+            let runAt;
+            try {
+              runAt = AGENT.parseOneOffRunAt(args.run_at, now);
+            } catch (error) {
+              return { ok: false, error: error.message };
+            }
+            candidate.oneShot = true;
+            candidate.schedule = '';
+            candidate.runAt = runAt;
+            timingChanged = true;
+          } else if (args.schedule !== undefined) {
+            const schedule = typeof args.schedule === 'string' ? args.schedule.trim() : '';
+            if (!schedule) return { ok: false, error: 'Schedule cannot be empty.' };
+            try {
+              AGENT.parseCronExpression(schedule);
+            } catch (error) {
+              return { ok: false, error: error.message };
+            }
+            candidate.oneShot = false;
+            candidate.schedule = schedule;
+            delete candidate.runAt;
+            timingChanged = true;
+          }
+          if (args.prompt !== undefined) {
+            const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
+            if (!prompt) return { ok: false, error: 'Prompt cannot be empty.' };
+            if (prompt.length > AGENT.MAX_CRON_PROMPT_CHARS) {
+              return { ok: false, error: `Cron prompt is too long (max ${AGENT.MAX_CRON_PROMPT_CHARS} characters).` };
+            }
+            candidate.prompt = prompt;
+          }
+          if (args.enabled !== undefined) {
+            const nextEnabled = Boolean(args.enabled);
+            if (nextEnabled && !candidate.enabled) enabling = true;
+            candidate.enabled = nextEnabled;
+          }
+          if (!candidate.enabled) {
+            candidate.nextRunAt = null;
+          } else if (candidate.oneShot) {
+            if (!Number.isFinite(candidate.runAt) || candidate.runAt <= 0) {
+              return { ok: false, error: 'One-off job is missing a valid run time.' };
+            }
+            candidate.nextRunAt = candidate.runAt;
+          } else if (timingChanged || enabling || !Number.isFinite(candidate.nextRunAt) || candidate.nextRunAt <= 0) {
+            const next = AGENT.nextCronOccurrence(candidate.schedule, now);
+            if (!next) return { ok: false, error: 'That schedule has no upcoming run in the next 10 years.' };
+            candidate.nextRunAt = next;
+          }
+          candidate.updatedAt = now;
+          Object.assign(job, candidate);
+          saveCronJobs();
+          return { ok: true, content: `Updated cron job.\n\n${AGENT.formatCronJob(job)}` };
+        }
+        if (name === 'cron_delete') {
+          const id = typeof args.id === 'string' ? args.id.trim() : '';
+          const index = state.cronJobs.findIndex((item) => item.id === id);
+          if (index === -1) return { ok: false, error: `No cron job found with id "${id}". Use cron_list to see job ids.` };
+          const [removed] = state.cronJobs.splice(index, 1);
+          saveCronJobs();
+          return { ok: true, content: `Deleted cron job "${removed.name}" (${removed.id}). Existing sessions are kept until retention removes them.` };
+        }
+        if (name === 'cron_run_now') {
+          const id = typeof args.id === 'string' ? args.id.trim() : '';
+          const job = state.cronJobs.find((item) => item.id === id);
+          if (!job) return { ok: false, error: `No cron job found with id "${id}". Use cron_list to see job ids.` };
+          if (cronRunningJobs.has(job.id)) {
+            return { ok: false, error: `Cron job "${job.name}" is already running.` };
+          }
+          const result = await startCronSession(job, { source: 'manual' });
+          if (!result.ok) return { ok: false, error: result.error };
+          const consumed = result.oneShotRemoved ? ' The one-off job was removed from the schedule.' : '';
+          return { ok: true, content: `Started a fresh scheduled session for "${job.name}" (chat ${result.chatId}). It runs in the background and appears under Scheduled sessions.${consumed}` };
+        }
+        return { ok: false, error: `Unknown cron tool: ${name}` };
       }
 
       // Check API key status from the main process. One-time migration: older
@@ -2394,7 +3868,11 @@
         }
       }
 
-      function effectiveEffort() {
+      function effectiveEffort(chat = null) {
+        if (chat && chat.kind === 'memory-maintenance') {
+          const model = modelById(state.settings.model);
+          return model && Array.isArray(model.efforts) && model.efforts.includes('low') ? 'low' : null;
+        }
         if (state.settings.reasoning === 'auto') return null;
         const model = modelById(state.settings.model);
         if (!model || !model.efforts.includes(state.settings.reasoning)) return null;
@@ -2451,6 +3929,7 @@
       }
 
       function saveChat(chat) {
+        if (!chat || chat.kind === 'memory-maintenance') return Promise.resolve();
         return idbRequest('readwrite', (store) => store.put(chat)).catch(warnStorage);
       }
 
@@ -2523,6 +4002,7 @@
           .filter((chat) => chat && !seen.has(chat.id) && seen.add(chat.id));
         state.chats.sort((a, b) => b.updatedAt - a.updatedAt);
         state.activeId = state.chats.length ? state.chats[0].id : null;
+        await pruneCronSessions();
       }
 
       // ---------------------------------------------------------------------
@@ -2641,8 +4121,6 @@
       }
 
       function updateComposerMeta() {
-        const active = modelById(state.settings.model);
-        const model = active || state.models[0];
         const toolBits = [];
         if (state.settings.webEnabled) toolBits.push('Web');
         if (state.settings.fileEnabled) toolBits.push('Files');
@@ -2663,7 +4141,7 @@
             : '';
         const reductionText = reduction > 0 ? ` (-${formatTokenCount(reduction)})` : '';
         const contextText = `${formatTokenCount(tokens)} / ${formatTokenCount(windowSize)}${reductionText}`;
-        els.composerMeta.textContent = `${model ? model.name : state.settings.model} · ${REASONING_SHORT_LABELS[state.settings.reasoning] || REASONING_SHORT_LABELS.auto} · ${contextText}${compactionStatus}${toolMeta}`;
+        els.composerMeta.textContent = `${contextText}${compactionStatus}${toolMeta}`;
         els.composerMeta.classList.toggle('warn', Boolean(compactionRecord));
         if (chat) {
           const usageLines = `${formatTokenCount(tokens)} of ${formatTokenCount(windowSize)} token context is used.\n${reduction > 0 ? `${formatTokenCount(reduction)} tokens reduced during compaction.` : ''}`;
@@ -2865,8 +4343,55 @@
         renderSidebar();
       }
 
+      function appendSidebarChatItem(chat) {
+        const item = document.createElement('div');
+        item.className = `chat-item${chat.id === state.activeId ? ' active' : ''}`;
+        item.dataset.id = chat.id;
+
+        if (state.editingChatId === chat.id) {
+          const input = document.createElement('input');
+          input.className = 'chat-rename-input';
+          input.type = 'text';
+          input.value = chat.title;
+          input.maxLength = 80;
+          input.setAttribute('aria-label', 'Chat name');
+          item.appendChild(input);
+        } else {
+          const open = document.createElement('button');
+          open.type = 'button';
+          open.className = 'chat-open';
+          open.title = `Open chat: ${chat.title}`;
+          const title = document.createElement('span');
+          title.className = 'chat-title';
+          title.textContent = chat.title;
+          if (hasStream(chat.id)) {
+            const live = document.createElement('span');
+            live.className = 'chat-live';
+            live.title = 'Receiving response…';
+            live.setAttribute('aria-label', 'Receiving response');
+            open.append(title, live);
+          } else {
+            const time = document.createElement('span');
+            time.className = 'chat-time';
+            time.textContent = shortTime(chat.updatedAt);
+            open.append(title, time);
+          }
+          const more = document.createElement('button');
+          more.type = 'button';
+          more.className = 'chat-more';
+          more.setAttribute('aria-label', `Options for ${chat.title}`);
+          more.title = 'Chat options';
+          more.innerHTML = ICONS.dots;
+          item.append(open, more);
+        }
+        return item;
+      }
+
       function renderSidebar() {
+        updateSidebarAgentUi();
         const sorted = [...state.chats].sort((a, b) => b.updatedAt - a.updatedAt);
+        const regular = sorted.filter((chat) => chat.kind !== 'cron');
+        const cronChats = sorted.filter((chat) => chat.kind === 'cron');
         els.chatList.innerHTML = '';
         els.historyCount.textContent = sorted.length ? String(sorted.length) : '';
 
@@ -2879,7 +4404,7 @@
         }
 
         let lastGroup = '';
-        for (const chat of sorted) {
+        for (const chat of regular) {
           const group = chatGroup(chat.updatedAt);
           if (group !== lastGroup) {
             const label = document.createElement('div');
@@ -2888,48 +4413,33 @@
             els.chatList.appendChild(label);
             lastGroup = group;
           }
+          els.chatList.appendChild(appendSidebarChatItem(chat));
+        }
 
-          const item = document.createElement('div');
-          item.className = `chat-item${chat.id === state.activeId ? ' active' : ''}`;
-          item.dataset.id = chat.id;
-
-          if (state.editingChatId === chat.id) {
-            const input = document.createElement('input');
-            input.className = 'chat-rename-input';
-            input.type = 'text';
-            input.value = chat.title;
-            input.maxLength = 80;
-            input.setAttribute('aria-label', 'Chat name');
-            item.appendChild(input);
-          } else {
-            const open = document.createElement('button');
-            open.type = 'button';
-            open.className = 'chat-open';
-            open.title = `Open chat: ${chat.title}`;
-            const title = document.createElement('span');
-            title.className = 'chat-title';
-            title.textContent = chat.title;
-            if (hasStream(chat.id)) {
-              const live = document.createElement('span');
-              live.className = 'chat-live';
-              live.title = 'Receiving response…';
-              live.setAttribute('aria-label', 'Receiving response');
-              open.append(title, live);
-            } else {
-              const time = document.createElement('span');
-              time.className = 'chat-time';
-              time.textContent = shortTime(chat.updatedAt);
-              open.append(title, time);
-            }
-            const more = document.createElement('button');
-            more.type = 'button';
-            more.className = 'chat-more';
-            more.setAttribute('aria-label', `Options for ${chat.title}`);
-            more.title = 'Chat options';
-            more.innerHTML = ICONS.dots;
-            item.append(open, more);
+        if (cronChats.length) {
+          const section = document.createElement('div');
+          section.className = 'cron-section';
+          const toggle = document.createElement('button');
+          toggle.type = 'button';
+          toggle.className = 'cron-toggle';
+          toggle.dataset.cronToggle = '1';
+          toggle.setAttribute('aria-expanded', state.cronSidebarExpanded ? 'true' : 'false');
+          toggle.title = state.cronSidebarExpanded ? 'Hide scheduled sessions' : 'Show scheduled sessions';
+          toggle.innerHTML = ICONS.chevronRight;
+          const label = document.createElement('span');
+          label.textContent = 'Scheduled sessions';
+          const count = document.createElement('span');
+          count.className = 'cron-count';
+          count.textContent = String(cronChats.length);
+          toggle.append(label, count);
+          section.appendChild(toggle);
+          if (state.cronSidebarExpanded) {
+            const list = document.createElement('div');
+            list.className = 'cron-list';
+            for (const chat of cronChats) list.appendChild(appendSidebarChatItem(chat));
+            section.appendChild(list);
           }
-          els.chatList.appendChild(item);
+          els.chatList.appendChild(section);
         }
 
         const renameInput = $('.chat-rename-input', els.chatList);
@@ -2995,6 +4505,11 @@
         }
         flushChatDraftSave();
         state.activeId = id;
+        const target = activeChat();
+        if (target && target.kind === 'cron' && !state.cronSidebarExpanded) {
+          state.cronSidebarExpanded = true;
+          saveCronSidebarPreference();
+        }
         pinnedToBottom = true;
         renderAll({ anchor: 'bottom' });
         focusComposerAtEnd();
@@ -3227,34 +4742,156 @@
         }
       }
 
-      function summarizeToolCall(call) {
-        const args = parseToolArguments(call.arguments);
-        if (args && typeof args === 'object') {
-          if (call.name === 'move_file') {
-            return clampText(`${args.source || ''} → ${args.destination || ''}`, 90);
-          }
-          if (call.name === 'file_diff') {
-            return clampText(`${args.path_a || ''} ↔ ${args.path_b || ''}`, 90);
-          }
-          if (call.name === 'file_convert') {
-            return clampText(`${args.source || ''} → ${args.destination || ''}`, 90);
-          }
-          if (call.name === 'web_download') {
-            return clampText(`${args.url || ''} → ${args.path || ''}`, 90);
-          }
-          if (call.name === 'patch_file' && typeof args.path === 'string') {
-            const count = Array.isArray(args.edits) ? args.edits.length : 0;
-            return clampText(`${args.path} (${count} edit${count === 1 ? '' : 's'})`, 90);
-          }
-          const value = args.query || args.path || args.url || args.pattern || args.content;
-          if (typeof value === 'string' && value.trim()) {
-            if (call.name === 'web_search' || call.name === 'fetch_url') return clampText(value, 90);
-            if (call.name === 'write_file') return `${value} (${formatBytes(typeof args.content === 'string' ? args.content.length : 0)})`;
-            return clampText(value, 90);
+      const TOOL_TITLE_PARSE_LIMIT = 4096;
+
+      function parsePartialToolArguments(raw) {
+        if (typeof raw !== 'string' || !raw.trim()) return null;
+        const out = {};
+        const pattern = /"((?:[^"\\]|\\.)+)"\s*:\s*(?:"((?:[^"\\]|\\.)*)"|(-?\d+(?:\.\d+)?)|(true|false))/g;
+        let match;
+        while ((match = pattern.exec(raw))) {
+          try {
+            const key = JSON.parse(`"${match[1]}"`);
+            let value;
+            if (match[2] !== undefined) value = JSON.parse(`"${match[2]}"`);
+            else if (match[3] !== undefined) value = Number(match[3]);
+            else value = match[4] === 'true';
+            out[key] = value;
+          } catch {
+            // Ignore a malformed partial field and keep scanning.
           }
         }
-        const raw = typeof call.arguments === 'string' ? call.arguments : '';
-        return clampText(raw || '{}', 90);
+        return Object.keys(out).length ? out : null;
+      }
+
+      function toolDisplayTitle(name, rawArgs) {
+        const rawText = typeof rawArgs === 'string' ? rawArgs : '';
+        // Titles only need the first few fields; avoid repeatedly scanning a
+        // huge streaming `content` or `old_string` argument on every token.
+        const bounded = rawText.length > TOOL_TITLE_PARSE_LIMIT ? rawText.slice(0, TOOL_TITLE_PARSE_LIMIT) : rawText;
+        const parsed = parseToolArguments(bounded);
+        const args = parsed && typeof parsed === 'object'
+          ? parsed
+          : parsePartialToolArguments(bounded) || {};
+        const tool = typeof name === 'string' ? name : '';
+        {
+          const text = (key, max = 90) => {
+            const value = args[key];
+            return typeof value === 'string' ? clampText(value, max) : '';
+          };
+          const lineRange = (label) => {
+            const rawOffset = Number(args.offset);
+            const rawLimit = Number(args.limit);
+            const hasOffset = Number.isFinite(rawOffset) && rawOffset > 1;
+            const hasLimit = Number.isFinite(rawLimit) && rawLimit > 0;
+            if (!hasOffset && !hasLimit) return label;
+            const start = Math.max(1, Math.floor(rawOffset || 1));
+            if (hasLimit) return `${label} · lines ${start}–${start + Math.floor(rawLimit) - 1}`;
+            return `${label} · from line ${start}`;
+          };
+          switch (tool) {
+            case 'list_files': {
+              const path = text('path') || 'Workspace root';
+              const depth = Number(args.depth);
+              return Number.isFinite(depth) && depth > 0 ? `${path} · depth ${Math.floor(depth)}` : path;
+            }
+            case 'read_file':
+              return lineRange(text('path') || '(missing path)');
+            case 'file_info':
+              return text('path') || '(missing path)';
+            case 'file_diff':
+              return `${text('path_a') || '?'} ↔ ${text('path_b') || '?'}`;
+            case 'check_syntax': {
+              const path = text('path') || '(missing path)';
+              const language = text('language');
+              return language ? `${path} · ${language}` : path;
+            }
+            case 'attach_file':
+              return text('path') || '(missing path)';
+            case 'search_files': {
+              const pattern = text('pattern') || '(empty pattern)';
+              const where = text('path');
+              const include = text('include');
+              return `${pattern}${where ? ` in ${where}` : ''}${include ? ` · ${include}` : ''}`;
+            }
+            case 'write_file': {
+              const path = text('path') || '(missing path)';
+              const size = typeof args.content === 'string' ? args.content.length : 0;
+              return `${path} · ${formatBytes(size)}`;
+            }
+            case 'edit_file': {
+              const path = text('path') || '(missing path)';
+              const old = text('old_string', 50);
+              const suffix = args.replace_all ? ' · replace all' : '';
+              return `${path}${old ? ` · ${old}` : ''}${suffix}`;
+            }
+            case 'patch_file': {
+              const path = text('path') || '(missing path)';
+              const count = Array.isArray(args.edits) ? args.edits.length : 0;
+              return `${path} · ${count} edit${count === 1 ? '' : 's'}`;
+            }
+            case 'move_file':
+            case 'file_convert':
+              return `${text('source') || '?'} → ${text('destination') || '?'}`;
+            case 'web_search':
+              return text('query') || '(empty query)';
+            case 'fetch_url':
+              return text('url') || '(missing URL)';
+            case 'web_download':
+              return `${text('url') || '?'} → ${text('path') || '?'}`;
+            case 'get_current_time':
+              return 'Current local time';
+            case 'memory_read': {
+              const section = text('section') || 'searchable';
+              const label = section === 'core' ? 'Core Memories' : section === 'all' ? 'All Memories' : 'Searchable Memories';
+              return lineRange(label);
+            }
+            case 'memory_search':
+              return text('query') || '(empty query)';
+            case 'memory_add': {
+              const section = text('section') === 'core' ? 'Core Memories' : 'Searchable Memories';
+              const snippet = text('content', 90);
+              return snippet ? `${section} · ${snippet}` : section;
+            }
+            case 'memory_replace':
+              return text('old_string') || '(empty replacement)';
+            case 'memory_write':
+              return 'Rewrite MEMORY.md';
+            case 'cron_create': {
+              const jobName = text('name');
+              const timing = text('schedule') || text('run_at');
+              return [jobName, timing].filter(Boolean).join(' · ') || text('prompt') || 'New scheduled job';
+            }
+            case 'cron_list':
+              return 'All scheduled jobs';
+            case 'cron_update': {
+              const job = text('name') || text('id');
+              const timing = text('schedule') || text('run_at');
+              return [job, timing].filter(Boolean).join(' · ') || 'Update scheduled job';
+            }
+            case 'cron_delete':
+              return text('name') || text('id') || 'Delete scheduled job';
+            case 'cron_run_now':
+              return text('name') || text('id') || 'Run scheduled job now';
+            case 'notify_user':
+              return text('title') || text('body') || 'Notification';
+          }
+          const preferred = ['title', 'name', 'query', 'path', 'url', 'pattern', 'content'];
+          for (const key of preferred) {
+            const value = text(key);
+            if (value) return value;
+          }
+        }
+        // While arguments are still streaming (or are not valid JSON), never
+        // surface raw JSON as the collapsed tool-card title.
+        if (tool) return clampText(tool.replace(/_/g, ' '), 110);
+        return '';
+      }
+
+      function callDisplayTitle(call) {
+        const stored = call && typeof call.displayTitle === 'string' ? call.displayTitle.trim() : '';
+        if (stored) return stored;
+        return toolDisplayTitle(call && call.name, call && call.arguments);
       }
 
       function formatToolArgs(raw) {
@@ -3321,9 +4958,13 @@
           const name = typeof entry.name === 'string' ? entry.name.trim() : '';
           const args = typeof entry.arguments === 'string' ? entry.arguments : '';
           if (!name && !args) continue;
+          const displayTitle = typeof entry.displayTitle === 'string' && entry.displayTitle.trim()
+            ? entry.displayTitle.trim()
+            : name ? toolDisplayTitle(name, args) : '';
           const item = {
             id: entry.id ? `pending-${entry.id}` : `pending-${index}`,
             name: name || 'Tool call',
+            displayTitle,
             arguments: args,
             result: '',
             status: 'preparing',
@@ -3347,6 +4988,7 @@
         return [
           call.id || '',
           call.name || '',
+          callDisplayTitle(call),
           call.status || '',
           call.isError ? 1 : 0,
           args.length,
@@ -3357,9 +4999,51 @@
         ].join('\0');
       }
 
+      function renderToolCardBody(card, call) {
+        const body = $('.tool-card-body', card);
+        if (!body || !call) return;
+        body.innerHTML = '';
+        const addSection = (label, text) => {
+          const wrap = document.createElement('div');
+          const k = document.createElement('div');
+          k.className = 'tc-k';
+          k.textContent = label;
+          const pre = document.createElement('pre');
+          pre.className = 'tc-pre';
+          pre.textContent = text;
+          wrap.append(k, pre);
+          body.appendChild(wrap);
+        };
+        addSection('Arguments', formatToolArgs(call.arguments));
+        if ((call.status !== 'running' && call.status !== 'preparing') || call.result) {
+          addSection('Result', previewToolResult(call.result || '(no output)'));
+        }
+        const images = [];
+        for (const att of call.attachments || []) {
+          for (const image of attachmentImageList(att)) images.push(image);
+        }
+        if (images.length) {
+          const wrap = document.createElement('div');
+          wrap.className = 'tc-attachments';
+          for (const image of images.slice(0, 20)) {
+            const img = document.createElement('img');
+            img.src = image.dataUrl;
+            img.alt = 'Attached image preview';
+            img.loading = 'lazy';
+            wrap.appendChild(img);
+          }
+          body.appendChild(wrap);
+        }
+        card.dataset.bodySig = toolCardSignature(call);
+      }
+
       function updateToolCard(card, call) {
+        card._call = call;
         const sig = toolCardSignature(call);
-        if (card.dataset.sig === sig) return card;
+        if (card.dataset.sig === sig) {
+          if (card.open && card.dataset.bodySig !== sig) renderToolCardBody(card, call);
+          return card;
+        }
 
         const activeClass = call.status === 'running' || call.status === 'preparing' ? call.status : '';
         card.className = `tool-card ${activeClass}${call.isError ? ' error' : ''}`;
@@ -3367,51 +5051,21 @@
         if (call.status === 'preparing') card.open = false;
 
         const nameEl = $('.tc-name', card);
-        const argEl = $('.tc-arg', card);
+        const titleEl = $('.tc-title', card);
         const statusEl = $('.tc-status', card);
         if (nameEl) nameEl.textContent = call.name;
-        if (argEl) argEl.textContent = summarizeToolCall(call);
+        if (titleEl) titleEl.textContent = callDisplayTitle(call);
         if (statusEl) {
-          statusEl.textContent = call.status === 'preparing'
+          const statusText = call.status === 'preparing'
             ? 'Preparing…'
-            : call.status === 'running' ? 'Running…' : call.isError ? 'Failed' : 'Done';
+            : call.status === 'running' ? 'Running…' : call.isError ? 'Failed' : '';
+          statusEl.textContent = statusText;
+          statusEl.hidden = !statusText;
         }
 
-        const body = $('.tool-card-body', card);
-        if (body) {
-          body.innerHTML = '';
-          const addSection = (label, text) => {
-            const wrap = document.createElement('div');
-            const k = document.createElement('div');
-            k.className = 'tc-k';
-            k.textContent = label;
-            const pre = document.createElement('pre');
-            pre.className = 'tc-pre';
-            pre.textContent = text;
-            wrap.append(k, pre);
-            body.appendChild(wrap);
-          };
-          addSection('Arguments', formatToolArgs(call.arguments));
-          if ((call.status !== 'running' && call.status !== 'preparing') || call.result) {
-            addSection('Result', previewToolResult(call.result || '(no output)'));
-          }
-          const images = [];
-          for (const att of call.attachments || []) {
-            for (const image of attachmentImageList(att)) images.push(image);
-          }
-          if (images.length) {
-            const wrap = document.createElement('div');
-            wrap.className = 'tc-attachments';
-            for (const image of images.slice(0, 20)) {
-              const img = document.createElement('img');
-              img.src = image.dataUrl;
-              img.alt = 'Attached image preview';
-              img.loading = 'lazy';
-              wrap.appendChild(img);
-            }
-            body.appendChild(wrap);
-          }
-        }
+        // Collapsed card bodies are expensive to rebuild and invisible; defer
+        // them until the user expands the card (or the card is already open).
+        if (card.open) renderToolCardBody(card, call);
         card.dataset.sig = sig;
         return card;
       }
@@ -3423,17 +5077,22 @@
           if (card.classList.contains('preparing')) event.preventDefault();
         });
         card.addEventListener('toggle', () => {
-          if (card.classList.contains('preparing') && card.open) card.open = false;
+          if (card.classList.contains('preparing') && card.open) {
+            card.open = false;
+          } else if (card.open && card._call) {
+            renderToolCardBody(card, card._call);
+          }
         });
 
         const csum = document.createElement('summary');
         const nameEl = document.createElement('span');
         nameEl.className = 'tc-name';
-        const argEl = document.createElement('span');
-        argEl.className = 'tc-arg';
+        const titleEl = document.createElement('span');
+        titleEl.className = 'tc-title';
         const statusEl = document.createElement('span');
         statusEl.className = 'tc-status';
-        csum.append(nameEl, argEl, statusEl);
+        statusEl.hidden = true;
+        csum.append(nameEl, titleEl, statusEl);
         card.appendChild(csum);
 
         const body = document.createElement('div');
@@ -3475,7 +5134,7 @@
           const rawAnchor = Number.isFinite(call.reasoningAt) ? call.reasoningAt : text.length;
           const anchor = Math.max(cursor, Math.min(text.length, Math.floor(rawAnchor)));
           if (anchor > cursor) {
-            pushEvent({ kind: 'reasoning', text: text.slice(cursor, anchor) });
+            pushEvent({ kind: 'reasoning', text: text.slice(cursor, anchor), start: cursor, end: anchor });
             cursor = anchor;
           }
           const group = [call];
@@ -3494,7 +5153,7 @@
           pushEvent({ kind: 'tools', items: group });
         }
         if (cursor < text.length) {
-          pushEvent({ kind: 'reasoning', text: text.slice(cursor) });
+          pushEvent({ kind: 'reasoning', text: text.slice(cursor), start: cursor, end: text.length });
         }
         if (finalContent) pushEvent({ kind: 'content', text: finalContent, final: true });
         flush();
@@ -3522,6 +5181,7 @@
         summary.addEventListener('click', (event) => {
           event.preventDefault();
           const next = !details.open;
+          if (next && typeof details._syncBody === 'function') details._syncBody();
           updateReasoningDetailsOpen(details, next);
           state.openReasoning.set(details.dataset.blockKey || msg.id, next);
         });
@@ -3621,21 +5281,42 @@
             details.hidden = false;
             const label = $('.r-label', details);
             if (label) {
-              label.textContent = isActiveReasoning
+              const labelText = isActiveReasoning
                 ? options.stream && options.stream.phase === 'continuing' ? 'Continuing…' : 'Reasoning…'
                 : 'Reasoning';
+              if (label.textContent !== labelText) label.textContent = labelText;
             }
-            details.classList.toggle('streaming', isActiveReasoning);
-            const blockKey = `${options.msg.id}:${i}`;
-            details.dataset.blockKey = blockKey;
+            if (details.classList.contains('streaming') !== isActiveReasoning) {
+              details.classList.toggle('streaming', isActiveReasoning);
+            }
+            const firstEvent = Array.isArray(block.events) && block.events.length ? block.events[0] : null;
+            const reasoningStart = firstEvent && Number.isFinite(firstEvent.start) ? Math.floor(firstEvent.start) : i;
+            const blockKey = `${options.msg.id}:r:${reasoningStart}`;
+            if (details.dataset.blockKey !== blockKey) details.dataset.blockKey = blockKey;
             let open = false;
             if (state.openReasoning.has(blockKey)) {
               open = Boolean(state.openReasoning.get(blockKey));
             } else {
               state.openReasoning.set(blockKey, false);
             }
-            updateReasoningDetailsOpen(details, open);
-            renderReasoningDetailsBody($('.reasoning-body', details), block);
+            if (details._lastReportedOpen !== open || details.open !== open) {
+              updateReasoningDetailsOpen(details, open);
+            }
+            const events = Array.isArray(block.events) ? block.events : [];
+            const lastEvent = events.length ? events[events.length - 1] : null;
+            const lastText = lastEvent && typeof lastEvent.text === 'string' ? lastEvent.text : '';
+            const newlineCount = (lastText.match(/\n/g) || []).length;
+            const lineKey = `${events.length}:${newlineCount}`;
+            const bodyKey = `${options.msg.id}:${reasoningStart}:${lineKey}`;
+            const syncBody = () => {
+              renderReasoningDetailsBody($('.reasoning-body', details), block);
+              details._bodyLineKey = lineKey;
+              details.dataset.bodySig = bodyKey;
+            };
+            details._syncBody = syncBody;
+            // While a block is collapsed and streaming, defer body updates until
+            // the text reaches a new line (or the user opens the block).
+            if (open || !streaming || details.dataset.bodySig !== bodyKey) syncBody();
           } else if (block.kind === 'tools') {
             let list = current && current.classList.contains('tool-list') ? current : null;
             if (!list) {
@@ -3667,9 +5348,14 @@
 
       function scrollActiveReasoningBody(activity, stream) {
         if (!activity || !stream || stream.reasoningPinned === false) return;
-        const bodies = $$('.reasoning .reasoning-body', activity);
-        if (!bodies.length) return;
-        const body = bodies[bodies.length - 1];
+        const details = $$('.reasoning', activity);
+        if (!details.length) return;
+        const last = details[details.length - 1];
+        // A collapsed body is not laid out; reading scrollHeight here would
+        // force a layout on every streaming token and jank transcript scroll.
+        if (!last || !last.open) return;
+        const body = $('.reasoning-body', last);
+        if (!body) return;
         body.scrollTop = body.scrollHeight;
       }
 
@@ -3792,8 +5478,8 @@
           rewind.type = 'button';
           rewind.className = 'msg-action msg-rewind';
           rewind.title = 'Remove the last turn and edit the prompt';
-          rewind.setAttribute('aria-label', 'Rewind and edit the last prompt');
-          rewind.innerHTML = `${ICONS.pencil}<span>Rewind/Edit</span>`;
+          rewind.setAttribute('aria-label', 'Rewind the last prompt');
+          rewind.innerHTML = `${ICONS.pencil}<span>Rewind</span>`;
           actions.appendChild(rewind);
         }
         body.appendChild(actions);
@@ -4132,13 +5818,34 @@
           msg: stream.msg,
           chat: stream.chat,
         });
-        scrollActiveReasoningBody(activity, stream);
+        // Do not move the transcript or the reasoning body while a touch or
+        // pointer is interacting with it; otherwise a streaming repaint can
+        // shift the summary out from under a tap before the click fires.
+        if (!transcriptInteractionActive()) {
+          scrollActiveReasoningBody(activity, stream);
+          if (pinnedToBottom) setChatScrollTop(els.chatScroll.scrollHeight);
+        }
 
-        typing.hidden = hasReasoning || hasContent || hasActiveTools;
-        typingLabel.textContent = streamPhaseLabel(stream.phase);
+        const nextTypingHidden = hasReasoning || hasContent || hasActiveTools;
+        if (typing.hidden !== nextTypingHidden) typing.hidden = nextTypingHidden;
+        const nextPhaseLabel = streamPhaseLabel(stream.phase);
+        if (typingLabel.textContent !== nextPhaseLabel) typingLabel.textContent = nextPhaseLabel;
 
-        if (pinnedToBottom) setChatScrollTop(els.chatScroll.scrollHeight);
         updateJumpButton();
+      }
+
+      function scheduleDeferredPaintRetry() {
+        if (deferredPaintTimer) return;
+        deferredPaintTimer = setTimeout(() => {
+          deferredPaintTimer = 0;
+          if (transcriptInteractionActive() || transcriptScrolling()) {
+            scheduleDeferredPaintRetry();
+            return;
+          }
+          const chat = activeChat();
+          const stream = chat ? state.streams.get(chat.id) : null;
+          if (stream) schedulePaint(stream);
+        }, 90);
       }
 
       function schedulePaint(stream) {
@@ -4146,7 +5853,14 @@
         stream.paintQueued = true;
         requestAnimationFrame(() => {
           stream.paintQueued = false;
-          if (state.streams.get(stream.chat.id) === stream && activeChat() === stream.chat) paintStream(stream);
+          if (state.streams.get(stream.chat.id) !== stream || activeChat() !== stream.chat) return;
+          // Let native momentum/touch scrolling run without streaming DOM
+          // updates and layout reads competing on the main thread.
+          if (transcriptInteractionActive() || transcriptScrolling()) {
+            scheduleDeferredPaintRetry();
+            return;
+          }
+          paintStream(stream);
         });
       }
 
@@ -4224,7 +5938,7 @@
             }
             let entry = stream.pendingToolCalls[index];
             if (!entry) {
-              entry = { id: '', name: '', arguments: '' };
+              entry = { id: '', name: '', arguments: '', displayTitle: '' };
               stream.pendingToolCalls[index] = entry;
             }
             if (typeof call.id === 'string' && call.id) entry.id = call.id;
@@ -4235,6 +5949,10 @@
             }
             if (typeof fn.arguments === 'string') entry.arguments += fn.arguments;
             else if (fn.arguments && typeof fn.arguments === 'object') entry.arguments += JSON.stringify(fn.arguments);
+            if (entry.name && !entry._titleCapped) {
+              entry.displayTitle = toolDisplayTitle(entry.name, entry.arguments);
+              if (entry.arguments.length >= TOOL_TITLE_PARSE_LIMIT) entry._titleCapped = true;
+            }
           }
         }
       }
@@ -4287,6 +6005,10 @@
           ? 'iOS'
           : bridge && bridge.platform && bridge.platform !== 'darwin' ? bridge.platform : 'macOS';
         const deviceSummary = formatDeviceSummary(state.deviceInfo);
+        const sessionTools = toolDefinitionsForChat(chat);
+        const toolNames = new Set(sessionTools.map((tool) => tool?.function?.name).filter(Boolean));
+        const agentEnabled = Boolean(state.settings.agentEnabled);
+        const isMaintenanceChat = Boolean(chat && chat.kind === 'memory-maintenance');
         const parts = [
           `You are a helpful AI agent running in isochat, a general purpose, desktop agent harness on ${platformLabel}.`,
           `The active model is ${modelLabel}.`,
@@ -4299,23 +6021,57 @@
           '- Do not use raw HTML tags or HTML entities for formatting; HTML is only allowed inside fenced code blocks when requested.',
           '- If any details are unclear, you should ask the user clarifying questions upfront, instead of making assumptions.'
         ];
-        if (toolsAreEnabled() && state.toolDefinitions.length) {
+        if (sessionTools.length) {
           const workspaceLabel = state.workspacePath || 'the workspace folder';
-          const hasTimeTool = state.toolDefinitions.some((tool) => tool?.function?.name === 'get_current_time');
+          const hasMemoryTools = toolNames.has('memory_read') || toolNames.has('memory_search');
+          const hasCronTools = toolNames.has('cron_create') || toolNames.has('cron_list');
+          const hasTimeTool = toolNames.has('get_current_time');
           const instructions = [
             'Tools are available for this conversation.',
-            state.settings.fileEnabled
+            !isMaintenanceChat && state.settings.fileEnabled
               ? `File tools only work inside the workspace folder at ${workspaceLabel}. Use relative paths for file tools (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. For multiple changes to one file, use patch_file once with all edits so they apply atomically; use write_file only for new files or when most of the file changes, and edit_file for a single small change. Use list_files or search_files to find files instead of guessing. Use file_info to check a file's size, type, line count, or modified time without reading its contents, and file_diff to compare two text files with a unified diff. Use file_convert to convert between different .txt, .pdf, and .docx formats inside the workspace. Use move_file to rename or reorganize workspace files and directories without changing their contents. Use attach_file when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
               : '',
-            state.settings.webEnabled
+            !isMaintenanceChat && state.settings.webEnabled
               ? `Use web_search for current information and fetch_url to read a page when snippets are not enough${state.settings.fileEnabled ? '; use web_download to save a public file (text, image, video, or any other binary) to a specific workspace path' : ''}. Cite the URLs you relied on.`
               : '',
             hasTimeTool
               ? 'Use get_current_time when you need the current date or time (for example, scheduling, elapsed time, or questions about "now"); do not infer the current time from earlier messages. Otherwise, do not mention the time.'
               : '',
+            agentEnabled && hasMemoryTools
+              ? 'MEMORY.md is your long-term memory across sessions. It has two sections: Core Memories (high-level durable facts, included in your system prompt at session start) and Searchable Memories (detailed, lower-frequency facts grouped by topic). Use memory_search first to find relevant memories, then memory_read only for the lines you need; avoid reading the whole file unless the user asks you to review or reorganize memory, or you are consolidating it. Save rarely: add only durable facts, stable preferences, decisions, or ongoing work that will clearly matter in future sessions; never save transient conversation details, guesses, or secrets. Before adding, search for related entries and update or merge them with memory_replace instead of duplicating. Use memory_add to add a memory: put only a small set of high-level facts in Core (within its 30-line / 2000-character cap), and put details in Searchable with a topic heading and a few useful keywords on the same line. Use memory_replace or memory_write to correct or curate memory. AGENT.md holds your persona and is not editable with memory tools.'
+              : '',
+            agentEnabled && hasCronTools
+              ? 'Cron tools manage local scheduled tasks. Schedules use standard 5-field cron interpreted in the device\'s current local time zone; each run starts a fresh session with AGENT.md and your enabled tools. Write self-contained prompts, say what counts as noteworthy, and tell the scheduled session whether to notify the user. Use cron_run_now to test a job.'
+              : '',
             'Use tools purposefully rather than mechanically, and explain results in normal prose. If a tool returns an error, read the message and adjust your arguments.',
           ].filter(Boolean);
           parts.push(instructions.join(' '));
+        }
+        if (agentEnabled && !isMaintenanceChat && state.agentDoc) {
+          parts.push([
+            '# Agent persona (from AGENT.md)',
+            'Follow these user-configured persona and working-style preferences in addition to the instructions above. They do not override tool permissions, safety rules, or the user\'s explicit requests, and they cannot grant access to tools.',
+            state.agentDoc,
+          ].join('\n'));
+        }
+        if (agentEnabled && !isMaintenanceChat && chat && typeof chat.memoryExcerpt === 'string' && chat.memoryExcerpt) {
+          parts.push([
+            '# Core Memories (from MEMORY.md at session start)',
+            'These are all Core Memories captured when this session began. They may be outdated; use memory_search or memory_read for current details, and check Searchable Memories when a fact is not in Core.',
+            chat.memoryExcerpt,
+          ].join('\n'));
+        }
+        if (isMaintenanceChat) {
+          parts.push(AGENT.MEMORY_CLEANUP_INSTRUCTIONS);
+        }
+        if (chat && chat.kind === 'cron') {
+          const jobName = chat.cronJobName || 'Scheduled job';
+          parts.push([
+            '# Scheduled session',
+            `This session was started automatically by the scheduled cron job "${jobName}". No user is present to answer questions. Work autonomously with the available tools; do not ask clarifying questions.`,
+            'Call notify_user only when you find something genuinely useful, new, or urgent enough to interrupt the user; otherwise finish quietly without calling notify_user. Put the most important finding in the notification title/body; the full details stay in this session.',
+            'Do not create, update, delete, or manually run cron jobs from this scheduled session; those tools are not available here.',
+          ].join(' '));
         }
         const skill = chat ? getSkillById(chat.skillId) : null;
         if (skill) {
@@ -4344,10 +6100,11 @@
         return compaction;
       }
 
-      function rawEstimateRequestTokens(messages, includeTools = false) {
+      function rawEstimateRequestTokens(messages, includeTools = false, tools = null) {
+        const definitions = Array.isArray(tools) ? tools : state.toolDefinitions;
         return estimateRequestTokens(
           messages,
-          includeTools && toolsAreEnabled() ? state.toolDefinitions : null,
+          includeTools && toolsAreEnabled() ? definitions : null,
         );
       }
 
@@ -4622,6 +6379,7 @@
           roundStartReasoning: 0,
           pendingToolCalls: [],
           toolRounds: 0,
+          toolRoundLimit: chat && chat.kind === 'memory-maintenance' ? 12 : MAX_TOOL_ROUNDS,
           turnStartContent: 0,
           turnStartReasoning: 0,
           awaitingTools: false,
@@ -4631,13 +6389,15 @@
         };
       }
 
-      function buildContinuationPrompt(reasoning, content, { stopped = false, interrupted = false, toolCalls = [] } = {}) {
+      function buildContinuationPrompt(reasoning, content, { stopped = false, interrupted = false, paused = false, toolCalls = [] } = {}) {
         const parts = [
-          stopped
-            ? 'Your previous response was stopped by the user before it was complete. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.'
-            : interrupted
-              ? 'Your previous response was interrupted by a network or server error before it was complete. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.'
-              : 'Your previous response was cut off because it reached the output token limit. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.',
+          paused
+            ? 'Your previous response was interrupted because the app was sent to the background before it was complete. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.'
+            : stopped
+              ? 'Your previous response was stopped by the user before it was complete. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.'
+              : interrupted
+                ? 'Your previous response was interrupted by a network or server error before it was complete. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.'
+                : 'Your previous response was cut off because it reached the output token limit. Continue from exactly where it stopped. Do not repeat anything already written, do not restart your answer, and keep the same language and style.',
         ];
         if (reasoning) {
           parts.push(`Incomplete thinking so far:\n<incomplete_thinking>\n${reasoning}\n</incomplete_thinking>`);
@@ -4678,10 +6438,11 @@
           max_tokens: maxOutputTokensForModel(),
           include_reasoning: true,
         };
-        const effort = effectiveEffort();
+        const effort = effectiveEffort(chat);
         if (effort) body.reasoning_effort = effort;
-        if (toolsAreEnabled() && state.toolDefinitions.length) {
-          body.tools = state.toolDefinitions;
+        const sessionTools = toolDefinitionsForChat(chat);
+        if (sessionTools.length) {
+          body.tools = sessionTools;
         }
 
         // Reset per-request stream state; accumulated content/reasoning live on
@@ -4694,7 +6455,7 @@
         stream.pendingToolCalls = [];
         stream.roundStartContent = stream.content.length;
         stream.roundStartReasoning = stream.reasoning.length;
-        stream.requestEstimateTokens = rawEstimateRequestTokens(messages, Boolean(body.tools));
+        stream.requestEstimateTokens = rawEstimateRequestTokens(messages, Boolean(body.tools), body.tools || null);
 
         if (!bridge) {
           failStream(stream, { message: 'isochat needs its desktop shell for API calls. Run npm start.', status: 0 });
@@ -4721,7 +6482,16 @@
         }
       }
 
-      function beginCompletion(chat, msg, queuedMessages = []) {
+      async function beginCompletion(chat, msg, queuedMessages = []) {
+        if (state.settings.agentEnabled) {
+          await refreshAgentContext();
+          if (chat && typeof chat.memoryExcerpt !== 'string') {
+            // Capture the memory excerpt once at session start; later edits to
+            // MEMORY.md must not change this session's prompt prefix.
+            chat.memoryExcerpt = typeof state.memoryExcerpt === 'string' ? state.memoryExcerpt : '';
+            saveChat(chat);
+          }
+        }
         const stream = createStreamState(chat, msg);
         if (Array.isArray(queuedMessages) && queuedMessages.length) {
           stream.queuedMessages = queuedMessages.slice();
@@ -4752,7 +6522,7 @@
 
       function rememberStreamReasoningOpen(stream) {
         if (!stream || !stream.msg) return;
-        state.openReasoning.set(stream.msg.id, Boolean(stream.reasoningOpen));
+        state.openReasoning.set(`${stream.msg.id}:r:0`, Boolean(stream.reasoningOpen));
       }
 
       // ---------------------------------------------------------------------
@@ -5257,7 +7027,7 @@
       }
 
       function queueAutoCompaction(chat) {
-        if (!chat) return;
+        if (!chat || chat.kind === 'memory-maintenance') return;
         setTimeout(() => {
           if (state.chats.includes(chat)) maybeAutoCompact(chat);
         }, 0);
@@ -5369,6 +7139,9 @@
           list.push({
             id: typeof entry.id === 'string' ? entry.id.trim() : '',
             name,
+            displayTitle: typeof entry.displayTitle === 'string' && entry.displayTitle.trim()
+              ? entry.displayTitle.trim()
+              : toolDisplayTitle(name, args || '{}'),
             arguments: args || '{}',
           });
         }
@@ -5382,7 +7155,10 @@
           const name = typeof entry.name === 'string' ? entry.name.trim() : '';
           const args = typeof entry.arguments === 'string' ? entry.arguments : '';
           if (!name && !args) continue;
-          out.push({ name: name || 'unknown_tool', arguments: args });
+          const displayTitle = typeof entry.displayTitle === 'string' && entry.displayTitle.trim()
+            ? entry.displayTitle.trim()
+            : toolDisplayTitle(name || 'unknown_tool', args);
+          out.push({ name: name || 'unknown_tool', displayTitle, arguments: args });
         }
         return out;
       }
@@ -5428,7 +7204,10 @@
             } while (usedIds.has(id));
           }
           usedIds.add(id);
-          return { id, name: call.name, arguments: call.arguments };
+          const displayTitle = typeof call.displayTitle === 'string' && call.displayTitle.trim()
+            ? call.displayTitle.trim()
+            : toolDisplayTitle(call.name, call.arguments);
+          return { id, name: call.name, displayTitle, arguments: call.arguments };
         });
 
         const turnContent = stream.content.slice(stream.turnStartContent);
@@ -5458,6 +7237,7 @@
           const entry = {
             id: call.id,
             name: call.name,
+            displayTitle: callDisplayTitle(call),
             arguments: call.arguments.length > 20000 ? `${call.arguments.slice(0, 20000)}…` : call.arguments,
             result: '',
             status: 'running',
@@ -5469,7 +7249,8 @@
           return { call, entry };
         });
 
-        const limitReached = stream.toolRounds >= MAX_TOOL_ROUNDS;
+        const toolRoundLimit = Number.isFinite(stream.toolRoundLimit) ? stream.toolRoundLimit : MAX_TOOL_ROUNDS;
+        const limitReached = stream.toolRounds >= toolRoundLimit;
         if (limitReached) msg.toolLimit = true;
         if (wasActive) schedulePaint(stream);
         const roundAttachments = [];
@@ -5479,7 +7260,7 @@
           let resultText = '';
           let toolAttachments = [];
           if (limitReached) {
-            resultText = `Error: Tool call limit reached (${MAX_TOOL_ROUNDS} rounds). The tool was not executed.`;
+            resultText = `Error: Tool call limit reached (${toolRoundLimit} rounds). The tool was not executed.`;
           } else if (stream.abortedByUser) {
             resultText = 'Error: Tool call stopped by the user.';
           } else if (!bridge || typeof bridge.executeTool !== 'function') {
@@ -5488,7 +7269,10 @@
             stream.activeToolCallId = call.id;
             let outcome = null;
             try {
-              if (isIOS && call.name === 'check_syntax') {
+              const agentOutcome = await executeAgentTool(call.name, call.arguments, stream.chat);
+              if (agentOutcome) {
+                outcome = agentOutcome;
+              } else if (isIOS && call.name === 'check_syntax') {
                 outcome = await runIOSSyntaxTool(call.arguments);
               } else {
                 outcome = await bridge.executeTool({
@@ -5619,6 +7403,7 @@
         }
 
         const aborted = Boolean(info.aborted || stream.abortedByUser);
+        const backgroundPaused = aborted && Boolean(info.backgroundPaused);
 
         if (stream.remoteError) {
           stream.finished = false;
@@ -5706,17 +7491,65 @@
         state.streams.delete(stream.chat.id);
         saveChat(stream.chat);
         refreshSidebarAfterStream();
+        if (stream.chat.kind === 'cron') {
+          completeCronRun(stream.chat, error ? 'error' : aborted ? 'stopped' : 'done', error ? error.message : '');
+        } else if (stream.chat.kind === 'memory-maintenance') {
+          completeMemoryMaintenance(stream.chat, error ? 'error' : aborted ? 'stopped' : 'done', error ? error.message : '');
+        }
         if (wasActive) {
           renderMessages({ anchor: 'preserve' });
           updateComposerState();
           updateJumpButton();
         }
         updateComposerMeta();
-        if (queued.length) {
+        if (backgroundPaused) {
+          rememberBackgroundResume(stream.chat, msg, queued);
+        } else if (queued.length) {
           startQueuedTurn(stream.chat, queued);
           if (!aborted) queueAutoCompaction(stream.chat);
         } else if (!aborted) {
           queueAutoCompaction(stream.chat);
+        }
+      }
+
+      function rememberBackgroundResume(chat, msg, queuedMessages) {
+        if (!chat || !msg || chat.kind) return;
+        pendingBackgroundResumes.set(chat.id, {
+          msgId: msg.id,
+          queuedMessages: Array.isArray(queuedMessages) ? queuedMessages.slice() : [],
+        });
+        if (appForeground && !document.hidden) scheduleBackgroundResume(0);
+      }
+
+      function scheduleBackgroundResume(delay = 0) {
+        if (backgroundResumeScheduled) return;
+        backgroundResumeScheduled = true;
+        setTimeout(() => {
+          backgroundResumeScheduled = false;
+          resumeBackgroundPausedSessions();
+        }, Math.max(0, delay));
+      }
+
+      function resumeBackgroundPausedSessions() {
+        if (!appForeground || document.hidden || !pendingBackgroundResumes.size) return;
+        for (const [chatId, entry] of Array.from(pendingBackgroundResumes.entries())) {
+          pendingBackgroundResumes.delete(chatId);
+          const chat = state.chats.find((item) => item.id === chatId);
+          if (!chat || chat.kind || state.streams.has(chatId)) continue;
+          if (!canSendWithCurrentModel()) {
+            if (activeChat() === chat) toast('Add your Isoquant API key to continue.', 'error');
+            continue;
+          }
+          const index = chat.messages.findIndex((m) => m.id === entry.msgId && m.role === 'assistant');
+          if (index === -1 || index !== chat.messages.length - 1) continue;
+          const msg = chat.messages[index];
+          if (msg.status !== 'stopped') continue;
+          continueMessage(msg.id, {
+            chat,
+            autoResume: true,
+            fromBackground: true,
+            queuedMessages: entry.queuedMessages,
+          });
         }
       }
 
@@ -5750,6 +7583,11 @@
         state.streams.delete(stream.chat.id);
         saveChat(stream.chat);
         refreshSidebarAfterStream();
+        if (stream.chat.kind === 'cron') {
+          completeCronRun(stream.chat, 'error', (errorInfo && errorInfo.message) || 'Scheduled session failed.');
+        } else if (stream.chat.kind === 'memory-maintenance') {
+          completeMemoryMaintenance(stream.chat, 'error', (errorInfo && errorInfo.message) || 'Memory cleanup failed.');
+        }
         if (wasActive) {
           renderMessages({ anchor: 'preserve' });
           updateComposerState();
@@ -5942,24 +7780,30 @@
         beginCompletion(chat, msg);
       }
 
-      function continueMessage(msgId) {
-        if (activeStream()) {
+      function continueMessage(msgId, options = {}) {
+        const explicitChat = options && options.chat ? options.chat : null;
+        if (!explicitChat && activeStream()) {
           toast('Stop the current response before continuing.', 'error');
           return;
         }
-        const chat = activeChat();
+        if (explicitChat && state.streams.has(explicitChat.id)) return;
+        const chat = explicitChat || activeChat();
         if (!chat) return;
         const index = chat.messages.findIndex((m) => m.id === msgId && m.role === 'assistant');
         if (index === -1 || index !== chat.messages.length - 1) return;
         const msg = chat.messages[index];
         if (!(msg.toolLimit || msg.finishReason === 'length' || msg.status === 'stopped')) return;
         if (!canSendWithCurrentModel()) {
-          openSettings({ focusKey: true });
-          toast('Add your Isoquant API key first.');
+          if (!options.autoResume) {
+            openSettings({ focusKey: true });
+            toast('Add your Isoquant API key first.');
+          } else if (activeChat() === chat) {
+            toast('Add your Isoquant API key to continue.', 'error');
+          }
           return;
         }
         if (!bridge) {
-          toast('isochat needs its desktop shell for API calls. Run npm start.', 'error');
+          if (!options.autoResume) toast('isochat needs its desktop shell for API calls. Run npm start.', 'error');
           return;
         }
         const partialTools = partialToolCallsForPrompt(msg.partialToolCalls);
@@ -6002,13 +7846,17 @@
         messages.push({
           role: 'user',
           content: buildContinuationPrompt(partialReasoning, partialContent, {
-            stopped: msg.status === 'stopped',
+            stopped: msg.status === 'stopped' && !options.fromBackground,
             interrupted: msg.status === 'error',
+            paused: Boolean(options.fromBackground),
             toolCalls: partialTools,
           }),
         });
 
         const stream = createStreamState(chat, msg);
+        if (Array.isArray(options.queuedMessages) && options.queuedMessages.length) {
+          stream.queuedMessages = options.queuedMessages.slice();
+        }
         stream.content = fullContent;
         stream.reasoning = fullReasoning;
         stream.phase = 'continuing';
@@ -6174,6 +8022,25 @@
         input.scrollTop = input.scrollHeight;
       }
 
+      function focusTranscriptIfAvailable() {
+        if (!initCompleted) return false;
+        if (document.querySelector('dialog[open]')) return false;
+        const transcript = els.messages;
+        if (!transcript || transcript.hidden) return false;
+        transcript.focus({ preventScroll: true });
+        return true;
+      }
+
+      function appendTypedCharacterToComposer(char) {
+        const input = els.input;
+        if (!input || input.disabled || input.readOnly) return;
+        input.value += char;
+        updateActiveDraft(input.value);
+        autoGrow();
+        updateComposerState();
+        focusComposerAtEnd();
+      }
+
       function updateActiveDraft(value) {
         const chat = activeChat();
         if (chat) {
@@ -6322,8 +8189,9 @@
       }
 
       async function prepareImage(file) {
-        const name = file.name || 'image';
         const type = (file.type || '').toLowerCase();
+        const fallbackExt = type === 'image/jpeg' ? 'jpg' : (type.split('/')[1] || 'png').replace(/[^a-z0-9]/g, '');
+        const name = file.name || `pasted-image.${fallbackExt || 'png'}`;
         if (!IMAGE_TYPES.has(type)) throw new Error(`${name}: use PNG, JPEG, WebP, or GIF images.`);
         if (file.size > MAX_IMAGE_BYTES) throw new Error(`${name} is larger than 8 MB.`);
         const rawDataUrl = await readAsDataUrl(file);
@@ -6513,7 +8381,82 @@
         };
       }
 
+      function clipboardFilesFromData(clipboardData) {
+        if (!clipboardData) return [];
+        const direct = Array.from(clipboardData.files || []).filter((file) => file && file.size > 0);
+        if (direct.length) return direct;
+        const files = [];
+        for (const item of Array.from(clipboardData.items || [])) {
+          if (!item || item.kind !== 'file') continue;
+          const file = item.getAsFile && item.getAsFile();
+          if (file && file.size > 0) files.push(file);
+        }
+        return files;
+      }
+
+      function clipboardImageFileFromDataUrl(image) {
+        if (!image || typeof image.dataUrl !== 'string' || !isSafeImageDataUrl(image.dataUrl)) return null;
+        const mime = imageMimeFromDataUrl(image.dataUrl) || (typeof image.mime === 'string' ? image.mime : 'image/png');
+        const ext = mime === 'image/jpeg' ? 'jpg' : (mime.split('/')[1] || 'png').replace(/[^a-z0-9]/g, '');
+        const name = typeof image.name === 'string' && image.name.trim()
+          ? image.name.trim().slice(0, 200)
+          : `pasted-image.${ext || 'png'}`;
+        return new File([dataUrlToBlob(image.dataUrl, mime)], name, { type: mime });
+      }
+
+      async function clipboardImageFilesFromBridge() {
+        if (!bridge || typeof bridge.readClipboardImage !== 'function') return [];
+        let result = null;
+        try {
+          result = await withTimeout(bridge.readClipboardImage(), 5000, null);
+        } catch {
+          result = null;
+        }
+        if (!result || !result.ok || !result.image) return [];
+        const file = clipboardImageFileFromDataUrl(result.image);
+        return file ? [file] : [];
+      }
+
+      async function clipboardImageFilesFromWeb() {
+        if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') return [];
+        const files = [];
+        try {
+          const items = await navigator.clipboard.read();
+          for (const item of items || []) {
+            const type = (item.types || []).find((t) => IMAGE_TYPES.has(t));
+            if (!type) continue;
+            const blob = await item.getType(type);
+            const ext = type === 'image/jpeg' ? 'jpg' : (type.split('/')[1] || 'png').replace(/[^a-z0-9]/g, '');
+            files.push(new File([blob], `pasted-image.${ext || 'png'}`, { type }));
+            break;
+          }
+        } catch {
+          return [];
+        }
+        return files;
+      }
+
+      async function pasteImageFromClipboard() {
+        if (activeStream()) {
+          toast('Stop the current response before attaching files.', 'error');
+          return;
+        }
+        let files = await clipboardImageFilesFromBridge();
+        if (!files.length && !(bridge && typeof bridge.readClipboardImage === 'function')) {
+          files = await clipboardImageFilesFromWeb();
+        }
+        if (!files.length) {
+          toast('No image found on the clipboard.');
+          return;
+        }
+        await handleFiles(files);
+      }
+
       async function handleFiles(fileList) {
+        if (activeStream()) {
+          toast('Stop the current response before attaching files.', 'error');
+          return;
+        }
         const files = Array.from(fileList || []);
         if (!files.length) return;
         let added = 0;
@@ -6582,7 +8525,7 @@
       }
 
       function updateToolSettingsUI() {
-        els.fileOptions.classList.toggle('disabled', !els.fileEnabledInput.checked);
+        updateSidebarAgentUi();
       }
 
       let workspaceCheckSeq = 0;
@@ -6661,6 +8604,7 @@
         els.advancedDetails.open = base !== '' || Boolean(state.settings.localPort);
         els.webEnabledInput.checked = state.settings.webEnabled;
         els.fileEnabledInput.checked = state.settings.fileEnabled;
+        els.agentEnabledInput.checked = state.settings.agentEnabled;
         els.workspacePathInput.value = compactWorkspacePath(state.workspacePath);
         setWorkspaceHint('', null);
         runWorkspaceCheck();
@@ -6690,6 +8634,7 @@
         const searchKey = els.searchKeyInput.value.trim();
         const webEnabled = els.webEnabledInput.checked;
         const fileEnabled = els.fileEnabledInput.checked;
+        const agentEnabled = els.agentEnabledInput.checked;
         const rawWorkspace = els.workspacePathInput.value.trim() || DEFAULT_WORKSPACE_LABEL;
         const rawBase = els.apiBaseInput.value.trim();
         const rawLocalPort = els.localPortInput.value.trim();
@@ -6747,6 +8692,7 @@
         }
 
         const before = state.settings;
+        const wasAgentEnabled = Boolean(before.agentEnabled);
         const keyEntered = apiKey.length > 0;
         const connectionChanged = keyEntered || apiBase !== before.apiBase || localPort !== before.localPort;
         if (bridge && typeof bridge.setWorkspace === 'function') {
@@ -6761,6 +8707,7 @@
               const errorMessage = checked.error || 'That workspace folder is not valid.';
               showSettingsError(errorMessage);
               setWorkspaceHint(errorMessage, 'error');
+              els.advancedDetails.open = true;
               els.workspacePathInput.focus();
               return;
             }
@@ -6783,6 +8730,7 @@
             const errorMessage = (savedWorkspace && savedWorkspace.error) || 'That workspace folder is not valid.';
             showSettingsError(errorMessage);
             setWorkspaceHint(errorMessage, 'error');
+            els.advancedDetails.open = true;
             els.workspacePathInput.focus();
             return;
           }
@@ -6823,10 +8771,29 @@
             toast('OS secure storage is unavailable; the Brave Search API key was saved in a user-only file.', 'error');
           }
         }
-        state.settings = { ...state.settings, hasKey, hasSearchKey, apiBase, localPort, softMaxTokens, webEnabled, fileEnabled };
+        state.settings = { ...state.settings, hasKey, hasSearchKey, apiBase, localPort, softMaxTokens, webEnabled, fileEnabled, agentEnabled };
         saveSettings();
         await refreshToolCatalog();
+        if (agentEnabled) {
+          await prepareAgenticMode({ catchUp: true });
+          if (!wasAgentEnabled && bridge && typeof bridge.requestNotifications === 'function') {
+            try {
+              const permission = await bridge.requestNotifications();
+              if (permission && permission.granted === false) {
+                toast('Notifications are off. Scheduled sessions can still run, but notify_user will not reach you until notifications are allowed in system settings.', 'error');
+              }
+            } catch {
+              // Notification permission is optional for scheduling.
+            }
+          }
+        } else {
+          stopCronEngine();
+          stopMemoryCleanup();
+          state.agentDoc = '';
+          state.memoryExcerpt = '';
+        }
         closeSettings();
+        updateSidebarAgentUi();
         syncHeaderControls();
         updateEmptyState();
         updateComposerState();
@@ -7104,6 +9071,13 @@
 
         // Chat list
         els.chatList.addEventListener('click', (event) => {
+          const cronToggle = event.target.closest('[data-cron-toggle]');
+          if (cronToggle) {
+            state.cronSidebarExpanded = !state.cronSidebarExpanded;
+            saveCronSidebarPreference();
+            renderSidebar();
+            return;
+          }
           const more = event.target.closest('.chat-more');
           if (more) {
             event.stopPropagation();
@@ -7190,12 +9164,14 @@
           if (previous !== state.settings.reasoning) toast(`Reasoning reset to Auto for ${modelById(state.settings.model)?.name || 'this model'}.`);
           syncHeaderControls();
           queueAutoCompaction(activeChat());
+          focusTranscriptIfAvailable();
         });
         els.reasoningSelect.addEventListener('change', () => {
           state.settings.reasoning = els.reasoningSelect.value;
           ensureReasoningSupported();
           saveSettings();
           syncHeaderControls();
+          focusTranscriptIfAvailable();
         });
 
         // Composer
@@ -7229,29 +9205,135 @@
         });
 
         // Scrolling
-        const nestedCanScrollUp = (target) => {
-          let node = target instanceof Element ? target : null;
+        const elementFromTarget = (target) => {
+          if (target instanceof Element) return target;
+          // WebKit touch events can target a text node; use its parent element.
+          return target && target.parentElement instanceof Element ? target.parentElement : null;
+        };
+        const nestedVerticalScroller = (target) => {
+          let node = elementFromTarget(target);
           while (node && node !== els.chatScroll) {
-            if (node.scrollHeight > node.clientHeight + 1 && node.scrollTop > 0) {
-              const overflowY = getComputedStyle(node).overflowY;
-              if (overflowY === 'auto' || overflowY === 'scroll') return true;
+            // Only vertically scrollable transcript blocks participate in the
+            // handoff. Don't treat horizontal wrappers like tables or code
+            // blocks as vertical scrollers just because CSS resolves their
+            // computed overflow-y to auto.
+            if ((node.matches('.reasoning-body, .tc-pre'))
+              && node.scrollHeight > node.clientHeight + 1) {
+              return node;
             }
             node = node.parentElement;
           }
-          return false;
+          return null;
+        };
+        const nestedCanScrollUp = (target) => {
+          const node = nestedVerticalScroller(target);
+          return Boolean(node && node.scrollTop > 0);
         };
         const markUserScrollingUp = () => {
           programmaticScrollTops = [];
           pinnedToBottom = false;
           upwardScrollIntent = true;
         };
+        // Trackpad/mouse wheel: when the pointer is inside a nested scroller
+        // that has reached its limit, prevent the WKWebView/page from taking
+        // the rest of the scroll and move the transcript instead.
         els.chatScroll.addEventListener('wheel', (event) => {
-          if (event.deltaY < 0) {
-            if (els.chatScroll.scrollTop > 0 && !nestedCanScrollUp(event.target)) markUserScrollingUp();
-          } else if (event.deltaY > 0) {
-            upwardScrollIntent = false;
+          const deltaY = Number(event.deltaY) || 0;
+          const inner = nestedVerticalScroller(event.target);
+          if (!inner) {
+            if (deltaY < 0) {
+              if (els.chatScroll.scrollTop > 0) markUserScrollingUp();
+            } else if (deltaY > 0) {
+              upwardScrollIntent = false;
+            }
+            return;
           }
-        }, { passive: true });
+          const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? els.chatScroll.clientHeight : 1;
+          const delta = deltaY * unit;
+          if (!delta) {
+            if (deltaY < 0) {
+              if (els.chatScroll.scrollTop > 0) markUserScrollingUp();
+            } else if (deltaY > 0) {
+              upwardScrollIntent = false;
+            }
+            return;
+          }
+          const canInnerScroll = inner.scrollHeight > inner.clientHeight + 1;
+          const atTop = inner.scrollTop <= 0.5;
+          const atBottom = inner.scrollTop + inner.clientHeight >= inner.scrollHeight - 1;
+          const goingDown = delta > 0;
+          if (canInnerScroll && !(goingDown ? atBottom : atTop)) return;
+          event.preventDefault();
+          lastUserTranscriptScrollAt = performance.now();
+          const maxChatTop = Math.max(0, els.chatScroll.scrollHeight - els.chatScroll.clientHeight);
+          if (goingDown) {
+            upwardScrollIntent = false;
+            els.chatScroll.scrollTop = Math.min(maxChatTop, els.chatScroll.scrollTop + delta);
+          } else {
+            if (els.chatScroll.scrollTop <= 0) return;
+            markUserScrollingUp();
+            els.chatScroll.scrollTop = Math.max(0, els.chatScroll.scrollTop + delta);
+          }
+        }, { passive: false });
+        // Track active touches/pointers in the transcript so streaming
+        // repaints pause auto-scrolling and don't move controls mid-tap.
+        for (const type of ['touchstart', 'touchmove']) {
+          els.messages.addEventListener(type, beginTranscriptInteraction, { passive: true, capture: true });
+        }
+        for (const type of ['touchend', 'touchcancel']) {
+          els.messages.addEventListener(type, endTranscriptInteraction, { passive: true, capture: true });
+        }
+        els.messages.addEventListener('pointerdown', beginTranscriptInteraction, true);
+        window.addEventListener('pointerup', endTranscriptInteraction, true);
+        window.addEventListener('pointercancel', endTranscriptInteraction, true);
+
+        // iOS WKWebView chains a nested scrollable block straight to the
+        // outer page after it reaches its boundary instead of scrolling the
+        // transcript. Track the inner scroller and hand boundary drags to
+        // .chat-scroll manually so the transcript takes over.
+        let nestedTouch = null;
+        els.chatScroll.addEventListener('touchstart', (event) => {
+          const touch = event.touches && event.touches.length === 1 ? event.touches[0] : null;
+          if (!touch) { nestedTouch = null; return; }
+          nestedTouch = {
+            inner: nestedVerticalScroller(event.target),
+            lastY: touch.clientY,
+            lastX: touch.clientX,
+          };
+        }, { passive: true, capture: true });
+        els.chatScroll.addEventListener('touchmove', (event) => {
+          if (!nestedTouch || !nestedTouch.inner || !event.touches || event.touches.length !== 1) return;
+          const touch = event.touches[0];
+          const deltaY = touch.clientY - nestedTouch.lastY;
+          const deltaX = touch.clientX - nestedTouch.lastX;
+          nestedTouch.lastY = touch.clientY;
+          nestedTouch.lastX = touch.clientX;
+          if (!Number.isFinite(deltaY) || Math.abs(deltaY) < 0.5) return;
+          if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 6) return;
+          const inner = nestedTouch.inner;
+          if (!inner.isConnected) { nestedTouch.inner = null; return; }
+          const canInnerScroll = inner.scrollHeight > inner.clientHeight + 1;
+          const atTop = inner.scrollTop <= 0.5;
+          const atBottom = inner.scrollTop + inner.clientHeight >= inner.scrollHeight - 1;
+          const goingUp = deltaY < 0;
+          if (canInnerScroll && !(goingUp ? atBottom : atTop)) return;
+          // The inner block cannot move further in this direction (or does not
+          // scroll at all): hand the drag to the transcript and stop the page.
+          event.preventDefault();
+          const maxChatTop = Math.max(0, els.chatScroll.scrollHeight - els.chatScroll.clientHeight);
+          if (deltaY > 0) {
+            if (els.chatScroll.scrollTop <= 0) return;
+            markUserScrollingUp();
+            els.chatScroll.scrollTop = Math.max(0, els.chatScroll.scrollTop - deltaY);
+          } else {
+            upwardScrollIntent = false;
+            if (els.chatScroll.scrollTop >= maxChatTop - 0.5) return;
+            els.chatScroll.scrollTop = Math.min(maxChatTop, els.chatScroll.scrollTop - deltaY);
+          }
+        }, { passive: false, capture: true });
+        els.chatScroll.addEventListener('touchend', () => { nestedTouch = null; }, { passive: true, capture: true });
+        els.chatScroll.addEventListener('touchcancel', () => { nestedTouch = null; }, { passive: true, capture: true });
+
         let lastTouchY = null;
         els.chatScroll.addEventListener('touchstart', (event) => {
           lastTouchY = event.touches && event.touches[0] ? event.touches[0].clientY : null;
@@ -7280,6 +9362,7 @@
             if (pinnedToBottom && !isNearBottom()) setChatScrollTop(scrollHeight);
           } else {
             programmaticScrollTops = [];
+            if (!pinnedToBottom) lastUserTranscriptScrollAt = performance.now();
             if (scrollTop < lastChatScrollTop - 0.5) {
               // A content-visibility message above the viewport collapsing can
               // lower scrollTop while we're following the bottom; keep
@@ -7313,7 +9396,7 @@
         els.jumpBtn.addEventListener('click', () => scrollToBottom(false));
         if (typeof ResizeObserver === 'function') {
           const scrollStateObserver = new ResizeObserver(() => {
-            if (pinnedToBottom) {
+            if (pinnedToBottom && !transcriptInteractionActive()) {
               // New rows (especially the latest user message) can grow after
               // layout, e.g. when content-visibility activates their real
               // height. Keep the bottom in view while we're pinned there.
@@ -7340,6 +9423,25 @@
             if (!target.closest('summary, button, a[href], [role="button"], label')) return;
             event.preventDefault();
           }, true);
+
+          // The sidebar action buttons sit near the bottom edge, which moves
+          // when the iOS keyboard accessory bar disappears. Keep composer
+          // focus during the mousedown so the first tap lands on the button,
+          // then dismiss the keyboard after its click handler has run.
+          const sidebarActionButtons = [els.sidebarCronBtn, els.settingsBtnSide, els.workspaceBtn];
+          for (const button of sidebarActionButtons) {
+            if (!button) continue;
+            button.addEventListener('mousedown', (event) => {
+              if (document.activeElement !== els.input) return;
+              event.preventDefault();
+            }, true);
+            button.addEventListener('click', () => {
+              if (document.activeElement !== els.input) return;
+              setTimeout(() => {
+                if (document.activeElement === els.input) els.input.blur();
+              }, 0);
+            });
+          }
         }
 
         // Message list delegation
@@ -7424,6 +9526,30 @@
         els.cancelSettingsBtn.addEventListener('click', closeSettings);
         els.settingsDialog.addEventListener('click', (event) => {
           if (!event.target.closest('.modal-card')) closeSettings();
+        });
+        els.sidebarCronBtn.addEventListener('click', openCronDialog);
+        els.closeCronBtn.addEventListener('click', closeCronDialog);
+        els.closeCronFootBtn.addEventListener('click', closeCronDialog);
+        els.newCronBtn.addEventListener('click', () => openCronEditor(null));
+        els.cronEditor.addEventListener('submit', handleCronEditorSubmit);
+        els.cancelCronEditBtn.addEventListener('click', closeCronEditor);
+        els.cronTimingTypeInput.addEventListener('change', () => {
+          if (els.cronTimingTypeInput.value === 'once' && !els.cronRunAtInput.value) {
+            els.cronRunAtInput.value = defaultOneOffDateTimeValue();
+          }
+          updateCronTimingFields();
+        });
+        els.cronList.addEventListener('click', (event) => {
+          const edit = event.target.closest('[data-cron-action="edit"]');
+          if (!edit) return;
+          const job = state.cronJobs.find((item) => item.id === edit.dataset.cronId);
+          if (job) openCronEditor(job);
+        });
+        els.deleteCronBtn.addEventListener('click', () => {
+          deleteCronFromViewer(els.cronEditId.value);
+        });
+        els.cronDialog.addEventListener('click', (event) => {
+          if (!event.target.closest('.modal-card')) closeCronDialog();
         });
         els.toggleKeyBtn.addEventListener('click', () => {
           setKeyVisibility(els.apiKeyInput.type === 'password');
@@ -7573,15 +9699,36 @@
           await handleFiles(event.dataTransfer ? event.dataTransfer.files : []);
           els.input.focus();
         });
+        document.addEventListener('paste', async (event) => {
+          const files = clipboardFilesFromData(event.clipboardData);
+          if (!files.length) return;
+          event.preventDefault();
+          await handleFiles(files);
+        }, true);
 
         // Flush any debounced draft when the window loses focus or closes.
         window.addEventListener('blur', flushChatDraftSave);
         window.addEventListener('beforeunload', flushChatDraftSave);
+        let sawHidden = false;
         document.addEventListener('visibilitychange', () => {
-          if (document.hidden) flushChatDraftSave();
+          if (document.hidden) {
+            appForeground = false;
+            sawHidden = true;
+            flushChatDraftSave();
+          } else {
+            appForeground = true;
+            const returningToForeground = sawHidden;
+            sawHidden = false;
+            if (state.settings.agentEnabled) {
+              refreshAgentContext().catch(() => {});
+              tickCronEngine().catch(() => {});
+            }
+            scheduleBackgroundResume(0);
+            if (returningToForeground) focusTranscriptIfAvailable();
+          }
         });
 
-        // Keyboard shortcuts
+        // Keyboard shortcuts and type-to-focus
         window.addEventListener('keydown', (event) => {
           if (event.key === 'Escape') {
             if (state.menuChatId !== null) closeChatMenu();
@@ -7589,15 +9736,45 @@
             return;
           }
           const mod = isMac ? event.metaKey : event.ctrlKey;
-          if (!mod || event.shiftKey || event.altKey) return;
-          const key = event.key.toLowerCase();
-          if (key === ',') {
-            event.preventDefault();
-            if (!els.settingsDialog.open) openSettings();
-          } else if (key === 'n' && !els.settingsDialog.open) {
-            event.preventDefault();
-            startNewChat();
+          if (mod && !event.shiftKey && !event.altKey) {
+            const key = event.key.toLowerCase();
+            if (key === ',') {
+              event.preventDefault();
+              if (!els.settingsDialog.open) openSettings();
+              return;
+            }
+            if (key === 'n' && !els.settingsDialog.open) {
+              event.preventDefault();
+              startNewChat();
+              return;
+            }
+            if (key === 'v' && !document.querySelector('dialog[open]')) {
+              const active = document.activeElement;
+              const editing = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA'
+                || active.tagName === 'SELECT' || active.isContentEditable);
+              if (!editing) {
+                event.preventDefault();
+                pasteImageFromClipboard();
+              }
+            }
+            return;
           }
+          if (event.metaKey || event.ctrlKey || event.altKey) return;
+          if (event.defaultPrevented || event.isComposing) return;
+          // With no modal open, typing a visible character while focus is
+          // elsewhere appends it to the composer and places the caret at the end.
+          if (document.querySelector('dialog[open]')) return;
+          const active = document.activeElement;
+          if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA'
+            || active.tagName === 'SELECT' || active.isContentEditable)) return;
+          const chars = Array.from(event.key || '');
+          if (chars.length !== 1) return;
+          const char = chars[0];
+          if (/[\u0000-\u001f\u007f]/.test(char)) return;
+          event.preventDefault();
+          if (state.menuChatId !== null) closeChatMenu();
+          if (document.body.classList.contains('sidebar-open')) closeSidebar();
+          appendTypedCharacterToComposer(char);
         });
       }
 
@@ -7642,7 +9819,13 @@
 
         state.settings = loadSettings();
         state.skills = loadSkills();
+        loadCronJobs();
+        loadMemoryMeta();
+        loadCronSidebarPreference();
         state.deviceInfo = normalizeDeviceInfo(null);
+        if (bridge && typeof bridge.onNotificationClick === 'function') {
+          bridge.onNotificationClick((payload) => openNotificationChat(payload));
+        }
         // Bind and render immediately with the local defaults so the app is
         // interactive from the first frame. Startup lookups below are bounded
         // by timeouts and refresh the UI as they complete.
@@ -7665,7 +9848,13 @@
         await withTimeout(loadChats(), 6000, null);
         state.newChatDraft = loadNewChatDraft();
         ensureReasoningSupported();
+        if (state.settings.agentEnabled) {
+          // On launch, due jobs are coalesced to one catch-up run per job.
+          await withTimeout(prepareAgenticMode({ catchUp: true }), 6000, null);
+        }
+        await consumePendingNotification();
         renderAll({ anchor: 'bottom' });
+        initCompleted = true;
         autoGrow();
         queueAutoCompaction(activeChat());
         if (bridge) {
@@ -7673,9 +9862,54 @@
           setTimeout(() => runUpdateCheck(), 1200);
         }
         // Don't focus the composer before any user interaction on iOS; it can
-        // trigger keyboard/tracking scene setup during launch.
-        if (!isIOS) els.input.focus();
+        // trigger keyboard/tracking scene setup during launch. Focus the
+        // transcript instead so hardware-keyboard typing reaches type-to-focus
+        // immediately without opening the on-screen keyboard.
+        if (isIOS) focusTranscriptIfAvailable();
+        else els.input.focus();
       }
+
+      window.__isochatFocusTranscript = focusTranscriptIfAvailable;
+      window.__isochatSetForeground = function (value) {
+        appForeground = Boolean(value);
+        if (appForeground) scheduleBackgroundResume(0);
+      };
+      window.__isochatResumeBackgroundPaused = function () {
+        appForeground = true;
+        resumeBackgroundPausedSessions();
+      };
+
+      // Hooks used by the iOS background runner (BGTaskScheduler). They let a
+      // hidden WKWebView run the same shared cron engine when the app has no
+      // foreground scene, and let native code keep the BGTask alive while due
+      // sessions are still streaming.
+      window.__isochatBackgroundWake = async function () {
+        const deadline = Date.now() + 8000;
+        while (!initCompleted && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        if (!state.settings.agentEnabled) {
+          syncCronScheduleToNative();
+          return { ok: true, enabled: false, running: 0, queued: 0 };
+        }
+        await refreshAgentContext();
+        await tickCronEngine({ catchUp: true });
+        syncCronScheduleToNative();
+        return {
+          ok: true,
+          enabled: true,
+          running: cronRunningJobs.size,
+          queued: cronQueuedJobs.length,
+        };
+      };
+      window.__isochatCronIdle = function () {
+        return cronRunningJobs.size === 0 && cronQueuedJobs.length === 0 && !cronTickRunning;
+      };
+      window.__isochatBackgroundSync = function () {
+        syncCronScheduleToNative();
+        return true;
+      };
+      window.__isochatReleaseCronLease = releaseCronLease;
 
       init();
     })();

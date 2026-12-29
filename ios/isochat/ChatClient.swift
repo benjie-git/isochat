@@ -16,6 +16,7 @@ final class ChatStreamRequest: NSObject, URLSessionDataDelegate {
     private var pendingText = Data()
     private var finished = false
     private var aborted = false
+    private var backgroundPaused = false
     private let lock = NSLock()
 
     init(id: String, payload: [String: Any], send: @escaping ([String: Any]) -> Void, onFinish: @escaping () -> Void) {
@@ -98,6 +99,16 @@ final class ChatStreamRequest: NSObject, URLSessionDataDelegate {
         task?.cancel()
     }
 
+    /// Cancels the connection when the app runs out of background execution
+    /// time, marking it so the renderer can resume the turn on foreground.
+    func pauseForBackground() {
+        lock.lock()
+        aborted = true
+        backgroundPaused = true
+        lock.unlock()
+        task?.cancel()
+    }
+
     private func sendEvent(_ event: [String: Any]) {
         send(event)
     }
@@ -160,7 +171,12 @@ final class ChatStreamRequest: NSObject, URLSessionDataDelegate {
         if let error = error {
             lock.lock()
             let wasAborted = aborted
+            let wasBackgroundPaused = backgroundPaused
             lock.unlock()
+            if wasBackgroundPaused {
+                finish(["type": "done", "aborted": true, "backgroundPaused": true])
+                return
+            }
             if wasAborted {
                 finish(["type": "done", "aborted": true])
                 return
@@ -170,8 +186,14 @@ final class ChatStreamRequest: NSObject, URLSessionDataDelegate {
                 finish(["type": "done", "aborted": true])
                 return
             }
+            let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError
+            let connectionLost = (nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorNetworkConnectionLost)
+                || (underlying?.domain == "kCFErrorDomainCFNetwork" && underlying?.code == -1005)
+                || (underlying?.domain == NSURLErrorDomain && underlying?.code == NSURLErrorNetworkConnectionLost)
             let detail: String
-            if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError {
+            if connectionLost {
+                detail = "Network connection was interrupted. If the app was in the background, tap Try again to continue."
+            } else if let underlying {
                 detail = "Network error: \(underlying.localizedDescription)"
             } else {
                 detail = "Network error: \(nsError.localizedDescription)"

@@ -33,6 +33,7 @@ for (const file of [
   'shared.js',
   'compaction.js',
   'sanitize.js',
+  'agent.js',
   'tokens.js',
   'markdown.js',
 ]) {

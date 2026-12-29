@@ -31,8 +31,23 @@ final class LocalWebServer {
         var result: Result<UInt16, ServerError>?
     }
 
+    private static var sharedInstance: LocalWebServer?
+    private static let sharedLock = NSLock()
+
+    /// One server is shared by the foreground web view and the background cron
+    /// runner so both load the same origin (and therefore localStorage/IndexedDB).
+    static func shared() throws -> LocalWebServer {
+        sharedLock.lock()
+        defer { sharedLock.unlock() }
+        if let existing = sharedInstance { return existing }
+        let server = try LocalWebServer()
+        sharedInstance = server
+        return server
+    }
+
     private let webRoot: URL
     private let queue = DispatchQueue(label: "ai.isoquant.isochat.webserver")
+    private let startLock = NSRecursiveLock()
     private var listener: NWListener?
     private var started = false
     private var boundPort: UInt16?
@@ -46,6 +61,8 @@ final class LocalWebServer {
 
     /// Starts the server and returns the index.html URL.
     func start() throws -> URL {
+        startLock.lock()
+        defer { startLock.unlock() }
         if started, let port = boundPort {
             return URL(string: "http://127.0.0.1:\(port)/index.html")!
         }

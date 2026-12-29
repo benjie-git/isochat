@@ -22,7 +22,7 @@ enum FileConvert {
         destination: Any?,
         overwrite: Bool,
         cancel: CancellationToken?
-    ) async throws -> String {
+    ) throws -> String {
         guard let sourcePath = source as? String, !sourcePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw WorkspaceError("file_convert requires a source path.", "invalid_arguments")
         }

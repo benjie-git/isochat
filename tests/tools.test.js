@@ -21,6 +21,13 @@ test('tool definitions respect file and web toggles', () => {
 
   const none = getToolDefinitions({ allowFiles: false, allowWeb: false }).map((tool) => tool.function.name);
   assert.deepEqual(none, ['get_current_time']);
+
+  const withAgent = getToolDefinitions({ allowFiles: false, allowWeb: false, allowAgent: true }).map((tool) => tool.function.name);
+  assert.deepEqual(withAgent, [
+    'get_current_time',
+    'memory_read', 'memory_search', 'memory_add', 'memory_replace', 'memory_write',
+    'cron_create', 'cron_list', 'cron_update', 'cron_delete', 'cron_run_now', 'notify_user',
+  ]);
 });
 
 test('get_current_time returns local time, timezone, offset, locale, and UTC timestamp', async () => {
@@ -384,9 +391,118 @@ test('web_search uses the Brave Search API when a key is provided', async () => 
   }
 });
 
+test('web_search spaces concurrent Brave requests and retries per-second 429s', async () => {
+  const originalLookup = dns.lookup;
+  const originalFetch = globalThis.fetch;
+  const requestTimes = [];
+  let attempts = 0;
+  dns.lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+  globalThis.fetch = async () => {
+    attempts += 1;
+    requestTimes.push(Date.now());
+    if (attempts === 1) {
+      return new Response(JSON.stringify({ error: { code: 'RATE_LIMITED', status: 429 } }), {
+        status: 429,
+        headers: {
+          'content-type': 'application/json',
+          'x-ratelimit-limit': '1, 0',
+          'x-ratelimit-policy': '1;w=1, 0;w=2592000',
+          'x-ratelimit-reset': '0.01, 1000',
+        },
+      });
+    }
+    return new Response(JSON.stringify({
+      web: { results: [{ title: 'Result', url: 'https://example.com/', description: 'ok' }] },
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const context = { allowFiles: false, allowWeb: true, searchApiKey: 'brave-test-key' };
+  try {
+    const [first, second] = await Promise.all([
+      executeTool('web_search', { query: 'first' }, context),
+      executeTool('web_search', { query: 'second' }, context),
+    ]);
+    assert.equal(first.ok, true, first.error);
+    assert.equal(second.ok, true, second.error);
+    assert.equal(attempts, 3);
+    for (let i = 1; i < requestTimes.length; i += 1) {
+      assert.ok(requestTimes[i] - requestTimes[i - 1] >= 1000, `requests were only ${requestTimes[i] - requestTimes[i - 1]}ms apart`);
+    }
+  } finally {
+    dns.lookup = originalLookup;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('web_search does not retry a Brave monthly quota 429', async () => {
+  const originalLookup = dns.lookup;
+  const originalFetch = globalThis.fetch;
+  let attempts = 0;
+  dns.lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+  globalThis.fetch = async () => {
+    attempts += 1;
+    return new Response(JSON.stringify({ error: { code: 'QUOTA_LIMITED', status: 429 } }), {
+      status: 429,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+  try {
+    const result = await executeTool('web_search', { query: 'quota' }, {
+      allowFiles: false,
+      allowWeb: true,
+      searchApiKey: 'brave-test-key',
+    });
+    assert.equal(result.ok, false);
+    assert.match(result.error, /monthly quota reached/i);
+    assert.equal(attempts, 1);
+  } finally {
+    dns.lookup = originalLookup;
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('htmlToText removes markup and scripts and keeps block breaks', () => {
   const text = _internal.htmlToText('<html><head><title>T</title><style>x{}</style></head><body><h1>Hi &amp; bye</h1><script>alert(1)</script><p>One</p><p>Two</p></body></html>');
   assert.match(text, /Hi & bye/);
   assert.match(text, /One\n\nTwo/);
   assert.doesNotMatch(text, /alert|style|script/);
+});
+
+test('concurrent file mutations are serialized across sessions', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'isochat-concurrent-'));
+  try {
+    const workspace = new Workspace(path.join(base, 'workspace'));
+    await workspace.init();
+    await executeTool('write_file', { path: 'shared.txt', content: 'alpha\nbeta\ngamma\n' }, { workspace });
+    const [first, second] = await Promise.all([
+      executeTool('edit_file', { path: 'shared.txt', old_string: 'alpha', new_string: 'ALPHA' }, { workspace }),
+      executeTool('edit_file', { path: 'shared.txt', old_string: 'gamma', new_string: 'GAMMA' }, { workspace }),
+    ]);
+    assert.equal(first.ok, true, first.error);
+    assert.equal(second.ok, true, second.error);
+    const read = await executeTool('read_file', { path: 'shared.txt' }, { workspace });
+    assert.equal(read.ok, true, read.error);
+    assert.match(read.content, /ALPHA/);
+    assert.match(read.content, /GAMMA/);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('temporary atomic-write files stay hidden from list and search', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'isochat-temp-'));
+  try {
+    const workspace = new Workspace(path.join(base, 'workspace'));
+    await workspace.init();
+    await executeTool('write_file', { path: 'visible.txt', content: 'visible\n' }, { workspace });
+    fs.writeFileSync(path.join(workspace.root, '.isochat-1-abc.tmp'), 'temporary-secret\n');
+    const listed = await executeTool('list_files', {}, { workspace });
+    assert.equal(listed.ok, true, listed.error);
+    assert.match(listed.content, /visible\.txt/);
+    assert.doesNotMatch(listed.content, /\.isochat-|temporary/);
+    const searched = await executeTool('search_files', { pattern: 'temporary-secret' }, { workspace });
+    assert.equal(searched.ok, true, searched.error);
+    assert.match(searched.content, /No matches/);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
 });

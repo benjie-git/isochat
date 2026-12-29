@@ -61,6 +61,34 @@ test('repairTurnHistory drops orphan tool results and closes unresolved tool cal
   assert.equal(repaired[3].tool_call_id, 'c2');
 });
 
+test('sanitizeChat preserves cron session metadata and drops it from regular chats', () => {
+  const cron = sanitizeChat({
+    id: 'cron-chat',
+    title: 'Morning check',
+    kind: 'cron',
+    cronJobId: 'cron-1',
+    cronJobName: 'Morning check',
+    cronRunId: 'run-1',
+    messages: [],
+  });
+  assert.equal(cron.kind, 'cron');
+  assert.equal(cron.cronJobId, 'cron-1');
+  assert.equal(cron.cronJobName, 'Morning check');
+  assert.equal(cron.cronRunId, 'run-1');
+
+  const regular = sanitizeChat({
+    id: 'regular',
+    title: 'Chat',
+    kind: 'cron',
+    cronJobId: 'kept-only-if-cron',
+    messages: [],
+  });
+  assert.equal(regular.kind, 'cron');
+  const plain = sanitizeChat({ id: 'plain', title: 'Plain', messages: [] });
+  assert.equal(plain.kind, undefined);
+  assert.equal(plain.cronJobId, undefined);
+});
+
 test('sanitizeChat preserves reasoning_content on assistant tool turns', () => {
   const chat = sanitizeChat({
     id: 'c1',
@@ -128,4 +156,45 @@ test('markdown renderer escapes raw HTML and blocks javascript: links', () => {
   assert.ok(html.includes('<h1>Title</h1>'));
   assert.ok(html.includes('<ul><li>item 1</li><li>item 2</li></ul>'));
   assert.ok(html.includes('&lt; 2'));
+});
+
+test('sanitizeChat preserves tool display titles', () => {
+  const chat = sanitizeChat({
+    id: 'c-titles',
+    title: 'Titles',
+    messages: [
+      { id: 'u1', role: 'user', content: 'hi' },
+      {
+        id: 'a1',
+        role: 'assistant',
+        content: '',
+        status: 'done',
+        toolCalls: [
+          { id: 'call1', name: 'notify_user', displayTitle: 'Release found', arguments: '{"title":"Release found"}', result: 'ok', status: 'done' },
+        ],
+        partialToolCalls: [
+          { name: 'read_file', displayTitle: 'notes.md', arguments: '{"path":"notes.md"}' },
+        ],
+      },
+    ],
+  });
+  const msg = chat.messages[1];
+  assert.equal(msg.toolCalls[0].displayTitle, 'Release found');
+  assert.equal(msg.partialToolCalls[0].displayTitle, 'notes.md');
+});
+
+test('sanitizeChat preserves the stored memory excerpt verbatim', () => {
+  const chat = sanitizeChat({
+    id: 'chat-memory',
+    title: 'Memory test',
+    createdAt: 1000,
+    updatedAt: 2000,
+    memoryExcerpt: '# Memory\nLikes tea.',
+    messages: [],
+  });
+  assert.equal(chat.memoryExcerpt, '# Memory\nLikes tea.');
+  const empty = sanitizeChat({ id: 'chat-empty-memory', title: 'Empty', memoryExcerpt: '', messages: [] });
+  assert.equal(empty.memoryExcerpt, '');
+  const missing = sanitizeChat({ id: 'chat-no-memory', title: 'None', messages: [] });
+  assert.equal(Object.prototype.hasOwnProperty.call(missing, 'memoryExcerpt'), false);
 });

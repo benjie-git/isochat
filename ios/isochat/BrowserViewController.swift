@@ -12,7 +12,10 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     private var webView: WKWebView!
     private var backButton: UIBarButtonItem!
     private var forwardButton: UIBarButtonItem!
+    private var shareButton: UIBarButtonItem!
     private var safariButton: UIBarButtonItem!
+    private var canGoBackObservation: NSKeyValueObservation?
+    private var canGoForwardObservation: NSKeyValueObservation?
     private let errorLabel = UILabel()
 
     init(fileURL: URL, readAccessURL: URL) {
@@ -69,26 +72,30 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         ])
 
         backButton = UIBarButtonItem(image: UIImage(systemName: "chevron.left"), style: .plain, target: self, action: #selector(backTapped))
+        backButton.accessibilityLabel = "Back"
         forwardButton = UIBarButtonItem(image: UIImage(systemName: "chevron.right"), style: .plain, target: self, action: #selector(forwardTapped))
+        forwardButton.accessibilityLabel = "Forward"
+        shareButton = UIBarButtonItem(barButtonSystemItem: .action, target: self, action: #selector(shareTapped))
         safariButton = UIBarButtonItem(image: UIImage(systemName: "safari"), style: .plain, target: self, action: #selector(openInSafariTapped))
-        let shareButton = UIBarButtonItem(barButtonSystemItem: .action, target: self, action: #selector(shareTapped))
-        toolbarItems = [
-            backButton,
-            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil),
-            forwardButton,
-            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil),
-            safariButton,
-            UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil),
-            shareButton,
-        ]
+        safariButton.accessibilityLabel = "Open in Safari"
+        safariButton.title = "Open in Safari"
+        // Keep navigation actions in the top-right navbar instead of a bottom
+        // toolbar, which can float over page content on newer iPadOS versions.
+        // The Safari action only appears for remote http(s) pages.
+        navigationItem.rightBarButtonItems = [shareButton, forwardButton, backButton, safariButton]
         updateNavigationButtons()
 
-        webView.loadFileURL(fileURL, allowingReadAccessTo: readAccessURL)
-    }
+        // WebKit updates the back/forward lists around navigation start/commit.
+        // Observe those flags so navigation controls become available as soon
+        // as a new page begins loading, not only after it finishes.
+        canGoBackObservation = webView.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.updateNavigationButtons() }
+        }
+        canGoForwardObservation = webView.observe(\.canGoForward, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.updateNavigationButtons() }
+        }
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        navigationController?.setToolbarHidden(false, animated: false)
+        webView.loadFileURL(fileURL, allowingReadAccessTo: readAccessURL)
     }
 
     @objc private func doneTapped() {
@@ -112,13 +119,7 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     @objc private func shareTapped() {
         guard let url = webView.url else { return }
         let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        activity.popoverPresentationController?.sourceView = webView
-        activity.popoverPresentationController?.sourceRect = CGRect(
-            x: webView.bounds.midX,
-            y: webView.bounds.maxY - 1,
-            width: 1,
-            height: 1
-        )
+        activity.popoverPresentationController?.barButtonItem = shareButton
         present(activity, animated: true)
     }
 
@@ -126,7 +127,9 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         backButton.isEnabled = webView.canGoBack
         forwardButton.isEnabled = webView.canGoForward
         let scheme = webView.url?.scheme?.lowercased()
-        safariButton.isEnabled = scheme == "http" || scheme == "https"
+        let canOpenInSafari = scheme == "http" || scheme == "https"
+        safariButton.isEnabled = canOpenInSafari
+        safariButton.isHidden = !canOpenInSafari
         if let title = webView.title, !title.isEmpty {
             navigationItem.title = title
         }
@@ -136,6 +139,11 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         errorLabel.isHidden = true
+        updateNavigationButtons()
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        updateNavigationButtons()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -151,6 +159,23 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         showLoadError(error)
         updateNavigationButtons()
+    }
+
+    /// Opening a directory link (for example `hello`) should show that
+    /// folder's `index.html` when one exists, rather than failing to load the
+    /// directory itself as a document.
+    private func directoryIndexURL(for url: URL) -> URL? {
+        guard url.isFileURL else { return nil }
+        let fileManager = FileManager.default
+        var isDirectory: ObjCBool = false
+        let exists = fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory)
+        guard isDirectory.boolValue || !exists else { return nil }
+        let index = url.appendingPathComponent("index.html", isDirectory: false).resolvingSymlinksInPath()
+        guard fileManager.fileExists(atPath: index.path) else { return nil }
+        let rootPath = readAccessURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let indexPath = index.standardizedFileURL.path
+        guard indexPath == rootPath || indexPath.hasPrefix(rootPath + "/") else { return nil }
+        return index
     }
 
     private func showLoadError(_ error: Error) {
@@ -173,7 +198,16 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
             return
         }
         let scheme = url.scheme?.lowercased() ?? ""
-        if ["file", "about", "data", "blob"].contains(scheme) {
+        if scheme == "file" {
+            if let indexURL = directoryIndexURL(for: url) {
+                webView.loadFileURL(indexURL, allowingReadAccessTo: readAccessURL)
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(.allow)
+            return
+        }
+        if ["about", "data", "blob"].contains(scheme) {
             decisionHandler(.allow)
             return
         }
@@ -199,7 +233,11 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
         if let url = navigationAction.request.url {
-            webView.load(URLRequest(url: url))
+            if url.isFileURL, let indexURL = directoryIndexURL(for: url) {
+                webView.loadFileURL(indexURL, allowingReadAccessTo: readAccessURL)
+            } else {
+                webView.load(URLRequest(url: url))
+            }
         }
         return nil
     }
@@ -212,6 +250,18 @@ final class BrowserViewController: UIViewController, WKNavigationDelegate, WKUID
     ) {
         let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
+        present(alert, animated: true)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(false) })
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(true) })
         present(alert, animated: true)
     }
 }

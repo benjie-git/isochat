@@ -33,7 +33,10 @@ final class Workspace {
     static let maxReadLimit = 5000
     static let maxDiffOutputChars = 200000
     static let maxDiffEditDistance = 2000
+    static let maxAgentDocReadBytes = 1024 * 1024
+    static let maxMemoryBytes = 64 * 1024
     private static let skipDirs: Set<String> = [".git"]
+    private static let protectedAgentDocs: Set<String> = ["agent.md", "memory.md"]
 
     let root: String
     private(set) var realRoot: String?
@@ -195,6 +198,27 @@ final class Workspace {
         return normalized.isEmpty ? "." : normalized
     }
 
+    private static func isTempFileName(_ name: String) -> Bool {
+        return name.hasPrefix(".isochat-") && name.hasSuffix(".tmp")
+    }
+
+    static func isHiddenAgentDoc(_ rel: String) -> Bool {
+        let text = rel.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return !text.contains("/") && protectedAgentDocs.contains(text)
+    }
+
+    static func normalizeAgentDocName(_ value: Any?) throws -> String {
+        guard let raw = value as? String else {
+            throw WorkspaceError("File name must be a string.", "invalid_arguments")
+        }
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "agent.md": return "AGENT.md"
+        case "memory.md": return "MEMORY.md"
+        default:
+            throw WorkspaceError("Only AGENT.md and MEMORY.md are agent documents.", "invalid_arguments")
+        }
+    }
+
     private func lstat(_ path: String) throws -> [FileAttributeKey: Any] {
         do {
             return try FileManager.default.attributesOfItem(atPath: path)
@@ -232,9 +256,13 @@ final class Workspace {
 
     // MARK: - Resolution
 
-    func resolveExisting(_ input: Any?, allowRoot: Bool = false) throws -> (rel: String, abs: String) {
+    func resolveExisting(_ input: Any?, allowRoot: Bool = false, allowAgentDoc: Bool = false) throws -> (rel: String, abs: String) {
         let root = try ensureInitialized()
         let rel = try Self.normalizeRelative(input, allowRoot: allowRoot)
+        if !allowAgentDoc && Self.isHiddenAgentDoc(rel) {
+            let name = try Self.normalizeAgentDocName(rel)
+            throw WorkspaceError("\(name) is protected and cannot be accessed through the normal file tools. \(name.lowercased() == "memory.md" ? "Use the agent layer memory tools instead." : "Edit it directly in the workspace with a text editor.")", "hidden_agent_doc")
+        }
         let candidate = Self.join(root, rel == "." ? "" : rel)
         if !Self.isInside(root, candidate) {
             throw WorkspaceError("Path escapes the workspace root.", "outside_workspace")
@@ -258,9 +286,13 @@ final class Workspace {
         return (cleanRel, real)
     }
 
-    func resolveForWrite(_ input: Any?, allowExistingDirectory: Bool = false) throws -> (rel: String, abs: String, exists: Bool) {
+    func resolveForWrite(_ input: Any?, allowExistingDirectory: Bool = false, allowAgentDoc: Bool = false) throws -> (rel: String, abs: String, exists: Bool) {
         let root = try ensureInitialized()
         let rel = try Self.normalizeRelative(input, allowRoot: false)
+        if !allowAgentDoc && Self.isHiddenAgentDoc(rel) {
+            let name = try Self.normalizeAgentDocName(rel)
+            throw WorkspaceError("\(name) is protected and cannot be accessed through the normal file tools. \(name.lowercased() == "memory.md" ? "Use the agent layer memory tools instead." : "Edit it directly in the workspace with a text editor.")", "hidden_agent_doc")
+        }
         let candidate = Self.join(root, rel == "." ? "" : rel)
         if !Self.isInside(root, candidate) {
             throw WorkspaceError("Path escapes the workspace root.", "outside_workspace")
@@ -486,7 +518,7 @@ final class Workspace {
                 lines.append(String(repeating: "  ", count: level) + "[unreadable]")
                 return
             }
-            let sorted = names.filter { $0 != ".DS_Store" }.sorted { a, b in
+            let sorted = names.filter { $0 != ".DS_Store" && !Self.isTempFileName($0) }.sorted { a, b in
                 let aAttrs = try? lstat(Self.join(dirAbs, a))
                 let bAttrs = try? lstat(Self.join(dirAbs, b))
                 let aDir = aAttrs.map { isDirectory($0) && !isSymlink($0) } ?? false
@@ -496,6 +528,7 @@ final class Workspace {
             }
             for name in sorted {
                 if truncated { return }
+                if dirRel.isEmpty && Self.isHiddenAgentDoc(name) { continue }
                 let childAbs = Self.join(dirAbs, name)
                 let childRel = dirRel.isEmpty ? name : dirRel + "/" + name
                 guard let attrs = try? lstat(childAbs) else { continue }
@@ -837,6 +870,8 @@ final class Workspace {
     }
 
     func fileDiff(pathA: Any?, pathB: Any?) throws -> String {
+        lock.lock()
+        defer { lock.unlock() }
         guard let aPath = pathA as? String, !aPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw WorkspaceError("file_diff requires path_a.", "invalid_arguments")
         }
@@ -1025,6 +1060,8 @@ final class Workspace {
     }
 
     func searchFiles(pattern: Any?, path: Any? = nil, include: Any? = nil) throws -> String {
+        lock.lock()
+        defer { lock.unlock() }
         guard let pattern = pattern as? String, !pattern.isEmpty else {
             throw WorkspaceError("Search pattern is required.", "invalid_arguments")
         }
@@ -1081,6 +1118,8 @@ final class Workspace {
             guard let names = try? FileManager.default.contentsOfDirectory(atPath: dirAbs) else { return }
             for name in names.sorted() {
                 if truncated { return }
+                if Self.isTempFileName(name) { continue }
+                if dirRel.isEmpty && Self.isHiddenAgentDoc(name) { continue }
                 let childAbs = Self.join(dirAbs, name)
                 let childRel = dirRel.isEmpty ? name : dirRel + "/" + name
                 guard let attrs = try? lstat(childAbs) else { continue }
@@ -1512,7 +1551,96 @@ final class Workspace {
         return "Patched \(rel): applied \(prepared.count) \(prepared.count == 1 ? "edit" : "edits") (\(applied) \(applied == 1 ? "replacement" : "replacements"), \(deltaText))."
     }
 
-    func convertFile(source: Any?, destination: Any?, overwrite: Bool = false, cancel: CancellationToken? = nil) async throws -> String {
-        try await FileConvert.convert(workspace: self, source: source, destination: destination, overwrite: overwrite, cancel: cancel)
+    func convertFile(source: Any?, destination: Any?, overwrite: Bool = false, cancel: CancellationToken? = nil) throws -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return try FileConvert.convert(workspace: self, source: source, destination: destination, overwrite: overwrite, cancel: cancel)
+    }
+
+    // MARK: - Agent documents (AGENT.md / MEMORY.md)
+
+    func readAgentDoc(_ name: Any?) throws -> [String: Any] {
+        lock.lock()
+        defer { lock.unlock() }
+        let docName = try Self.normalizeAgentDocName(name)
+        let root = try ensureInitialized()
+        let resolved: (rel: String, abs: String)
+        do {
+            resolved = try resolveExisting(docName, allowRoot: false, allowAgentDoc: true)
+        } catch let error as WorkspaceError where error.code == "not_found" {
+            return ["exists": false, "name": docName, "content": ""]
+        }
+        if Self.join(root, docName) != resolved.abs {
+            throw WorkspaceError("Refusing to read an agent document through a symbolic link.", "outside_workspace")
+        }
+        let attrs = try lstat(resolved.abs)
+        if !isRegular(attrs) {
+            throw WorkspaceError("\(docName) is not a regular file.", "invalid_path")
+        }
+        if linkCount(attrs) > 1 {
+            throw WorkspaceError("\(docName) is a hard-linked file; hard links are not allowed in the workspace.", "outside_workspace")
+        }
+        if Int(fileSize(attrs)) > Self.maxAgentDocReadBytes {
+            throw WorkspaceError("\(docName) is too large (\(fileSize(attrs)) bytes; limit \(Self.maxAgentDocReadBytes)).", "file_too_large")
+        }
+        let content = try readUTF8(resolved.abs, rel: docName, maxBytes: Self.maxAgentDocReadBytes)
+        return ["exists": true, "name": docName, "content": content]
+    }
+
+    func writeAgentDoc(_ name: Any?, content: Any?) throws -> [String: Any] {
+        lock.lock()
+        defer { lock.unlock() }
+        let docName = try Self.normalizeAgentDocName(name)
+        guard docName == "MEMORY.md" else {
+            throw WorkspaceError("AGENT.md is read-only from the agent layer; edit it in the workspace with another editor.", "invalid_arguments")
+        }
+        guard let text = content as? String else {
+            throw WorkspaceError("content must be a string.", "invalid_arguments")
+        }
+        let data = Data(text.utf8)
+        if data.count > Self.maxMemoryBytes {
+            throw WorkspaceError("MEMORY.md would be \(data.count) bytes; the limit is \(Self.maxMemoryBytes) bytes.", "file_too_large")
+        }
+        let target = try resolveForWrite(docName, allowExistingDirectory: false, allowAgentDoc: true)
+        if target.exists {
+            let attrs = try lstat(target.abs)
+            if isSymlink(attrs) {
+                throw WorkspaceError("Refusing to write through a symbolic link.", "outside_workspace")
+            }
+            if !isRegular(attrs) {
+                throw WorkspaceError("\(docName) is not a regular file.", "invalid_path")
+            }
+            if linkCount(attrs) > 1 {
+                throw WorkspaceError("\(docName) is a hard-linked file; hard links are not allowed in the workspace.", "outside_workspace")
+            }
+        }
+        try atomicWrite(target.abs, data: data)
+        return ["name": docName, "bytes": data.count, "created": !target.exists]
+    }
+
+    func ensureAgentDocs(agentTemplate: Any?, memoryTemplate: Any?) throws -> [String: Any] {
+        lock.lock()
+        defer { lock.unlock() }
+        _ = try ensureInitialized()
+        let templates: [(String, String)] = [
+            ("AGENT.md", (agentTemplate as? String) ?? "<!-- AGENT.md -->\n"),
+            ("MEMORY.md", (memoryTemplate as? String) ?? "# Memory\n"),
+        ]
+        var created: [String] = []
+        for (docName, template) in templates {
+            var exists = false
+            do {
+                _ = try resolveExisting(docName, allowRoot: false, allowAgentDoc: true)
+                exists = true
+            } catch let error as WorkspaceError where error.code == "not_found" {
+                exists = false
+            }
+            if exists { continue }
+            let target = try resolveForWrite(docName, allowExistingDirectory: false, allowAgentDoc: true)
+            if target.exists { continue }
+            try atomicWrite(target.abs, data: Data(template.utf8))
+            created.append(docName)
+        }
+        return ["created": created, "names": ["AGENT.md", "MEMORY.md"]]
     }
 }

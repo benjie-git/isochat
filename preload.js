@@ -3,7 +3,18 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const pending = new Map();
+const notificationClickHandlers = [];
 let sequence = 0;
+
+ipcRenderer.on('agent:notification-click', (_event, payload) => {
+  for (const handler of notificationClickHandlers.slice()) {
+    try {
+      handler(payload || {});
+    } catch {
+      // A renderer listener failure must not break notification delivery.
+    }
+  }
+});
 
 ipcRenderer.on('chat:event', (_event, message) => {
   const handlers = pending.get(message.id);
@@ -104,5 +115,42 @@ contextBridge.exposeInMainWorld('isochat', {
 
   checkForUpdate() {
     return ipcRenderer.invoke('app:check-update');
+  },
+
+  readClipboardImage() {
+    return ipcRenderer.invoke('app:read-clipboard-image');
+  },
+
+  readAgentDoc(name) {
+    return ipcRenderer.invoke('agent:read-doc', name);
+  },
+
+  writeAgentDoc(name, content) {
+    return ipcRenderer.invoke('agent:write-doc', { name, content });
+  },
+
+  ensureAgentDocs(payload) {
+    return ipcRenderer.invoke('agent:ensure-docs', payload);
+  },
+
+  requestNotifications() {
+    return ipcRenderer.invoke('agent:request-notifications');
+  },
+
+  notify(payload) {
+    return ipcRenderer.invoke('agent:notify', payload);
+  },
+
+  takePendingNotification() {
+    return ipcRenderer.invoke('agent:take-pending-notification');
+  },
+
+  onNotificationClick(callback) {
+    if (typeof callback !== 'function') return () => {};
+    notificationClickHandlers.push(callback);
+    return () => {
+      const index = notificationClickHandlers.indexOf(callback);
+      if (index !== -1) notificationClickHandlers.splice(index, 1);
+    };
   },
 });

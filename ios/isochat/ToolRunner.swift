@@ -155,7 +155,7 @@ enum ToolRunner {
                 )
                 content = withFileLinkReminder(result, relPath: args["destination"] as? String ?? "", workspace: workspace)
             case "file_convert":
-                let result = try await workspace.convertFile(
+                let result = try workspace.convertFile(
                     source: args["source"],
                     destination: args["destination"],
                     overwrite: (args["overwrite"] as? Bool) == true,

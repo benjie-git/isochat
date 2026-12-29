@@ -3,8 +3,8 @@ import UIKit
 import WebKit
 
 /// Implements the window.isochat bridge over WKScriptMessageHandler.
-/// All privileged work stays on the native side; the renderer only sees the
-/// same 14-method surface as preload.js.
+/// All privileged work stays on the native side; the renderer sees the same
+/// bridge surface as preload.js, including the optional agent-layer methods.
 final class Bridge: NSObject, WKScriptMessageHandler {
     weak var webView: WKWebView?
     weak var presenter: WebViewController?
@@ -13,6 +13,16 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     private let stateLock = NSLock()
     private var activeChats: [String: ChatStreamRequest] = [:]
     private var activeTools: [String: CancellationToken] = [:]
+    private var pendingNotificationChatId: String?
+
+    init(registerNotificationHandler: Bool = true) {
+        super.init()
+        if registerNotificationHandler {
+            AgentNotifications.shared.setOpenChatHandler { [weak self] chatId in
+                self?.handleNotificationOpen(chatId)
+            }
+        }
+    }
 
     static let webDirectory = "Files › isochat › Workspace"
 
@@ -23,6 +33,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
       if (window.isochat) return;
       const pending = new Map();
       const chatHandlers = new Map();
+      const notificationClickHandlers = [];
       let sequence = 0;
       function post(message) {
         window.webkit.messageHandlers.isochat.postMessage(message);
@@ -41,6 +52,13 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         let value = null;
         try { value = json ? JSON.parse(json) : null; } catch (error) { value = null; }
         resolve(value);
+      };
+      window.__isochatNotificationClick = function (json) {
+        let event;
+        try { event = JSON.parse(json); } catch (error) { return; }
+        for (const handler of notificationClickHandlers.slice()) {
+          try { handler(event || {}); } catch (error) {}
+        }
       };
       window.__isochatChatEvent = function (json) {
         let event;
@@ -106,7 +124,23 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         openWorkspaceFileUrl: function (url) { return invoke('workspace:open-file-url', [url]); },
         openExternal: function (url) { return invoke('app:open-external', [url]); },
         appInfo: function () { return invoke('app:info', []); },
-        checkForUpdate: function () { return invoke('app:check-update', []); }
+        checkForUpdate: function () { return invoke('app:check-update', []); },
+        readClipboardImage: function () { return invoke('app:read-clipboard-image', []); },
+        readAgentDoc: function (name) { return invoke('agent:read-doc', [name]); },
+        writeAgentDoc: function (name, content) { return invoke('agent:write-doc', [{ name: name, content: content }]); },
+        ensureAgentDocs: function (payload) { return invoke('agent:ensure-docs', [payload]); },
+        requestNotifications: function () { return invoke('agent:request-notifications', []); },
+        notify: function (payload) { return invoke('agent:notify', [payload]); },
+        takePendingNotification: function () { return invoke('agent:take-pending-notification', []); },
+        syncCronSchedule: function (payload) { return invoke('agent:sync-schedule', [payload]); },
+        onNotificationClick: function (callback) {
+          if (typeof callback !== 'function') return function () {};
+          notificationClickHandlers.push(callback);
+          return function () {
+            const index = notificationClickHandlers.indexOf(callback);
+            if (index !== -1) notificationClickHandlers.splice(index, 1);
+          };
+        }
       };
     })();
     """#
@@ -201,11 +235,15 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                 self.stateLock.lock()
                 self.activeChats.removeValue(forKey: id)
                 self.stateLock.unlock()
+                BackgroundChatKeeper.shared.chatFinished(id: id)
             }
         )
         stateLock.lock()
         activeChats[id] = request
         stateLock.unlock()
+        BackgroundChatKeeper.shared.chatStarted(id: id) { [weak request] in
+            request?.pauseForBackground()
+        }
         request.start()
     }
 
@@ -290,7 +328,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             do {
                 _ = try workspace.initialize()
                 await MainActor.run { [weak self] in
-                    self?.presenter?.presentWorkspaceBrowser()
+                    self?.presenter?.openWorkspaceInFiles()
                 }
                 return ["ok": true, "workspace": Self.webDirectory, "warning": ""] as [String: Any]
             } catch {
@@ -298,6 +336,71 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             }
         case "workspace:open-file-url":
             return await openWorkspaceFileUrl(args.first as? String ?? "")
+        case "agent:read-doc":
+            do {
+                _ = try workspace.initialize()
+                let result = try workspace.readAgentDoc(args.first)
+                var payload = result
+                payload["ok"] = true
+                return payload
+            } catch let error as WorkspaceError {
+                return ["ok": false, "error": error.message, "code": error.code] as [String: Any]
+            } catch {
+                return ["ok": false, "error": error.localizedDescription] as [String: Any]
+            }
+        case "agent:write-doc":
+            let payload = args.first as? [String: Any] ?? [:]
+            do {
+                _ = try workspace.initialize()
+                let result = try workspace.writeAgentDoc(payload["name"], content: payload["content"])
+                var response = result
+                response["ok"] = true
+                return response
+            } catch let error as WorkspaceError {
+                return ["ok": false, "error": error.message, "code": error.code] as [String: Any]
+            } catch {
+                return ["ok": false, "error": error.localizedDescription] as [String: Any]
+            }
+        case "agent:ensure-docs":
+            let payload = args.first as? [String: Any] ?? [:]
+            do {
+                _ = try workspace.initialize()
+                let result = try workspace.ensureAgentDocs(
+                    agentTemplate: payload["agentTemplate"],
+                    memoryTemplate: payload["memoryTemplate"]
+                )
+                var response = result
+                response["ok"] = true
+                return response
+            } catch let error as WorkspaceError {
+                return ["ok": false, "error": error.message, "code": error.code] as [String: Any]
+            } catch {
+                return ["ok": false, "error": error.localizedDescription] as [String: Any]
+            }
+        case "agent:sync-schedule":
+            let payload = args.first as? [String: Any] ?? [:]
+            let enabled = Self.boolValue(payload["enabled"], default: false)
+            let rawNext = payload["nextRunAt"]
+            let nextRunAt = (rawNext as? NSNumber)?.doubleValue
+            await MainActor.run {
+                BackgroundCronManager.shared.updateSchedule(enabled: enabled, nextRunAt: nextRunAt)
+            }
+            return ["ok": true] as [String: Any]
+        case "agent:request-notifications":
+            return await AgentNotifications.shared.requestAuthorization()
+        case "agent:notify":
+            let payload = args.first as? [String: Any] ?? [:]
+            return await AgentNotifications.shared.notify(
+                title: payload["title"] as? String ?? "",
+                body: payload["body"] as? String ?? "",
+                chatId: payload["chatId"] as? String ?? ""
+            )
+        case "agent:take-pending-notification":
+            stateLock.lock()
+            let chatId = pendingNotificationChatId ?? ""
+            pendingNotificationChatId = nil
+            stateLock.unlock()
+            return ["ok": true, "chatId": chatId] as [String: Any]
         case "app:open-external":
             let opened = await openExternal(args.first as? String ?? "")
             return opened
@@ -331,6 +434,34 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             ] as [String: Any]
         case "app:check-update":
             return ["ok": false, "error": "Update checks are handled by the App Store on iOS."] as [String: Any]
+        case "app:read-clipboard-image":
+            return await MainActor.run { () -> [String: Any] in
+                let pasteboard = UIPasteboard.general
+                guard pasteboard.hasImages, let image = pasteboard.image else {
+                    return ["ok": true, "image": NSNull()]
+                }
+                var data = image.pngData()
+                var mime = "image/png"
+                var ext = "png"
+                if data == nil || (data?.count ?? 0) > 8 * 1024 * 1024 {
+                    if let jpeg = image.jpegData(compressionQuality: 0.88),
+                       jpeg.count < (data?.count ?? Int.max) {
+                        data = jpeg
+                        mime = "image/jpeg"
+                        ext = "jpg"
+                    }
+                }
+                guard let bytes = data else { return ["ok": true, "image": NSNull()] }
+                return [
+                    "ok": true,
+                    "image": [
+                        "dataUrl": "data:\(mime);base64,\(bytes.base64EncodedString())",
+                        "mime": mime,
+                        "name": "pasted-image.\(ext)",
+                        "size": bytes.count,
+                    ] as [String: Any],
+                ] as [String: Any]
+            }
         default:
             return NSNull()
         }
@@ -494,10 +625,11 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             _ = try workspace.initialize()
             let allowFiles = Self.boolValue(payload["allowFiles"], default: true)
             let allowWeb = Self.boolValue(payload["allowWeb"], default: true)
+            let allowAgent = Self.boolValue(payload["allowAgent"], default: false)
             return [
                 "ok": true,
                 "workspace": Self.webDirectory,
-                "definitions": ToolCatalog.definitions(allowFiles: allowFiles, allowWeb: allowWeb),
+                "definitions": ToolCatalog.definitions(allowFiles: allowFiles, allowWeb: allowWeb, allowAgent: allowAgent),
             ]
         } catch {
             return ["ok": false, "error": "Could not prepare the workspace directory."]
@@ -624,8 +756,17 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             if rel.isEmpty || rel == ".." || rel.hasPrefix("../") {
                 return ["ok": false, "error": "That file is outside the workspace."]
             }
-            let resolved = try workspace.resolveExisting(rel, allowRoot: false)
-            guard let attrs = try? FileManager.default.attributesOfItem(atPath: resolved.abs) else {
+            var resolved = try workspace.resolveExisting(rel, allowRoot: false)
+            var attrs: [FileAttributeKey: Any]? = try? FileManager.default.attributesOfItem(atPath: resolved.abs)
+            if (attrs?[.type] as? FileAttributeType) == .typeDirectory {
+                let indexRel = resolved.rel.isEmpty ? "index.html" : resolved.rel + "/index.html"
+                guard let indexResolved = try? workspace.resolveExisting(indexRel, allowRoot: false) else {
+                    return ["ok": false, "error": "That folder does not contain an index.html file."]
+                }
+                resolved = indexResolved
+                attrs = try? FileManager.default.attributesOfItem(atPath: resolved.abs)
+            }
+            guard let attrs else {
                 return ["ok": false, "error": "That file is outside the workspace."]
             }
             if (attrs[.type] as? FileAttributeType) != .typeRegular {
@@ -649,6 +790,34 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             return ["ok": false, "error": error.message]
         } catch {
             return ["ok": false, "error": "Could not open that workspace file."]
+        }
+    }
+
+    private func handleNotificationOpen(_ rawChatId: String) {
+        let chatId = rawChatId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !chatId.isEmpty else { return }
+        let deliver: () -> Void = { [weak self] in
+            guard let self = self else { return }
+            guard let webView = self.webView,
+                  let data = try? JSONSerialization.data(withJSONObject: ["chatId": chatId]),
+                  let json = String(data: data, encoding: .utf8) else {
+                self.stateLock.lock()
+                self.pendingNotificationChatId = chatId
+                self.stateLock.unlock()
+                return
+            }
+            let js = "window.__isochatNotificationClick(\(Self.jsString(json)));"
+            webView.evaluateJavaScript(js) { [weak self] _, error in
+                guard error != nil, let self = self else { return }
+                self.stateLock.lock()
+                self.pendingNotificationChatId = chatId
+                self.stateLock.unlock()
+            }
+        }
+        if Thread.isMainThread {
+            deliver()
+        } else {
+            DispatchQueue.main.async(execute: deliver)
         }
     }
 

@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, ipcMain, shell, safeStorage, screen } = require('electron');
+const { app, BrowserWindow, Menu, Notification, clipboard, ipcMain, shell, safeStorage, screen } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -24,6 +24,7 @@ const BLOCKED_OPEN_EXTENSIONS = new Set([
 ]);
 const activeRequests = new Map();
 const activeTools = new Map();
+const activeNotifications = new Set();
 let workspace = null;
 let configuredWorkspaceRoot = null;
 let mainWindow = null;
@@ -149,6 +150,9 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: true,
+      // Cron timers and background scheduled turns must keep running when
+      // the window is minimized or hidden behind other apps.
+      backgroundThrottling: false,
     },
   });
 
@@ -547,8 +551,17 @@ handleTrusted('workspace:open-file-url', async (_event, rawUrl) => {
     if (!rel || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) {
       return { ok: false, error: 'That file is outside the workspace.' };
     }
-    const resolved = await ws.resolveExisting(rel);
-    const stat = await fs.promises.lstat(resolved.abs);
+    let resolved = await ws.resolveExisting(rel);
+    let stat = await fs.promises.lstat(resolved.abs);
+    if (stat.isDirectory()) {
+      const indexRel = resolved.rel ? `${resolved.rel}/index.html` : 'index.html';
+      try {
+        resolved = await ws.resolveExisting(indexRel);
+        stat = await fs.promises.lstat(resolved.abs);
+      } catch {
+        return { ok: false, error: 'That folder does not contain an index.html file.' };
+      }
+    }
     if (!stat.isFile()) return { ok: false, error: 'Only files can be opened from the workspace.' };
     if (stat.nlink > 1) return { ok: false, error: 'Hard-linked files cannot be opened from the workspace.' };
     if ((stat.mode & 0o111) || BLOCKED_OPEN_EXTENSIONS.has(path.extname(resolved.abs).toLowerCase())) {
@@ -590,6 +603,7 @@ handleTrusted('tools:list', async (_event, payload = {}) => {
       definitions: getToolDefinitions({
         allowFiles: payload.allowFiles !== false,
         allowWeb: payload.allowWeb !== false,
+        allowAgent: payload.allowAgent === true,
       }),
     };
   } catch (error) {
@@ -630,6 +644,74 @@ handleTrusted('tools:cancel', (_event, callId) => {
 handleTrusted('app:open-external', (_event, url) => {
   return openExternal(url);
 }, false);
+
+handleTrusted('agent:read-doc', async (_event, name) => {
+  try {
+    const ws = getWorkspace();
+    await ws.init();
+    const result = await ws.readAgentDoc(name);
+    return { ok: true, ...result };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'Could not read the agent document.', code: error?.code || '' };
+  }
+});
+
+handleTrusted('agent:write-doc', async (_event, payload = {}) => {
+  try {
+    const ws = getWorkspace();
+    await ws.init();
+    const result = await ws.writeAgentDoc(payload.name, payload.content);
+    return { ok: true, ...result };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'Could not write the agent document.', code: error?.code || '' };
+  }
+});
+
+handleTrusted('agent:ensure-docs', async (_event, payload = {}) => {
+  try {
+    const ws = getWorkspace();
+    await ws.init();
+    const result = await ws.ensureAgentDocs(payload || {});
+    return { ok: true, ...result };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'Could not prepare the agent documents.', code: error?.code || '' };
+  }
+});
+
+handleTrusted('agent:request-notifications', () => ({ ok: true, granted: true }));
+
+handleTrusted('agent:notify', (_event, payload = {}) => {
+  const title = String(payload.title || '').trim().slice(0, 80) || 'isochat';
+  const body = String(payload.body || '').trim().slice(0, 500);
+  const chatId = String(payload.chatId || '').trim().slice(0, 160);
+  if (!body) return { ok: false, error: 'Notification body is required.' };
+  try {
+    if (!Notification.isSupported()) {
+      return { ok: false, error: 'System notifications are not supported on this computer.' };
+    }
+    const notification = new Notification({ title, body });
+    activeNotifications.add(notification);
+    const cleanup = () => activeNotifications.delete(notification);
+    notification.on('click', () => {
+      const win = mainWindow || BrowserWindow.getAllWindows()[0];
+      if (win) {
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.focus();
+        win.webContents.send('agent:notification-click', { chatId });
+      }
+      cleanup();
+    });
+    notification.on('close', cleanup);
+    notification.on('failed', cleanup);
+    notification.show();
+    return { ok: true, shown: true, title };
+  } catch (error) {
+    return { ok: false, error: error?.message || 'Could not show the notification.' };
+  }
+}, { ok: false, error: 'Untrusted sender.' });
+
+handleTrusted('agent:take-pending-notification', () => ({ ok: true, chatId: '' }));
 
 function appLocaleLabel() {
   try {
@@ -700,6 +782,31 @@ handleTrusted('app:info', () => {
 
 handleTrusted('app:check-update', async () => {
   return checkForUpdate({ currentVersion: app.getVersion() });
+});
+
+handleTrusted('app:read-clipboard-image', () => {
+  const image = clipboard.readImage();
+  if (!image || image.isEmpty()) return { ok: true, image: null };
+  let data = image.toPNG();
+  let mime = 'image/png';
+  let ext = 'png';
+  if (data.length > 8 * 1024 * 1024) {
+    const jpeg = image.toJPEG(88);
+    if (jpeg.length && jpeg.length < data.length) {
+      data = jpeg;
+      mime = 'image/jpeg';
+      ext = 'jpg';
+    }
+  }
+  return {
+    ok: true,
+    image: {
+      dataUrl: `data:${mime};base64,${data.toString('base64')}`,
+      mime,
+      name: `pasted-image.${ext}`,
+      size: data.length,
+    },
+  };
 });
 
 handleTrusted('key:load', () => {

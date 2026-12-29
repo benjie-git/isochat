@@ -32,19 +32,22 @@ enum ToolCatalog {
 
     static var names: Set<String> { Set(entries.map { $0.name }) }
 
-    static func allowed(_ entry: Entry, allowFiles: Bool, allowWeb: Bool) -> Bool {
+    static func allowed(_ entry: Entry, allowFiles: Bool, allowWeb: Bool, allowAgent: Bool = false) -> Bool {
         if !allowFiles && (entry.groups.contains("read") || entry.groups.contains("write")) {
             return false
         }
         if !allowWeb && entry.groups.contains("web") {
             return false
         }
+        if !allowAgent && entry.groups.contains("agent") {
+            return false
+        }
         return true
     }
 
-    static func definitions(allowFiles: Bool, allowWeb: Bool) -> [[String: Any]] {
+    static func definitions(allowFiles: Bool, allowWeb: Bool, allowAgent: Bool = false) -> [[String: Any]] {
         entries
-            .filter { allowed($0, allowFiles: allowFiles, allowWeb: allowWeb) }
+            .filter { allowed($0, allowFiles: allowFiles, allowWeb: allowWeb, allowAgent: allowAgent) }
             .map { $0.definition }
     }
 

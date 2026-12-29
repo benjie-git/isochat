@@ -1,5 +1,96 @@
 import Foundation
 
+/// Shared in-process limiter for Brave Search. Brave enforces a per-plan
+/// sliding 1-second window (the free plan allows 1 request/second). The
+/// limiter spaces request starts conservatively and adapts to the plan limits
+/// reported in X-RateLimit-Policy / X-RateLimit-Limit headers.
+enum BraveRateLimiter {
+    static let window: TimeInterval = 1.0
+    static let margin: TimeInterval = 0.12
+    static let maxRetries = 3
+
+    private static let lock = NSLock()
+    private static var limit = 1
+    private static var requestStarts: [TimeInterval] = []
+
+    static func updateLimit(headers: [String: String]) {
+        var newLimit = 0
+        if let policy = headers["x-ratelimit-policy"] {
+            var perSecond: [Int] = []
+            for part in policy.split(separator: ",") {
+                let fields = part.split(separator: ";")
+                guard let first = fields.first,
+                      let value = Int(first.trimmingCharacters(in: .whitespaces)),
+                      value > 0 else { continue }
+                var windowSeconds = 0.0
+                for field in fields.dropFirst() {
+                    let pair = field.split(separator: "=", maxSplits: 1)
+                    if pair.count == 2, pair[0].trimmingCharacters(in: .whitespaces).lowercased() == "w",
+                       let parsed = Double(pair[1].trimmingCharacters(in: .whitespaces)) {
+                        windowSeconds = parsed
+                    }
+                }
+                if windowSeconds == 1 { perSecond.append(value) }
+            }
+            if let smallest = perSecond.min() { newLimit = smallest }
+        }
+        if newLimit == 0, let raw = headers["x-ratelimit-limit"] {
+            for part in raw.split(separator: ",") {
+                if let value = Int(part.trimmingCharacters(in: .whitespaces)), value > 0 {
+                    newLimit = value
+                    break
+                }
+            }
+        }
+        guard newLimit > 0 else { return }
+        lock.lock()
+        limit = min(max(newLimit, 1), 100)
+        lock.unlock()
+    }
+
+    static func acquire(cancel: CancellationToken?) throws {
+        while true {
+            if cancel?.isCancelled == true { throw ToolError("Aborted.") }
+            lock.lock()
+            let now = Date().timeIntervalSince1970
+            requestStarts.removeAll { now - $0 >= window + margin }
+            if requestStarts.count < limit {
+                requestStarts.append(now)
+                lock.unlock()
+                return
+            }
+            let wait = requestStarts[0] + window + margin - now
+            lock.unlock()
+            try sleep(seconds: max(wait, 0.02), cancel: cancel)
+        }
+    }
+
+    static func sleep(seconds: TimeInterval, cancel: CancellationToken?) throws {
+        let deadline = Date().addingTimeInterval(max(0, seconds))
+        while true {
+            if cancel?.isCancelled == true { throw ToolError("Aborted.") }
+            let remaining = deadline.timeIntervalSinceNow
+            if remaining <= 0 { return }
+            Thread.sleep(forTimeInterval: min(0.05, remaining))
+        }
+    }
+
+    static func parseResetMs(_ raw: String?) -> Double {
+        guard let raw, let first = raw.split(separator: ",").first,
+              let value = Double(first.trimmingCharacters(in: .whitespaces)), value > 0 else {
+            return 0
+        }
+        return (value * 1000).rounded(.up)
+    }
+
+    static func errorCode(from body: Data) -> String {
+        guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let error = object["error"] as? [String: Any],
+              let code = error["code"] as? String else { return "" }
+        return code
+    }
+}
+
 /// Native port of the web/HTML half of lib/tools.js.
 enum WebTools {
     static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
@@ -252,38 +343,70 @@ enum WebTools {
                 URLQueryItem(name: "q", value: rawQuery),
                 URLQueryItem(name: "count", value: String(maxResults)),
             ])
-            var body = Data()
+            var attempt = 0
             do {
-                let result = try PinnedHTTP.fetchPublicResponse(
-                    rawUrl: url,
-                    headers: [
-                        "User-Agent": userAgent,
-                        "Accept": "application/json",
-                        "Accept-Language": "en-US,en;q=0.9",
-                        "X-Subscription-Token": braveKey,
-                    ],
-                    timeoutMs: searchTimeoutMs,
-                    timeoutLabel: "Web search",
-                    cancel: cancel,
-                    maxBytes: maxFetchBytes,
-                    onBody: { body.append($0) }
-                )
-                let status = result.response.status
-                if status == 401 || status == 403 {
-                    throw ToolError("Brave Search rejected the API key. Check the Brave Search API key in Settings.")
+                while true {
+                    try BraveRateLimiter.acquire(cancel: cancel)
+                    var body = Data()
+                    let result: (response: PinnedHTTP.Response, url: URL)
+                    do {
+                        result = try PinnedHTTP.fetchPublicResponse(
+                            rawUrl: url,
+                            headers: [
+                                "User-Agent": userAgent,
+                                "Accept": "application/json",
+                                "Accept-Language": "en-US,en;q=0.9",
+                                "X-Subscription-Token": braveKey,
+                            ],
+                            timeoutMs: searchTimeoutMs,
+                            timeoutLabel: "Web search",
+                            cancel: cancel,
+                            maxBytes: maxFetchBytes,
+                            onBody: { body.append($0) }
+                        )
+                    } catch let error as ToolError {
+                        if cancel?.isCancelled == true { throw ToolError("Aborted.") }
+                        throw ToolError("Web search failed: \(error.message)")
+                    } catch {
+                        if cancel?.isCancelled == true { throw ToolError("Aborted.") }
+                        throw ToolError("Web search failed: \(error.localizedDescription)")
+                    }
+                    let response = result.response
+                    BraveRateLimiter.updateLimit(headers: response.headers)
+                    let status = response.status
+                    if status == 429 {
+                        let code = BraveRateLimiter.errorCode(from: body)
+                        if code == "QUOTA_LIMITED" {
+                            throw ToolError("Brave Search monthly quota reached. Try again next month or upgrade the plan.")
+                        }
+                        if code == "CREDIT_EXHAUSTED" || code == "USAGE_LIMIT_EXCEEDED" {
+                            throw ToolError("Brave Search billing or usage limit reached. Check the Brave Search API plan.")
+                        }
+                        if attempt >= BraveRateLimiter.maxRetries {
+                            throw ToolError("Brave Search rate limit reached. Try again shortly.")
+                        }
+                        let resetMs = BraveRateLimiter.parseResetMs(response.header("x-ratelimit-reset"))
+                        let fallbackMs = 1000 * Double(1 << attempt)
+                        let delayMs = max(1000, resetMs > 0 ? resetMs : fallbackMs) + BraveRateLimiter.margin * 1000
+                        try BraveRateLimiter.sleep(seconds: delayMs / 1000, cancel: cancel)
+                        attempt += 1
+                        continue
+                    }
+                    if status == 401 || status == 403 {
+                        throw ToolError("Brave Search rejected the API key. Check the Brave Search API key in Settings.")
+                    }
+                    if !response.ok {
+                        throw ToolError("Brave Search returned HTTP \(status).")
+                    }
+                    let results = Array(parseBraveSearch(body).prefix(maxResults))
+                    if results.isEmpty { return "No search results found for \"\(rawQuery)\"." }
+                    return formatSearchResults(results)
                 }
-                if status == 429 {
-                    throw ToolError("Brave Search rate limit reached. Try again shortly.")
-                }
-                if !result.response.ok {
-                    throw ToolError("Brave Search returned HTTP \(status).")
-                }
-                let results = Array(parseBraveSearch(body).prefix(maxResults))
-                if results.isEmpty { return "No search results found for \"\(rawQuery)\"." }
-                return formatSearchResults(results)
             } catch let error as ToolError {
                 if cancel?.isCancelled == true { throw ToolError("Aborted.") }
-                if error.message.hasPrefix("Brave Search") { throw error }
+                if error.message.hasPrefix("Brave Search") || error.message.hasPrefix("Web search") || error.message == "Aborted." {
+                    throw error
+                }
                 throw ToolError("Web search failed: \(error.message)")
             } catch {
                 if cancel?.isCancelled == true { throw ToolError("Aborted.") }

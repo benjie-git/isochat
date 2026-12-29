@@ -59,6 +59,12 @@ targets:
           - LiberationSans-Regular.ttf
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        UIBackgroundModes:
+          - fetch
+          - processing
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.octopilot.isochat.cron.refresh
+          - com.octopilot.isochat.cron.process
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations:

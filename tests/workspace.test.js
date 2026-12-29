@@ -705,3 +705,35 @@ test('streaming readFile omits continuation note when ending exactly at EOF', as
     cleanup(base);
   }
 });
+
+test('agent documents are listed but protected from file tools', async () => {
+  const { base, root, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    const ensured = await ws.ensureAgentDocs({ agentTemplate: '<!-- persona -->\n', memoryTemplate: '# Memory\n' });
+    assert.deepEqual(ensured.created.sort(), ['AGENT.md', 'MEMORY.md']);
+    assert.equal(fs.readFileSync(path.join(root, 'AGENT.md'), 'utf8'), '<!-- persona -->\n');
+    assert.deepEqual((await ws.ensureAgentDocs({})).created, []);
+
+    const agent = await ws.readAgentDoc('AGENT.md');
+    assert.equal(agent.exists, true);
+    assert.equal(agent.content, '<!-- persona -->\n');
+    const written = await ws.writeAgentDoc('MEMORY.md', '# Memory\n\n- Fact\n');
+    assert.equal(written.name, 'MEMORY.md');
+    assert.equal((await ws.readAgentDoc('MEMORY.md')).content, '# Memory\n\n- Fact\n');
+    await assert.rejects(() => ws.writeAgentDoc('AGENT.md', 'changed'), /read-only/);
+    await assert.rejects(() => ws.readAgentDoc('../AGENT.md'), /Only AGENT\.md and MEMORY\.md/);
+
+    const listed = await ws.listFiles({ path: '', depth: 2 });
+    assert.match(listed, /AGENT\.md/);
+    assert.match(listed, /MEMORY\.md/);
+    assert.doesNotMatch(await ws.searchFiles({ pattern: 'Fact', path: '' }), /MEMORY\.md/);
+    await assert.rejects(() => ws.readFile({ path: 'MEMORY.md' }), /protected and cannot be accessed/);
+    await assert.rejects(() => ws.readFile({ path: 'agent.md' }), /protected and cannot be accessed/);
+    await assert.rejects(() => ws.writeFile({ path: 'AGENT.md', content: 'x' }), /protected and cannot be accessed/);
+    await assert.rejects(() => ws.moveFile({ source: 'MEMORY.md', destination: 'copy.md' }), /protected and cannot be accessed/);
+    await assert.rejects(() => ws.readAgentDoc('MEMORY.md.d'), /Only AGENT\.md and MEMORY\.md/);
+  } finally {
+    cleanup(base);
+  }
+});

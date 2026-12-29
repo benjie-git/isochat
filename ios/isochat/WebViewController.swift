@@ -14,6 +14,7 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
     private var previewController: QLPreviewController?
     private var webViewBottomConstraint: NSLayoutConstraint!
     private var hasStarted = false
+    private var focusTranscriptOnActivate = false
 
     // If a tap in the transcript does blur the composer and hide the keyboard,
     // resizing the web view immediately would move the content before WebKit
@@ -53,6 +54,18 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
             name: UIApplication.didBecomeActiveNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appWillEnterForeground),
+            name: UIApplication.willEnterForegroundNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(appDidEnterBackground),
+            name: UIApplication.didEnterBackgroundNotification,
+            object: nil
+        )
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -60,8 +73,31 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         ensureStarted()
     }
 
+    @objc private func appWillEnterForeground() {
+        if hasStarted { focusTranscriptOnActivate = true }
+    }
+
+    @objc private func appDidEnterBackground() {
+        guard hasStarted else { return }
+        webView.evaluateJavaScript(
+            "window.__isochatSetForeground && window.__isochatSetForeground(false);",
+            completionHandler: nil
+        )
+    }
+
     @objc private func appDidBecomeActive() {
+        let shouldFocusTranscript = focusTranscriptOnActivate
+        focusTranscriptOnActivate = false
         ensureStarted()
+        guard hasStarted else { return }
+        let script = [
+            "window.__isochatSetForeground && window.__isochatSetForeground(true);",
+            "window.__isochatResumeBackgroundPaused && window.__isochatResumeBackgroundPaused();",
+            shouldFocusTranscript ? "window.__isochatFocusTranscript && window.__isochatFocusTranscript();" : "",
+        ].joined(separator: " ")
+        DispatchQueue.main.async { [weak self] in
+            self?.webView.evaluateJavaScript(script, completionHandler: nil)
+        }
     }
 
     private func ensureStarted() {
@@ -245,10 +281,11 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
 
     private func startServerAndLoad() {
         do {
-            let server = try LocalWebServer()
+            let server = try LocalWebServer.shared()
             self.server = server
             let url = try server.start()
             appURL = url
+            BackgroundCronManager.shared.foregroundDidStart(webView: webView)
             webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
         } catch {
             let label = UILabel()
@@ -310,17 +347,34 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         presentDocument(url: url)
     }
 
-    func presentWorkspaceBrowser() {
+    func openWorkspaceInFiles() {
         do {
             _ = try bridge.workspace.initialize()
         } catch {
             return
         }
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false)
-        picker.directoryURL = Workspace.workspaceURL
-        picker.allowsMultipleSelection = false
-        picker.delegate = self
-        present(picker, animated: true)
+        // Files exposes shared container folders through the shareddocuments://
+        // scheme. Passing the resolved workspace path opens that folder directly.
+        let workspaceURL = Workspace.workspaceURL.resolvingSymlinksInPath()
+        let pathURL = URL(string: "shareddocuments://" + (workspaceURL.path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""))
+        let openURL = pathURL ?? URL(string: "shareddocuments://")
+        guard let target = openURL else { return }
+        UIApplication.shared.open(target, options: [:]) { [weak self] success in
+            guard !success, let fallback = URL(string: "shareddocuments://") else { return }
+            DispatchQueue.main.async {
+                UIApplication.shared.open(fallback, options: [:]) { fallbackSuccess in
+                    if !fallbackSuccess {
+                        self?.presentSimpleAlert(title: "Could not open Files", message: "Open the Files app and choose On My iPhone or On My iPad › isochat › Workspace.")
+                    }
+                }
+            }
+        }
+    }
+
+    private func presentSimpleAlert(title: String, message: String) {
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
     }
 
     func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
@@ -370,6 +424,29 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
 
     func webView(
         _ webView: WKWebView,
+        runJavaScriptAlertPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping () -> Void
+    ) {
+        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
+        present(alert, animated: true)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(false) })
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(true) })
+        present(alert, animated: true)
+    }
+
+    func webView(
+        _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
@@ -406,6 +483,17 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         }
         openExternally(url)
         decisionHandler(.cancel)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard view.window?.windowScene?.activationState == .foregroundActive else { return }
+        // Route hardware-keyboard events to the web content on launch; the
+        // renderer focuses the transcript (not the composer) once initialized.
+        webView.becomeFirstResponder()
+        webView.evaluateJavaScript(
+            "window.__isochatFocusTranscript && window.__isochatFocusTranscript();",
+            completionHandler: nil
+        )
     }
 
     private func openExternally(_ url: URL) {
