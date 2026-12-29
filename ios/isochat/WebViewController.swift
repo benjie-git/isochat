@@ -494,6 +494,7 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
             "window.__isochatFocusTranscript && window.__isochatFocusTranscript();",
             completionHandler: nil
         )
+        StorageDiagnostics.schedule(webView: webView, serverPort: server?.currentPort)
     }
 
     private func openExternally(_ url: URL) {

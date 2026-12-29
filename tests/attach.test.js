@@ -142,7 +142,7 @@ test('extractPdf returns text for text PDFs and images for scanned or near-empty
   assert.deepEqual(multiPage.images.map((image) => image.page), [1, 2]);
 });
 
-test('attach_file returns text, image, and scanned PDF attachments', async () => {
+test('file_attach returns text, image, and scanned PDF attachments', async () => {
   const { root, workspace, cleanup } = await makeWorkspace();
   try {
     fs.writeFileSync(path.join(root, 'note.txt'), 'Attached note text\n');
@@ -155,17 +155,17 @@ test('attach_file returns text, image, and scanned PDF attachments', async () =>
     fs.writeFileSync(path.join(root, 'pixel.png'), canvas.toBuffer('image/png'));
     fs.writeFileSync(path.join(root, 'unknown.bin'), Buffer.from([0x00, 0x01, 0x02, 0xff]));
 
-    const text = await executeTool('attach_file', { path: 'note.txt' }, { workspace });
+    const text = await executeTool('file_attach', { path: 'note.txt' }, { workspace });
     assert.equal(text.ok, true);
     assert.match(text.content, /Attached note text/);
     assert.equal(text.attachments, undefined);
 
-    const pdf = await executeTool('attach_file', { path: 'report.pdf' }, { workspace });
+    const pdf = await executeTool('file_attach', { path: 'report.pdf' }, { workspace });
     assert.equal(pdf.ok, true);
     assert.match(pdf.content, /Quarterly report/);
     assert.equal(pdf.attachments, undefined);
 
-    const scan = await executeTool('attach_file', { path: 'scan.pdf' }, { workspace });
+    const scan = await executeTool('file_attach', { path: 'scan.pdf' }, { workspace });
     assert.equal(scan.ok, true);
     assert.match(scan.content, /scanned PDF/i);
     assert.equal(scan.attachments.length, 1);
@@ -175,7 +175,7 @@ test('attach_file returns text, image, and scanned PDF attachments', async () =>
     assert.equal(scan.attachments[0].images.length, 1);
     assert.match(scan.attachments[0].images[0].dataUrl, /^data:image\/jpeg;base64,/);
 
-    const image = await executeTool('attach_file', { path: 'pixel.png' }, { workspace });
+    const image = await executeTool('file_attach', { path: 'pixel.png' }, { workspace });
     assert.equal(image.ok, true);
     assert.match(image.content, /Attached image/);
     assert.equal(image.attachments.length, 1);
@@ -183,15 +183,15 @@ test('attach_file returns text, image, and scanned PDF attachments', async () =>
     assert.equal(image.attachments[0].mime, 'image/png');
     assert.match(image.attachments[0].dataUrl, /^data:image\/png;base64,/);
 
-    const unsupported = await executeTool('attach_file', { path: 'unknown.bin' }, { workspace });
+    const unsupported = await executeTool('file_attach', { path: 'unknown.bin' }, { workspace });
     assert.equal(unsupported.ok, false);
     assert.match(unsupported.error, /not a supported attachment/);
 
-    const blocked = await executeTool('attach_file', { path: 'note.txt' }, { workspace, allowFiles: false });
+    const blocked = await executeTool('file_attach', { path: 'note.txt' }, { workspace, allowFiles: false });
     assert.equal(blocked.ok, false);
     assert.match(blocked.error, /disabled/);
 
-    const missing = await executeTool('attach_file', { path: 'missing.pdf' }, { workspace });
+    const missing = await executeTool('file_attach', { path: 'missing.pdf' }, { workspace });
     assert.equal(missing.ok, false);
     assert.match(missing.error, /not found/i);
   } finally {

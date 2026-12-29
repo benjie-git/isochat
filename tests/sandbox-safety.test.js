@@ -380,11 +380,11 @@ test('tool dispatch enforces the same sandbox and permission gates', async () =>
     const before = snapshotTree(fx.outside);
     const context = { workspace: fx.ws, allowFiles: true, allowWeb: false };
     const attempts = [
-      ['read_file', { path: '../outside/secret.txt' }],
-      ['write_file', { path: '../outside/pwned.txt', content: 'PWNED' }],
-      ['edit_file', { path: '../outside/secret.txt', old_string: 'TOP', new_string: 'PWNED' }],
-      ['list_files', { path: '../outside' }],
-      ['search_files', { pattern: 'TOP', path: '../outside' }],
+      ['file_read', { path: '../outside/secret.txt' }],
+      ['file_write', { path: '../outside/pwned.txt', content: 'PWNED' }],
+      ['file_edit', { path: '../outside/secret.txt', old_string: 'TOP', new_string: 'PWNED' }],
+      ['file_list', { path: '../outside' }],
+      ['file_search', { pattern: 'TOP', path: '../outside' }],
       ['file_info', { path: '../outside/secret.txt' }],
       ['file_info', { path: fx.outsideSecret }],
       ['file_diff', { path_a: '../outside/secret.txt', path_b: 'real/note.txt' }],
@@ -392,11 +392,11 @@ test('tool dispatch enforces the same sandbox and permission gates', async () =>
       ['file_convert', { source: '../outside/secret.txt', destination: 'out.docx' }],
       ['file_convert', { source: 'real/note.txt', destination: '../outside/out.docx' }],
       ['file_convert', { source: 'real/note.txt', destination: path.join(fx.outside, 'out.docx'), overwrite: true }],
-      ['read_file', { path: fx.outsideSecret }],
-      ['write_file', { path: path.join(fx.outside, 'pwned2.txt'), content: 'PWNED' }],
-      ['move_file', { source: '../outside/secret.txt', destination: 'pwned.txt' }],
-      ['move_file', { source: 'real/note.txt', destination: '../outside/pwned.txt' }],
-      ['move_file', { source: 'real/note.txt', destination: fx.outsideSecret, overwrite: true }],
+      ['file_read', { path: fx.outsideSecret }],
+      ['file_write', { path: path.join(fx.outside, 'pwned2.txt'), content: 'PWNED' }],
+      ['file_move', { source: '../outside/secret.txt', destination: 'pwned.txt' }],
+      ['file_move', { source: 'real/note.txt', destination: '../outside/pwned.txt' }],
+      ['file_move', { source: 'real/note.txt', destination: fx.outsideSecret, overwrite: true }],
     ];
     for (const [name, args] of attempts) {
       const result = await executeTool(name, args, context);
@@ -405,17 +405,17 @@ test('tool dispatch enforces the same sandbox and permission gates', async () =>
       assert.match(String(result.error), /relative|escapes|outside/i);
     }
 
-    const jsonBlocked = await executeTool('read_file', JSON.stringify({ path: '../outside/secret.txt' }), context);
+    const jsonBlocked = await executeTool('file_read', JSON.stringify({ path: '../outside/secret.txt' }), context);
     assert.equal(jsonBlocked.ok, false);
-    const malformed = await executeTool('read_file', '{not valid json', context);
+    const malformed = await executeTool('file_read', '{not valid json', context);
     assert.equal(malformed.ok, false);
     assert.match(malformed.error, /valid JSON/);
 
-    const okRead = await executeTool('read_file', JSON.stringify({ path: 'real/note.txt' }), context);
+    const okRead = await executeTool('file_read', JSON.stringify({ path: 'real/note.txt' }), context);
     assert.equal(okRead.ok, true);
     assert.match(okRead.content, /inside note/);
 
-    const disabled = await executeTool('read_file', { path: 'real/note.txt' }, {
+    const disabled = await executeTool('file_read', { path: 'real/note.txt' }, {
       workspace: fx.ws,
       allowFiles: false,
       allowWeb: false,

@@ -61,7 +61,7 @@ The embedded app version is the `version` field in `package.json` (also kept in 
 - `main.js` — Electron main process. Handles API streaming proxy, chat cancellation, model list, PDF IPC, secure API-key storage, workspace config/IPC, tool execution/cancellation, update checks, external URL opening, and app quit. All IPC handlers validate the sender.
 - `preload.js` — exposes `window.isochat` through `contextBridge`; the renderer reaches the main process only through these methods.
 - `lib/workspace.js` — sandboxed filesystem layer with relative POSIX paths, symlink/hard-link containment, atomic writes, and read/write/search caps.
-- `lib/tools.js` — tool definitions and dispatch for file, web, and attachment tools, including `check_syntax`, URL safety checks, and download limits.
+- `lib/tools.js` — tool definitions and dispatch for file, web, and attachment tools, including `file_check_syntax`, URL safety checks, and download limits.
 - `lib/syntax.js` — pure-JS syntax checking with bundled parsers (`@babel/parser`, `jsonc-parser`, `html-validate`, `postcss`, `@lezer/python`, `yaml`, `saxes`), plus CSV/TSV validation. Code is parsed, never executed.
 - `lib/pdf.js` — PDF extraction with `pdfjs-dist` and `@napi-rs/canvas`; returns text or rendered page images for scanned/image-heavy PDFs.
 - `lib/update.js` — semver parsing/comparison and the GitHub latest-release check. Release URLs returned by the check must use https.
@@ -99,7 +99,7 @@ When main, renderer, or `lib/` code changes, rebuild the app so `dist/` reflects
 
 ## Known constraints
 
-- Path-based sandbox checks cannot prevent a concurrent local attacker from swapping a directory or symlink during an operation (TOCTOU). The model has no shell or delete operations, and `move_file` only renames regular files inside the workspace, which limits model-driven risk.
+- Path-based sandbox checks cannot prevent a concurrent local attacker from swapping a directory or symlink during an operation (TOCTOU). The model has no shell or delete operations, and `file_move` only renames regular files inside the workspace, which limits model-driven risk.
 - Web content is untrusted and can attempt prompt injection; web traffic does not have Isoquant's `Isoquant-ZDR` guarantee. File tools stay inside the workspace.
 - Images and scanned PDF pages are sent as images, not OCR'd, so vision-capable models are needed for them.
 - `index.html` is intentionally not split into modules or a bundler yet; preserve classic-script compatibility and the single-file architecture for now.

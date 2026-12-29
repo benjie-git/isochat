@@ -48,9 +48,9 @@ test('sanitize helpers escape HTML, clamp text, format bytes, and validate image
 test('repairTurnHistory drops orphan tool results and closes unresolved tool calls', () => {
   const repaired = repairTurnHistory([
     { role: 'tool', tool_call_id: 'orphan', content: 'x' },
-    { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{}' } }] },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'file_read', arguments: '{}' } }] },
     { role: 'tool', tool_call_id: 'c1', content: 'ok' },
-    { role: 'assistant', content: '', tool_calls: [{ id: 'c2', type: 'function', function: { name: 'read_file', arguments: '{}' } }] },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'c2', type: 'function', function: { name: 'file_read', arguments: '{}' } }] },
   ]);
   assert.equal(repaired.length, 4);
   assert.equal(repaired[0].role, 'assistant');
@@ -105,7 +105,7 @@ test('sanitizeChat preserves reasoning_content on assistant tool turns', () => {
             role: 'assistant',
             content: '',
             reasoning_content: 'Plan: the story is about a lighthouse.',
-            tool_calls: [{ id: 'c1', type: 'function', function: { name: 'list_files', arguments: '{}' } }],
+            tool_calls: [{ id: 'c1', type: 'function', function: { name: 'file_list', arguments: '{}' } }],
           },
           { role: 'tool', tool_call_id: 'c1', content: 'story.md' },
         ],
@@ -141,7 +141,7 @@ test('token helpers format counts and estimate text, image, and request tokens',
   assert.ok(estimateTextTokens('hello world') > 0);
   assert.equal(estimateContentTokens([{ type: 'image_url', image_url: { url: 'x' } }]), 1600);
   assert.ok(estimateMessageTokens({ role: 'user', content: 'hello' }) > 4);
-  const withTools = estimateRequestTokens([{ role: 'user', content: 'hi' }], [{ type: 'function', function: { name: 'read_file' } }]);
+  const withTools = estimateRequestTokens([{ role: 'user', content: 'hi' }], [{ type: 'function', function: { name: 'file_read' } }]);
   const withoutTools = estimateRequestTokens([{ role: 'user', content: 'hi' }]);
   assert.ok(withTools > withoutTools);
 });
@@ -173,7 +173,7 @@ test('sanitizeChat preserves tool display titles', () => {
           { id: 'call1', name: 'notify_user', displayTitle: 'Release found', arguments: '{"title":"Release found"}', result: 'ok', status: 'done' },
         ],
         partialToolCalls: [
-          { name: 'read_file', displayTitle: 'notes.md', arguments: '{"path":"notes.md"}' },
+          { name: 'file_read', displayTitle: 'notes.md', arguments: '{"path":"notes.md"}' },
         ],
       },
     ],

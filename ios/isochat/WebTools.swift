@@ -466,7 +466,7 @@ enum WebTools {
         return "No search results found for \"\(rawQuery)\"."
     }
 
-    // MARK: - fetch_url
+    // MARK: - web_fetch
 
     static func fetchUrl(args: [String: Any], cancel: CancellationToken?) throws -> String {
         var maxChars = defaultMaxChars

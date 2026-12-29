@@ -10,20 +10,23 @@ final class LocalWebServer {
     enum ServerError: LocalizedError {
         case missingWebDirectory
         case startupFailed(String)
+        case portInUse(UInt16)
         case timeout
 
         var errorDescription: String? {
             switch self {
             case .missingWebDirectory: return "The bundled web assets are missing."
             case .startupFailed(let reason): return "Could not start the local web server: \(reason)"
+            case .portInUse(let port):
+                return "Could not open local storage because port \(port) is already in use. Close any other copy of isochat or restart the device, then try again."
             case .timeout: return "Timed out starting the local web server."
             }
         }
     }
 
     /// A stable port keeps the page origin (and therefore localStorage and
-    /// IndexedDB) the same across launches. If it is unexpectedly busy, start()
-    /// falls back to an OS-assigned port for that session.
+    /// IndexedDB) the same across launches. Never fall back to a random port:
+    /// a different port is a different origin and makes existing data look lost.
     private static let preferredPort = NWEndpoint.Port(rawValue: 47823)!
 
     private final class Attempt {
@@ -52,6 +55,8 @@ final class LocalWebServer {
     private var started = false
     private var boundPort: UInt16?
 
+    var currentPort: UInt16? { boundPort }
+
     init() throws {
         guard let root = Bundle.main.url(forResource: "Web", withExtension: nil) else {
             throw ServerError.missingWebDirectory
@@ -67,9 +72,11 @@ final class LocalWebServer {
             return URL(string: "http://127.0.0.1:\(port)/index.html")!
         }
         var lastError: ServerError = .timeout
-        for candidate in [Self.preferredPort, NWEndpoint.Port.any] {
+        // Retry briefly in case a previous listener is still being torn down
+        // during an update or immediate relaunch.
+        for attempt in 0..<5 {
             do {
-                let port = try startListener(on: candidate)
+                let port = try startListener(on: Self.preferredPort)
                 started = true
                 boundPort = port
                 return URL(string: "http://127.0.0.1:\(port)/index.html")!
@@ -78,8 +85,11 @@ final class LocalWebServer {
             } catch {
                 lastError = .startupFailed(error.localizedDescription)
             }
+            if attempt < 4 {
+                Thread.sleep(forTimeInterval: 0.25)
+            }
         }
-        throw lastError
+        throw Self.preferredPort.rawValue > 0 ? ServerError.portInUse(Self.preferredPort.rawValue) : lastError
     }
 
     private func startListener(on port: NWEndpoint.Port) throws -> UInt16 {

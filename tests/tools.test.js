@@ -11,27 +11,27 @@ const { getToolDefinitions, executeTool, _internal } = require('../lib/tools');
 
 test('tool definitions respect file and web toggles', () => {
   const all = getToolDefinitions({ allowFiles: true, allowWeb: true }).map((tool) => tool.function.name);
-  assert.deepEqual(all, ['list_files', 'read_file', 'file_info', 'file_diff', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'patch_file', 'move_file', 'file_convert', 'web_search', 'fetch_url', 'web_download', 'get_current_time']);
+  assert.deepEqual(all, ['file_list', 'file_read', 'file_info', 'file_diff', 'file_check_syntax', 'file_attach', 'file_search', 'file_write', 'file_edit', 'file_patch', 'file_move', 'file_convert', 'web_search', 'web_fetch', 'web_download', 'time_now']);
 
   const webOnly = getToolDefinitions({ allowFiles: false, allowWeb: true }).map((tool) => tool.function.name);
-  assert.deepEqual(webOnly, ['web_search', 'fetch_url', 'get_current_time']);
+  assert.deepEqual(webOnly, ['web_search', 'web_fetch', 'time_now']);
 
   const filesOnly = getToolDefinitions({ allowFiles: true, allowWeb: false }).map((tool) => tool.function.name);
-  assert.deepEqual(filesOnly, ['list_files', 'read_file', 'file_info', 'file_diff', 'check_syntax', 'attach_file', 'search_files', 'write_file', 'edit_file', 'patch_file', 'move_file', 'file_convert', 'get_current_time']);
+  assert.deepEqual(filesOnly, ['file_list', 'file_read', 'file_info', 'file_diff', 'file_check_syntax', 'file_attach', 'file_search', 'file_write', 'file_edit', 'file_patch', 'file_move', 'file_convert', 'time_now']);
 
   const none = getToolDefinitions({ allowFiles: false, allowWeb: false }).map((tool) => tool.function.name);
-  assert.deepEqual(none, ['get_current_time']);
+  assert.deepEqual(none, ['time_now']);
 
   const withAgent = getToolDefinitions({ allowFiles: false, allowWeb: false, allowAgent: true }).map((tool) => tool.function.name);
   assert.deepEqual(withAgent, [
-    'get_current_time',
+    'time_now',
     'memory_read', 'memory_search', 'memory_add', 'memory_replace', 'memory_write',
     'cron_create', 'cron_list', 'cron_update', 'cron_delete', 'cron_run_now', 'notify_user',
   ]);
 });
 
-test('get_current_time returns local time, timezone, offset, locale, and UTC timestamp', async () => {
-  const result = await executeTool('get_current_time', '{}', {});
+test('time_now returns local time, timezone, offset, locale, and UTC timestamp', async () => {
+  const result = await executeTool('time_now', '{}', {});
   assert.equal(result.ok, true, result.error);
   assert.match(result.content, /^Current local time: .+/m);
   assert.match(result.content, /^Time zone: .+/m);
@@ -39,7 +39,7 @@ test('get_current_time returns local time, timezone, offset, locale, and UTC tim
   assert.match(result.content, /^Locale: .+/m);
   assert.match(result.content, /^UTC time \(ISO 8601\): \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/m);
 
-  const blocked = await executeTool('get_current_time', '{}', { allowFiles: false, allowWeb: false });
+  const blocked = await executeTool('time_now', '{}', { allowFiles: false, allowWeb: false });
   assert.equal(blocked.ok, true, blocked.error);
 });
 
@@ -49,12 +49,12 @@ test('executeTool dispatches file tools and enforces permission groups', async (
     const workspace = new Workspace(path.join(base, 'workspace'));
     await workspace.init();
 
-    const written = await executeTool('write_file', { path: 'a.txt', content: 'hello world\n' }, { workspace });
+    const written = await executeTool('file_write', { path: 'a.txt', content: 'hello world\n' }, { workspace });
     assert.equal(written.ok, true);
     assert.match(written.content, /^Created a\.txt/);
     assert.match(written.content, /File link: \[a\.txt\]\(file:\/\/[^)]*\/a\.txt\)/);
 
-    const read = await executeTool('read_file', { path: 'a.txt' }, { workspace });
+    const read = await executeTool('file_read', { path: 'a.txt' }, { workspace });
     assert.equal(read.ok, true);
     assert.match(read.content, /hello world/);
 
@@ -66,30 +66,30 @@ test('executeTool dispatches file tools and enforces permission groups', async (
     assert.equal(diff.ok, true, diff.error);
     assert.match(diff.content, /No differences between a\.txt and a\.txt\./);
 
-    const moved = await executeTool('move_file', { source: 'a.txt', destination: 'notes/b.txt' }, { workspace });
+    const moved = await executeTool('file_move', { source: 'a.txt', destination: 'notes/b.txt' }, { workspace });
     assert.equal(moved.ok, true);
     assert.match(moved.content, /^Moved a\.txt to notes\/b\.txt/);
     assert.match(moved.content, /File link: \[b\.txt\]\(file:\/\/[^)]*\/notes\/b\.txt\)/);
-    assert.equal((await executeTool('read_file', { path: 'notes/b.txt' }, { workspace })).content, '1\thello world');
+    assert.equal((await executeTool('file_read', { path: 'notes/b.txt' }, { workspace })).content, '1\thello world');
 
-    const blockedMove = await executeTool('move_file', { source: 'notes/b.txt', destination: 'c.txt' }, { workspace, allowFiles: false });
+    const blockedMove = await executeTool('file_move', { source: 'notes/b.txt', destination: 'c.txt' }, { workspace, allowFiles: false });
     assert.equal(blockedMove.ok, false);
     assert.match(blockedMove.error, /disabled/);
 
-    const blocked = await executeTool('write_file', { path: 'b.txt', content: 'x' }, { workspace, allowFiles: false });
+    const blocked = await executeTool('file_write', { path: 'b.txt', content: 'x' }, { workspace, allowFiles: false });
     assert.equal(blocked.ok, false);
     assert.match(blocked.error, /disabled/);
 
-    const blockedRead = await executeTool('read_file', { path: 'a.txt' }, { workspace, allowFiles: false });
+    const blockedRead = await executeTool('file_read', { path: 'a.txt' }, { workspace, allowFiles: false });
     assert.equal(blockedRead.ok, false);
     assert.match(blockedRead.error, /disabled/);
 
-    const attachedText = await executeTool('attach_file', { path: 'notes/b.txt' }, { workspace });
+    const attachedText = await executeTool('file_attach', { path: 'notes/b.txt' }, { workspace });
     assert.equal(attachedText.ok, true);
     assert.match(attachedText.content, /hello world/);
     assert.equal(attachedText.attachments, undefined);
 
-    const blockedAttach = await executeTool('attach_file', { path: 'notes/b.txt' }, { workspace, allowFiles: false });
+    const blockedAttach = await executeTool('file_attach', { path: 'notes/b.txt' }, { workspace, allowFiles: false });
     assert.equal(blockedAttach.ok, false);
     assert.match(blockedAttach.error, /disabled/);
 
@@ -97,11 +97,11 @@ test('executeTool dispatches file tools and enforces permission groups', async (
     assert.equal(unknown.ok, false);
     assert.match(unknown.error, /Unknown tool/);
 
-    const badArgs = await executeTool('read_file', 'not json', { workspace });
+    const badArgs = await executeTool('file_read', 'not json', { workspace });
     assert.equal(badArgs.ok, false);
     assert.match(badArgs.error, /not valid JSON/);
 
-    const missing = await executeTool('read_file', { path: 'missing.txt' }, { workspace });
+    const missing = await executeTool('file_read', { path: 'missing.txt' }, { workspace });
     assert.equal(missing.ok, false);
     assert.match(missing.error, /not found/i);
   } finally {
@@ -109,14 +109,14 @@ test('executeTool dispatches file tools and enforces permission groups', async (
   }
 });
 
-test('patch_file applies multiple edits through executeTool and respects file access', async () => {
+test('file_patch applies multiple edits through executeTool and respects file access', async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'isochat-patch-tool-'));
   try {
     const workspace = new Workspace(path.join(base, 'workspace'));
     await workspace.init();
     await workspace.writeFile({ path: 'notes/app.js', content: 'const a = 1;\nconst b = 2;\nconst c = 3;\n' });
 
-    const patched = await executeTool('patch_file', {
+    const patched = await executeTool('file_patch', {
       path: 'notes/app.js',
       edits: [
         { old_string: 'const a = 1;', new_string: 'const a = 10;' },
@@ -128,7 +128,7 @@ test('patch_file applies multiple edits through executeTool and respects file ac
     assert.match(patched.content, /File link: \[app\.js\]\(file:\/\/[^)]*\/notes\/app\.js\)/);
     assert.equal(fs.readFileSync(path.join(base, 'workspace/notes/app.js'), 'utf8'), 'const a = 10;\nconst b = 2;\nconst c = 30;\n');
 
-    const blocked = await executeTool('patch_file', {
+    const blocked = await executeTool('file_patch', {
       path: 'notes/app.js',
       edits: [{ old_string: 'const b = 2;', new_string: 'const b = 20;' }],
     }, { workspace, allowFiles: false });
@@ -251,7 +251,7 @@ test('web_download saves arbitrary content, follows safe redirects, and enforces
   }
 });
 
-test('private and local addresses are blocked for fetch_url', async () => {
+test('private and local addresses are blocked for web_fetch', async () => {
   const blocked = [
     'http://localhost/',
     'http://127.0.0.1/',
@@ -472,14 +472,14 @@ test('concurrent file mutations are serialized across sessions', async () => {
   try {
     const workspace = new Workspace(path.join(base, 'workspace'));
     await workspace.init();
-    await executeTool('write_file', { path: 'shared.txt', content: 'alpha\nbeta\ngamma\n' }, { workspace });
+    await executeTool('file_write', { path: 'shared.txt', content: 'alpha\nbeta\ngamma\n' }, { workspace });
     const [first, second] = await Promise.all([
-      executeTool('edit_file', { path: 'shared.txt', old_string: 'alpha', new_string: 'ALPHA' }, { workspace }),
-      executeTool('edit_file', { path: 'shared.txt', old_string: 'gamma', new_string: 'GAMMA' }, { workspace }),
+      executeTool('file_edit', { path: 'shared.txt', old_string: 'alpha', new_string: 'ALPHA' }, { workspace }),
+      executeTool('file_edit', { path: 'shared.txt', old_string: 'gamma', new_string: 'GAMMA' }, { workspace }),
     ]);
     assert.equal(first.ok, true, first.error);
     assert.equal(second.ok, true, second.error);
-    const read = await executeTool('read_file', { path: 'shared.txt' }, { workspace });
+    const read = await executeTool('file_read', { path: 'shared.txt' }, { workspace });
     assert.equal(read.ok, true, read.error);
     assert.match(read.content, /ALPHA/);
     assert.match(read.content, /GAMMA/);
@@ -493,13 +493,13 @@ test('temporary atomic-write files stay hidden from list and search', async () =
   try {
     const workspace = new Workspace(path.join(base, 'workspace'));
     await workspace.init();
-    await executeTool('write_file', { path: 'visible.txt', content: 'visible\n' }, { workspace });
+    await executeTool('file_write', { path: 'visible.txt', content: 'visible\n' }, { workspace });
     fs.writeFileSync(path.join(workspace.root, '.isochat-1-abc.tmp'), 'temporary-secret\n');
-    const listed = await executeTool('list_files', {}, { workspace });
+    const listed = await executeTool('file_list', {}, { workspace });
     assert.equal(listed.ok, true, listed.error);
     assert.match(listed.content, /visible\.txt/);
     assert.doesNotMatch(listed.content, /\.isochat-|temporary/);
-    const searched = await executeTool('search_files', { pattern: 'temporary-secret' }, { workspace });
+    const searched = await executeTool('file_search', { pattern: 'temporary-secret' }, { workspace });
     assert.equal(searched.ok, true, searched.error);
     assert.match(searched.content, /No matches/);
   } finally {

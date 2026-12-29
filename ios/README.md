@@ -42,13 +42,13 @@ workspace layer.
 | `isochat/Workspace.swift` | Sandboxed filesystem tools (list/read/info/diff/search/write/edit/patch/move/download) |
 | `isochat/PDFService.swift` | PDF text extraction / scanned-page image rendering via PDFKit + UIKit |
 | `isochat/FileConvert.swift` | TXT/PDF/DOCX conversion (CoreText PDF output using Liberation Sans, minimal ZIP/DOCX reader/writer) |
-| `isochat/WebTools.swift`, `PinnedHTTP.swift` | `web_search`, `fetch_url`, `web_download` with DNS pinning, SSRF checks and redirect re-validation via Network.framework |
+| `isochat/WebTools.swift`, `PinnedHTTP.swift` | `web_search`, `web_fetch`, `web_download` with DNS pinning, SSRF checks and redirect re-validation via Network.framework |
 | `isochat/ApiConfig.swift` | Port of `lib/shared.js` URL/port validation |
 
 ## Build and run
 
 Requires Xcode (iOS 17+ SDK), `xcodegen`, and `npm install` (runs `esbuild`
-from devDependencies to bundle the `check_syntax` worker).
+from devDependencies to bundle the `file_check_syntax` worker).
 
 ```bash
 bash ios/scripts/build.sh       # sync assets + generate project + simulator build
@@ -110,11 +110,13 @@ match the built app.
   from the regular file tools; agent docs are read/written atomically through
   the workspace sandbox. On iOS the scheduler runs only while the app is active
   (iOS suspends background apps); missed jobs run at most once on launch/resume.
+  Scheduled sessions are read-only in the UI, with composer input, skills,
+  attachments, paste/drop, retry, continue, and rewind disabled.
 - Local inference server on `127.0.0.1:<port>` (HTTP allowed for loopback only).
-- Workspace tools: `list_files`, `read_file`, `file_info`, `file_diff`,
-  `search_files`, `write_file`, `edit_file`, `patch_file`, `move_file`,
-  `attach_file`; web tools: `web_search`, `fetch_url`, `web_download`;
-  `file_convert` for TXT/PDF/DOCX; `get_current_time` for the device's current
+- Workspace tools: `file_list`, `file_read`, `file_info`, `file_diff`,
+  `file_search`, `file_write`, `file_edit`, `file_patch`, `file_move`,
+  `file_attach`; web tools: `web_search`, `web_fetch`, `web_download`;
+  `file_convert` for TXT/PDF/DOCX; `time_now` for the device's current
   local time, time zone, UTC offset, locale, and UTC timestamp.
 - Large-file streaming reads (> 2 MB) with UTF-8 boundary handling and a
   per-line cap; edits/patches up to 50 MB with CRLF preservation, ambiguity,
@@ -127,7 +129,7 @@ match the built app.
 
 ## Known gaps / next steps
 
-- 16 base tools plus 11 agent tools (when Agentic Mode is enabled). `check_syntax` runs the shared `lib/syntax.js`
+- 16 base tools plus 11 agent tools (when Agentic Mode is enabled). `file_check_syntax` runs the shared `lib/syntax.js`
   parsers in a lazily created Web Worker, bundled by `sync-web.mjs` into
   `Resources/Web/syntax-worker.js`; the renderer reads workspace text through
   the sandboxed `syntax:read-file` bridge method and posts it to the worker.
@@ -141,7 +143,7 @@ match the built app.
   button is hidden on iOS.
 - DOCX output uses stored (uncompressed) ZIP entries; input supports stored and
   deflated `word/document.xml` with size/CRC/DTD guards.
-- `fetch_url`/`web_search` use desktop Chrome UA for consistent pages; review
+- `web_fetch`/`web_search` use desktop Chrome UA for consistent pages; review
   whether an iOS Safari UA is preferable.
 - If an optional Brave Search API key is saved in Settings, `web_search` uses
   the Brave Search API directly. Otherwise it falls back to Bing/DuckDuckGo

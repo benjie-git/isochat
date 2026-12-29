@@ -567,7 +567,7 @@ final class Workspace {
         let rel = resolved.rel
         let attrs = try lstat(resolved.abs)
         if isDirectory(attrs) {
-            throw WorkspaceError("\(rel) is a directory. Use list_files to list it.", "is_directory")
+            throw WorkspaceError("\(rel) is a directory. Use file_list to list it.", "is_directory")
         }
         if linkCount(attrs) > 1 {
             throw WorkspaceError("\(rel) is a hard-linked file; hard links are not allowed in the workspace.", "outside_workspace")

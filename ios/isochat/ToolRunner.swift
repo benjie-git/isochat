@@ -83,8 +83,8 @@ enum ToolRunner {
         workspace: Workspace,
         cancel: CancellationToken?
     ) async -> [String: Any] {
-        if name == "check_syntax" {
-            // The renderer intercepts check_syntax and runs the bundled JS
+        if name == "file_check_syntax" {
+            // The renderer intercepts file_check_syntax and runs the bundled JS
             // parsers in a Web Worker after reading the file through
             // Bridge's workspace sandbox.
             return ["ok": false, "error": "Syntax checking must be run through the app UI."]
@@ -116,27 +116,27 @@ enum ToolRunner {
             try cancel?.throwIfCancelled()
             let content: String
             switch name {
-            case "list_files":
+            case "file_list":
                 content = try workspace.listFiles(path: args["path"], depth: args["depth"])
-            case "read_file":
+            case "file_read":
                 content = try workspace.readFile(path: args["path"], offset: args["offset"], limit: args["limit"])
             case "file_info":
                 content = try workspace.fileInfo(path: args["path"])
             case "file_diff":
                 content = try workspace.fileDiff(pathA: args["path_a"], pathB: args["path_b"])
-            case "attach_file":
+            case "file_attach":
                 let result = try attachFile(args: args, workspace: workspace, cancel: cancel)
                 return result
-            case "search_files":
+            case "file_search":
                 content = try workspace.searchFiles(
                     pattern: args["pattern"],
                     path: args["path"],
                     include: args["include"]
                 )
-            case "write_file":
+            case "file_write":
                 let result = try workspace.writeFile(path: args["path"], content: args["content"])
                 content = withFileLinkReminder(result, relPath: args["path"] as? String ?? "", workspace: workspace)
-            case "edit_file":
+            case "file_edit":
                 let result = try workspace.editFile(
                     path: args["path"],
                     oldString: args["old_string"],
@@ -144,10 +144,10 @@ enum ToolRunner {
                     replaceAll: (args["replace_all"] as? Bool) == true
                 )
                 content = withFileLinkReminder(result, relPath: args["path"] as? String ?? "", workspace: workspace)
-            case "patch_file":
+            case "file_patch":
                 let result = try workspace.patchFile(path: args["path"], edits: args["edits"])
                 content = withFileLinkReminder(result, relPath: args["path"] as? String ?? "", workspace: workspace)
-            case "move_file":
+            case "file_move":
                 let result = try workspace.moveFile(
                     source: args["source"],
                     destination: args["destination"],
@@ -164,11 +164,11 @@ enum ToolRunner {
                 content = withFileLinkReminder(result, relPath: args["destination"] as? String ?? "", workspace: workspace)
             case "web_search":
                 content = try WebTools.webSearch(args: args, cancel: cancel)
-            case "fetch_url":
+            case "web_fetch":
                 content = try WebTools.fetchUrl(args: args, cancel: cancel)
             case "web_download":
                 content = try WebTools.webDownload(args: args, workspace: workspace, cancel: cancel)
-            case "get_current_time":
+            case "time_now":
                 content = currentTimeString()
             default:
                 return ["ok": false, "error": "Unknown tool: \(name)"]
@@ -192,7 +192,7 @@ enum ToolRunner {
         }
     }
 
-    // MARK: - attach_file
+    // MARK: - file_attach
 
     static func detectImageMime(_ data: Data) -> String {
         if data.count >= 8, data.prefix(8) == Data([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) {
@@ -298,7 +298,7 @@ enum ToolRunner {
         if data.count > maxAttachTextBytes {
             throw ToolError("\(name) is too large to attach as text (limit 256 KB).")
         }
-        let unsupported = "\(name) is not a supported attachment. attach_file supports PDFs, images (PNG, JPEG, WebP, GIF), and UTF-8 text files."
+        let unsupported = "\(name) is not a supported attachment. file_attach supports PDFs, images (PNG, JPEG, WebP, GIF), and UTF-8 text files."
         if data.contains(0) { throw ToolError(unsupported) }
         guard let text = String(data: data, encoding: .utf8) else { throw ToolError(unsupported) }
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

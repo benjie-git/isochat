@@ -821,6 +821,13 @@
       transition: border-color 0.14s ease, box-shadow 0.14s ease;
     }
     .composer:focus-within { border-color: #c3bdb1; box-shadow: 0 18px 44px -24px rgba(28, 29, 25, 0.36), 0 0 0 3px rgba(255, 90, 47, 0.085); }
+    .composer.readonly { border-color: var(--line); background: #f1eee8; box-shadow: none; cursor: default; }
+    .composer.readonly:focus-within { border-color: var(--line); box-shadow: none; }
+    .composer.readonly textarea { color: var(--muted); cursor: default; }
+    .composer.readonly textarea::placeholder { color: #8f8b82; }
+    .composer-wrap.readonly .attachment-tray { display: none; }
+    .composer-wrap.readonly .composer-icon:not(.stop-btn),
+    .composer-wrap.readonly .send-btn { display: none; }
     .composer-icon {
       display: grid;
       flex: none;
@@ -881,6 +888,8 @@
     .composer-hint { display: flex; justify-content: space-between; gap: 14px; padding: 8px 13px 0; color: #9a968c; font-size: 10.5px; }
     .composer-keys { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .composer-keys kbd { font: inherit; color: #807c73; }
+    .composer-readonly-keys { color: #8a867c; font-weight: 600; }
+    .composer-readonly-keys[hidden] { display: none; }
     .composer-meta { flex: none; max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .composer-meta.warn { color: #a04430; font-weight: 600; }
 
@@ -1264,7 +1273,7 @@
         <span>Latest</span>
       </button>
 
-      <footer class="composer-wrap">
+      <footer class="composer-wrap" id="composerWrap">
         <div class="composer-inner">
           <div class="skill-bar" id="skillBar">
             <div class="skill-pill" id="skillPill">
@@ -1292,7 +1301,8 @@
             <button type="button" class="send-btn" id="sendBtn" aria-label="Send message" title="Send message" disabled></button>
           </div>
           <div class="composer-hint">
-            <span class="composer-keys"><kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line</span>
+            <span class="composer-keys" id="composerKeys"><kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line</span>
+            <span class="composer-readonly-keys" id="composerReadonlyKeys" hidden>Scheduled session · read-only</span>
             <span class="composer-meta" id="composerMeta"></span>
           </div>
           <input type="file" id="fileInput" multiple hidden>
@@ -1342,21 +1352,21 @@
               <input type="checkbox" id="webEnabledInput">
               <span>
                 <span class="check-label">Enable Web Search</span>
-                <span class="field-help">Adds web_search, fetch_url, and (with File Access) web_download so the model can search, read, and download public web files.</span>
+                <span class="field-help">Let isochat search the web, read pages, and download public files when a task needs current information or online material. Saving downloads to your workspace also requires File Access.</span>
               </span>
             </label>
             <label class="check-row">
               <input type="checkbox" id="fileEnabledInput">
               <span>
                 <span class="check-label">Enable File Access</span>
-                <span class="field-help">Adds list, read, search, attach, write, edit, patch, and move tools restricted to the workspace folder below. Enables web_download when Web Search is also on.</span>
+                <span class="field-help">Let isochat create, organize, and edit files for you inside your workspace folder below.</span>
               </span>
             </label>
             <label class="check-row">
               <input type="checkbox" id="agentEnabledInput">
               <span>
                 <span class="check-label">Enable Agentic Mode</span>
-                <span class="field-help">Adds AGENT.md persona injection, memory_* tools for MEMORY.md (Core Memories injected each session, Searchable Memories on demand), and cron_* tools with a built-in local scheduler. Scheduled sessions start fresh, run only while isochat is open and the computer is awake (on iOS, while the app is active), and use your API credits. Agentic Mode may occasionally run a quiet background memory-consolidation pass after memory writes, also using API credits, and keeps a one-generation local backup. AGENT.md and MEMORY.md are hidden from the regular file tools.</span>
+                <span class="field-help">Let isochat remember useful details between sessions and schedule work to happen at specific times. Scheduled sessions start fresh, run only while isochat is open and the computer is awake (on iOS, while the app is active), and use your API credits. Memory maintenance may occasionally run in the background using API credits.</span>
               </span>
             </label>
           </div>
@@ -1635,7 +1645,6 @@
       const SETTINGS_KEY = 'isochat.settings.v1';
       const CRON_JOBS_KEY = 'isochat.agent.cron.v1';
       const CRON_TZ_KEY = 'isochat.agent.cronTz.v1';
-      const CRON_SIDEBAR_KEY = 'isochat.agent.cronSidebarExpanded.v1';
       const CRON_TICK_MS = 15000;
       const CRON_MAX_CONCURRENT = 2;
       const CRON_LEASE_KEY = 'isochat.agent.cron.lease.v1';
@@ -1647,6 +1656,7 @@
       const SKILLS_KEY = 'isochat.skills.v1';
       const SKILLS_SEEDED_KEY = 'isochat.skills.seeded.v1';
       const NEW_CHAT_DRAFT_KEY = 'isochat.newChatDraft.v1';
+      const ACTIVE_CHAT_KEY = 'isochat.activeChat.v1';
       const MAX_SKILL_NAME = 80;
       const MAX_SKILL_DESCRIPTION = 240;
       const MAX_SKILL_INSTRUCTIONS = 20000;
@@ -1658,7 +1668,7 @@
       const DEFAULT_WORKSPACE_LABEL = isIOS ? 'Files › isochat › Workspace' : '~/Documents/isochat';
       const isMac = (bridge && bridge.platform === 'darwin') || /Mac/i.test(navigator.platform || '');
 
-      // check_syntax runs in a lazily created Web Worker on iOS so the same JS
+      // file_check_syntax runs in a lazily created Web Worker on iOS so the same JS
       // parsers as desktop can be reused in the WKWebView.
       let syntaxWorker = null;
       let syntaxWorkerSeq = 0;
@@ -1724,7 +1734,7 @@
         }
         if (!args || typeof args !== 'object' || Array.isArray(args)) args = {};
         if (typeof args.path !== 'string' || !args.path.trim()) {
-          return { ok: false, error: 'check_syntax requires a file path.' };
+          return { ok: false, error: 'file_check_syntax requires a file path.' };
         }
         if (!bridge || typeof bridge.readWorkspaceText !== 'function') {
           return { ok: false, error: 'Syntax checking is unavailable.' };
@@ -1853,7 +1863,11 @@
         skillPickerLabel: $('#skillPickerLabel'),
         clearSkillBtn: $('#clearSkillBtn'),
         fileInput: $('#fileInput'),
+        composer: $('#composer'),
         composerMeta: $('#composerMeta'),
+        composerWrap: $('#composerWrap'),
+        composerKeys: $('#composerKeys'),
+        composerReadonlyKeys: $('#composerReadonlyKeys'),
         jumpBtn: $('#jumpBtn'),
         bridgeBanner: $('#bridgeBanner'),
         settingsDialog: $('#settingsDialog'),
@@ -2070,6 +2084,10 @@
         return state.chats.find((chat) => chat.id === state.activeId) || null;
       }
 
+      function isReadOnlyChat(chat = activeChat()) {
+        return Boolean(chat && chat.kind === 'cron');
+      }
+
       function activeStream() {
         return state.activeId ? state.streams.get(state.activeId) || null : null;
       }
@@ -2202,6 +2220,7 @@
       }
 
       function setActiveSkill(id) {
+        if (isReadOnlyChat()) return;
         const skill = getSkillById(id);
         const chat = activeChat();
         if (chat) {
@@ -2218,12 +2237,18 @@
 
       function updateSkillUi() {
         const skill = activeSkill();
-        els.skillBar.hidden = !skill;
-        els.skillQuickBtn.hidden = Boolean(skill);
+        const readOnly = isReadOnlyChat();
+        els.skillBar.hidden = readOnly || !skill;
+        els.skillQuickBtn.hidden = readOnly || Boolean(skill);
+        els.skillQuickBtn.disabled = readOnly;
+        els.skillPickerBtn.disabled = readOnly;
         els.skillPill.classList.toggle('active', Boolean(skill));
-        els.skillPickerBtn.title = skill ? `Change skill (currently ${skill.name})` : 'Choose a skill for this chat';
+        els.skillPickerBtn.title = readOnly
+          ? 'Scheduled sessions are read-only'
+          : skill ? `Change skill (currently ${skill.name})` : 'Choose a skill for this chat';
         els.skillPickerLabel.textContent = skill ? `Skill: ${skill.name}` : 'Use a skill';
         els.clearSkillBtn.hidden = !skill;
+        els.clearSkillBtn.disabled = readOnly;
       }
 
       function renderSkillsList() {
@@ -2304,6 +2329,7 @@
       }
 
       function openSkillsDialog() {
+        if (isReadOnlyChat()) return;
         closeChatMenu();
         closeSidebar();
         renderSkillsList();
@@ -2875,10 +2901,6 @@
           toast('That scheduled session is no longer available.', 'error');
           return;
         }
-        if (chat.kind === 'cron' && !state.cronSidebarExpanded) {
-          state.cronSidebarExpanded = true;
-          saveCronSidebarPreference();
-        }
         openChat(chatId);
       }
 
@@ -3033,22 +3055,6 @@
         }
         saveCronJobs();
         return removed;
-      }
-
-      function loadCronSidebarPreference() {
-        try {
-          state.cronSidebarExpanded = localStorage.getItem(CRON_SIDEBAR_KEY) === '1';
-        } catch {
-          state.cronSidebarExpanded = false;
-        }
-      }
-
-      function saveCronSidebarPreference() {
-        try {
-          localStorage.setItem(CRON_SIDEBAR_KEY, state.cronSidebarExpanded ? '1' : '0');
-        } catch {
-          // A failed UI preference save is harmless.
-        }
       }
 
       async function refreshAgentContext() {
@@ -3989,6 +3995,14 @@
       }
 
 
+      function saveActiveChatPreference(id) {
+        try {
+          localStorage.setItem(ACTIVE_CHAT_KEY, id || '');
+        } catch {
+          // A failed UI preference save is harmless.
+        }
+      }
+
       async function loadChats() {
         let loaded = [];
         try {
@@ -4001,7 +4015,21 @@
           .map(sanitizeChat)
           .filter((chat) => chat && !seen.has(chat.id) && seen.add(chat.id));
         state.chats.sort((a, b) => b.updatedAt - a.updatedAt);
-        state.activeId = state.chats.length ? state.chats[0].id : null;
+        const fallbackId = state.chats.length ? state.chats[0].id : null;
+        let selectedId = fallbackId;
+        let savedActive;
+        try {
+          savedActive = localStorage.getItem(ACTIVE_CHAT_KEY);
+        } catch {
+          savedActive = null;
+        }
+        if (savedActive === '') {
+          selectedId = null;
+        } else if (savedActive && state.chats.some((chat) => chat.id === savedActive)) {
+          selectedId = savedActive;
+        }
+        state.activeId = selectedId;
+        saveActiveChatPreference(state.activeId);
         await pruneCronSessions();
       }
 
@@ -4124,6 +4152,7 @@
         const toolBits = [];
         if (state.settings.webEnabled) toolBits.push('Web');
         if (state.settings.fileEnabled) toolBits.push('Files');
+        if (state.settings.agentEnabled) toolBits.push('Agent');
         const toolMeta = toolBits.length ? ` · Tools: ${toolBits.join(' + ')}` : '';
         const chat = activeChat();
         const windowSize = contextWindowForActiveModel();
@@ -4480,6 +4509,7 @@
       function startNewChat() {
         flushChatDraftSave();
         state.activeId = null;
+        saveActiveChatPreference(null);
         state.newChatSkillId = null;
         state.editingChatId = null;
         closeChatMenu();
@@ -4505,11 +4535,8 @@
         }
         flushChatDraftSave();
         state.activeId = id;
+        saveActiveChatPreference(id);
         const target = activeChat();
-        if (target && target.kind === 'cron' && !state.cronSidebarExpanded) {
-          state.cronSidebarExpanded = true;
-          saveCronSidebarPreference();
-        }
         pinnedToBottom = true;
         renderAll({ anchor: 'bottom' });
         focusComposerAtEnd();
@@ -4530,6 +4557,7 @@
         if (deletingActive) {
           const next = [...state.chats].sort((a, b) => b.updatedAt - a.updatedAt)[0] || null;
           state.activeId = next ? next.id : null;
+          saveActiveChatPreference(state.activeId);
           pinnedToBottom = true;
         }
         renderAll({ anchor: 'bottom' });
@@ -4617,7 +4645,7 @@
         return !(p.status === 401 || p.status === 402 || p.status === 403);
       }
 
-      function buildErrorCard(error, isLast) {
+      function buildErrorCard(error, isLast, readOnly = false) {
         const p = errorPresentation(error);
         const card = document.createElement('div');
         card.className = 'error-card';
@@ -4642,7 +4670,7 @@
         }
 
         const actions = [];
-        if (errorCanRetry(error, isLast)) {
+        if (!readOnly && errorCanRetry(error, isLast)) {
           const retry = document.createElement('button');
           retry.type = 'button';
           retry.className = 'btn btn-secondary btn-sm btn-retry';
@@ -4764,11 +4792,16 @@
         return Object.keys(out).length ? out : null;
       }
 
-      function toolDisplayTitle(name, rawArgs) {
+      function toolDisplayTitle(name, rawArgs, options) {
         const rawText = typeof rawArgs === 'string' ? rawArgs : '';
         // Titles only need the first few fields; avoid repeatedly scanning a
         // huge streaming `content` or `old_string` argument on every token.
-        const bounded = rawText.length > TOOL_TITLE_PARSE_LIMIT ? rawText.slice(0, TOOL_TITLE_PARSE_LIMIT) : rawText;
+        // Once arguments are complete, parse the full payload so summaries such
+        // as file_write sizes reflect the entire content rather than a prefix.
+        const complete = Boolean(options && options.complete);
+        const bounded = !complete && rawText.length > TOOL_TITLE_PARSE_LIMIT
+          ? rawText.slice(0, TOOL_TITLE_PARSE_LIMIT)
+          : rawText;
         const parsed = parseToolArguments(bounded);
         const args = parsed && typeof parsed === 'object'
           ? parsed
@@ -4790,56 +4823,56 @@
             return `${label} · from line ${start}`;
           };
           switch (tool) {
-            case 'list_files': {
+            case 'file_list': {
               const path = text('path') || 'Workspace root';
               const depth = Number(args.depth);
               return Number.isFinite(depth) && depth > 0 ? `${path} · depth ${Math.floor(depth)}` : path;
             }
-            case 'read_file':
+            case 'file_read':
               return lineRange(text('path') || '(missing path)');
             case 'file_info':
               return text('path') || '(missing path)';
             case 'file_diff':
               return `${text('path_a') || '?'} ↔ ${text('path_b') || '?'}`;
-            case 'check_syntax': {
+            case 'file_check_syntax': {
               const path = text('path') || '(missing path)';
               const language = text('language');
               return language ? `${path} · ${language}` : path;
             }
-            case 'attach_file':
+            case 'file_attach':
               return text('path') || '(missing path)';
-            case 'search_files': {
+            case 'file_search': {
               const pattern = text('pattern') || '(empty pattern)';
               const where = text('path');
               const include = text('include');
               return `${pattern}${where ? ` in ${where}` : ''}${include ? ` · ${include}` : ''}`;
             }
-            case 'write_file': {
+            case 'file_write': {
               const path = text('path') || '(missing path)';
               const size = typeof args.content === 'string' ? args.content.length : 0;
               return `${path} · ${formatBytes(size)}`;
             }
-            case 'edit_file': {
+            case 'file_edit': {
               const path = text('path') || '(missing path)';
               const old = text('old_string', 50);
               const suffix = args.replace_all ? ' · replace all' : '';
               return `${path}${old ? ` · ${old}` : ''}${suffix}`;
             }
-            case 'patch_file': {
+            case 'file_patch': {
               const path = text('path') || '(missing path)';
               const count = Array.isArray(args.edits) ? args.edits.length : 0;
               return `${path} · ${count} edit${count === 1 ? '' : 's'}`;
             }
-            case 'move_file':
+            case 'file_move':
             case 'file_convert':
               return `${text('source') || '?'} → ${text('destination') || '?'}`;
             case 'web_search':
               return text('query') || '(empty query)';
-            case 'fetch_url':
+            case 'web_fetch':
               return text('url') || '(missing URL)';
             case 'web_download':
               return `${text('url') || '?'} → ${text('path') || '?'}`;
-            case 'get_current_time':
+            case 'time_now':
               return 'Current local time';
             case 'memory_read': {
               const section = text('section') || 'searchable';
@@ -5365,6 +5398,7 @@
 
       function buildAssistantRow(msg, chat, isLast) {
         const stream = state.streams.get(chat.id) || null;
+        const readOnly = isReadOnlyChat(chat);
         const isStreamingMsg = Boolean(stream && stream.msg.id === msg.id);
         const row = document.createElement('div');
         row.className = `msg assistant${msg.error && !msg.content ? ' error' : ''}${isLast ? ' is-latest' : ''}`;
@@ -5421,7 +5455,7 @@
 
           const hasToolCalls = Boolean(msg.toolCalls && msg.toolCalls.length);
           const addContinueButton = () => {
-            if (!isLast) return;
+            if (!isLast || readOnly) return;
             const resume = document.createElement('button');
             resume.type = 'button';
             resume.className = 'btn btn-secondary btn-sm btn-continue';
@@ -5432,7 +5466,7 @@
           if (msg.error) {
             note.hidden = false;
             note.classList.add('has-error');
-            note.appendChild(buildErrorCard(msg.error, isLast));
+            note.appendChild(buildErrorCard(msg.error, isLast, readOnly));
           } else if (msg.toolLimit || msg.finishReason === 'length') {
             note.hidden = false;
             note.classList.add('warn');
@@ -5471,7 +5505,7 @@
           copy.innerHTML = `${ICONS.copy}<span>Copy</span>`;
           actions.appendChild(copy);
         }
-        const canRewind = isLast && !isStreamingMsg
+        const canRewind = !readOnly && isLast && !isStreamingMsg
           && chat.messages.some((m, index) => index < chat.messages.length - 1 && m.role === 'user');
         if (canRewind) {
           const rewind = document.createElement('button');
@@ -5641,7 +5675,7 @@
 
       function renderMessages({ anchor = 'bottom' } = {}) {
         const chat = activeChat();
-        const undoEntries = rewindUndoEntries(chat);
+        const undoEntries = isReadOnlyChat(chat) ? [] : rewindUndoEntries(chat);
         const wasPinned = pinnedToBottom;
         const previousTop = els.chatScroll.scrollTop;
         const previousHeight = els.chatScroll.scrollHeight;
@@ -6025,17 +6059,17 @@
           const workspaceLabel = state.workspacePath || 'the workspace folder';
           const hasMemoryTools = toolNames.has('memory_read') || toolNames.has('memory_search');
           const hasCronTools = toolNames.has('cron_create') || toolNames.has('cron_list');
-          const hasTimeTool = toolNames.has('get_current_time');
+          const hasTimeTool = toolNames.has('time_now');
           const instructions = [
             'Tools are available for this conversation.',
             !isMaintenanceChat && state.settings.fileEnabled
-              ? `File tools only work inside the workspace folder at ${workspaceLabel}. Use relative paths for file tools (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. For multiple changes to one file, use patch_file once with all edits so they apply atomically; use write_file only for new files or when most of the file changes, and edit_file for a single small change. Use list_files or search_files to find files instead of guessing. Use file_info to check a file's size, type, line count, or modified time without reading its contents, and file_diff to compare two text files with a unified diff. Use file_convert to convert between different .txt, .pdf, and .docx formats inside the workspace. Use move_file to rename or reorganize workspace files and directories without changing their contents. Use attach_file when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
+              ? `File tools only work inside the workspace folder at ${workspaceLabel}. Use relative paths for file tools (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. For multiple changes to one file, use file_patch once with all edits so they apply atomically; use file_write only for new files or when most of the file changes, and file_edit for a single small change. Use file_list or file_search to find files instead of guessing. Use file_info to check a file's size, type, line count, or modified time without reading its contents, and file_diff to compare two text files with a unified diff. Use file_convert to convert between different .txt, .pdf, and .docx formats inside the workspace. Use file_move to rename or reorganize workspace files and directories without changing their contents. Use file_attach when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
               : '',
             !isMaintenanceChat && state.settings.webEnabled
-              ? `Use web_search for current information and fetch_url to read a page when snippets are not enough${state.settings.fileEnabled ? '; use web_download to save a public file (text, image, video, or any other binary) to a specific workspace path' : ''}. Cite the URLs you relied on.`
+              ? `Use web_search for current information and web_fetch to read a page when snippets are not enough${state.settings.fileEnabled ? '; use web_download to save a public file (text, image, video, or any other binary) to a specific workspace path' : ''}. Cite the URLs you relied on.`
               : '',
             hasTimeTool
-              ? 'Use get_current_time when you need the current date or time (for example, scheduling, elapsed time, or questions about "now"); do not infer the current time from earlier messages. Otherwise, do not mention the time.'
+              ? 'Use time_now when you need the current date or time (for example, scheduling, elapsed time, or questions about "now"); do not infer the current time from earlier messages. Otherwise, do not mention the time.'
               : '',
             agentEnabled && hasMemoryTools
               ? 'MEMORY.md is your long-term memory across sessions. It has two sections: Core Memories (high-level durable facts, included in your system prompt at session start) and Searchable Memories (detailed, lower-frequency facts grouped by topic). Use memory_search first to find relevant memories, then memory_read only for the lines you need; avoid reading the whole file unless the user asks you to review or reorganize memory, or you are consolidating it. Save rarely: add only durable facts, stable preferences, decisions, or ongoing work that will clearly matter in future sessions; never save transient conversation details, guesses, or secrets. Before adding, search for related entries and update or merge them with memory_replace instead of duplicating. Use memory_add to add a memory: put only a small set of high-level facts in Core (within its 30-line / 2000-character cap), and put details in Searchable with a topic heading and a few useful keywords on the same line. Use memory_replace or memory_write to correct or curate memory. AGENT.md holds your persona and is not editable with memory tools.'
@@ -7136,13 +7170,12 @@
               args = '{}';
             }
           }
+          const completeArgs = args || '{}';
           list.push({
             id: typeof entry.id === 'string' ? entry.id.trim() : '',
             name,
-            displayTitle: typeof entry.displayTitle === 'string' && entry.displayTitle.trim()
-              ? entry.displayTitle.trim()
-              : toolDisplayTitle(name, args || '{}'),
-            arguments: args || '{}',
+            displayTitle: toolDisplayTitle(name, completeArgs, { complete: true }),
+            arguments: completeArgs,
           });
         }
         return list;
@@ -7204,9 +7237,7 @@
             } while (usedIds.has(id));
           }
           usedIds.add(id);
-          const displayTitle = typeof call.displayTitle === 'string' && call.displayTitle.trim()
-            ? call.displayTitle.trim()
-            : toolDisplayTitle(call.name, call.arguments);
+          const displayTitle = toolDisplayTitle(call.name, call.arguments, { complete: true });
           return { id, name: call.name, displayTitle, arguments: call.arguments };
         });
 
@@ -7272,7 +7303,7 @@
               const agentOutcome = await executeAgentTool(call.name, call.arguments, stream.chat);
               if (agentOutcome) {
                 outcome = agentOutcome;
-              } else if (isIOS && call.name === 'check_syntax') {
+              } else if (isIOS && call.name === 'file_check_syntax') {
                 outcome = await runIOSSyntaxTool(call.arguments);
               } else {
                 outcome = await bridge.executeTool({
@@ -7629,7 +7660,7 @@
         if (stream) stopStream(stream, options);
       }
 
-      const REWIND_FILE_MUTATION_TOOLS = new Set(['write_file', 'edit_file', 'patch_file']);
+      const REWIND_FILE_MUTATION_TOOLS = new Set(['file_write', 'file_edit', 'file_patch']);
 
       function messageHasFileMutationCalls(msg) {
         if (!msg || msg.role !== 'assistant') return false;
@@ -7657,6 +7688,7 @@
       }
 
       function rewindMessage(msgId) {
+        if (isReadOnlyChat()) return;
         if (activeStream()) {
           toast('Stop the current response before rewinding.', 'error');
           return;
@@ -7704,6 +7736,7 @@
       }
 
       function undoRewind() {
+        if (isReadOnlyChat()) return;
         if (activeStream()) {
           toast('Stop the current response before undoing a rewind.', 'error');
           return;
@@ -7748,6 +7781,7 @@
       }
 
       function retryMessage(msgId) {
+        if (isReadOnlyChat()) return;
         if (activeStream()) return;
         const chat = activeChat();
         if (!chat) return;
@@ -7789,6 +7823,10 @@
         if (explicitChat && state.streams.has(explicitChat.id)) return;
         const chat = explicitChat || activeChat();
         if (!chat) return;
+        if (isReadOnlyChat(chat)) {
+          if (!explicitChat) toast('Scheduled sessions are read-only.', 'error');
+          return;
+        }
         const index = chat.messages.findIndex((m) => m.id === msgId && m.role === 'assistant');
         if (index === -1 || index !== chat.messages.length - 1) return;
         const msg = chat.messages[index];
@@ -7890,6 +7928,7 @@
       }
 
       function startContinuationTurn(chat) {
+        if (isReadOnlyChat(chat)) return;
         chat.messages.push(createUserMessage('Continue', []), createAssistantMessage());
         clearRewindUndo(chat);
         chat.updatedAt = Date.now();
@@ -7914,6 +7953,7 @@
       }
 
       function sendMessage() {
+        if (isReadOnlyChat()) return;
         const text = els.input.value.trim();
         const attachments = state.pendingAttachments.map((a) => ({ ...a }));
         if (!text && !attachments.length) return;
@@ -7965,6 +8005,7 @@
           };
           state.chats.push(chat);
           state.activeId = chat.id;
+          saveActiveChatPreference(chat.id);
         }
 
         const userMsg = createUserMessage(text, attachments);
@@ -8004,6 +8045,11 @@
       }
 
       function syncComposerFromDraft() {
+        if (isReadOnlyChat()) {
+          if (els.input.value) els.input.value = '';
+          autoGrow();
+          return;
+        }
         const chat = activeChat();
         const draft = chat ? (typeof chat.draft === 'string' ? chat.draft : '') : state.newChatDraft;
         if (els.input.value !== draft) els.input.value = draft;
@@ -8011,6 +8057,10 @@
       }
 
       function focusComposerAtEnd() {
+        if (isReadOnlyChat()) {
+          focusTranscriptIfAvailable();
+          return;
+        }
         const input = els.input;
         input.focus({ preventScroll: true });
         const end = input.value.length;
@@ -8056,16 +8106,26 @@
 
       function updateComposerState() {
         const streaming = Boolean(activeStream());
+        const readOnly = isReadOnlyChat();
         const hasContent = Boolean(els.input.value.trim() || state.pendingAttachments.length);
+        els.composer.classList.toggle('readonly', readOnly);
+        els.composerWrap.classList.toggle('readonly', readOnly);
+        els.input.disabled = readOnly;
+        els.input.readOnly = readOnly;
         els.stopBtn.hidden = !streaming;
         els.sendBtn.classList.remove('stop');
-        els.sendBtn.disabled = !hasContent;
+        els.sendBtn.disabled = readOnly || !hasContent;
         els.sendBtn.innerHTML = ICONS.arrowUp;
-        els.sendBtn.title = streaming ? 'Send message at the next break' : 'Send message';
+        els.sendBtn.title = readOnly ? 'Scheduled sessions are read-only' : streaming ? 'Send message at the next break' : 'Send message';
         els.sendBtn.setAttribute('aria-label', streaming ? 'Send message at the next break' : 'Send message');
-        els.attachBtn.disabled = streaming || !bridge;
-        els.attachBtn.title = streaming ? 'Stop generating before attaching files' : 'Attach images, PDFs, or text files';
-        els.input.placeholder = streaming ? 'Message to interject at the next break…' : 'Message isochat…';
+        els.attachBtn.disabled = readOnly || streaming || !bridge;
+        els.attachBtn.title = readOnly ? 'Scheduled sessions are read-only' : streaming ? 'Stop generating before attaching files' : 'Attach images, PDFs, or text files';
+        els.composerKeys.hidden = readOnly;
+        els.composerReadonlyKeys.hidden = !readOnly;
+        els.input.title = readOnly ? 'Scheduled sessions are read-only' : '';
+        els.input.placeholder = readOnly
+          ? 'Scheduled session · read-only'
+          : streaming ? 'Message to interject at the next break…' : 'Message isochat…';
       }
 
       function attachmentLabel(att) {
@@ -8437,6 +8497,10 @@
       }
 
       async function pasteImageFromClipboard() {
+        if (isReadOnlyChat()) {
+          toast('Scheduled sessions are read-only.', 'error');
+          return;
+        }
         if (activeStream()) {
           toast('Stop the current response before attaching files.', 'error');
           return;
@@ -8453,6 +8517,10 @@
       }
 
       async function handleFiles(fileList) {
+        if (isReadOnlyChat()) {
+          toast('Scheduled sessions are read-only.', 'error');
+          return;
+        }
         if (activeStream()) {
           toast('Stop the current response before attaching files.', 'error');
           return;
@@ -8813,6 +8881,7 @@
         cancelChatDraftSave();
         state.chats = [];
         state.activeId = null;
+        saveActiveChatPreference(null);
         state.editingChatId = null;
         state.newChatDraft = '';
         saveNewChatDraft();
@@ -9074,7 +9143,6 @@
           const cronToggle = event.target.closest('[data-cron-toggle]');
           if (cronToggle) {
             state.cronSidebarExpanded = !state.cronSidebarExpanded;
-            saveCronSidebarPreference();
             renderSidebar();
             return;
           }
@@ -9692,6 +9760,10 @@
           event.preventDefault();
           dragDepth = 0;
           document.body.classList.remove('dragging');
+          if (isReadOnlyChat()) {
+            toast('Scheduled sessions are read-only.', 'error');
+            return;
+          }
           if (activeStream()) {
             toast('Stop the current response before attaching files.', 'error');
             return;
@@ -9764,6 +9836,7 @@
           // With no modal open, typing a visible character while focus is
           // elsewhere appends it to the composer and places the caret at the end.
           if (document.querySelector('dialog[open]')) return;
+          if (isReadOnlyChat()) return;
           const active = document.activeElement;
           if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA'
             || active.tagName === 'SELECT' || active.isContentEditable)) return;
@@ -9781,6 +9854,24 @@
       // ---------------------------------------------------------------------
       // Boot
       // ---------------------------------------------------------------------
+      window.__isochatInitDiag = { steps: [], errors: [] };
+      function initDiagStep(name) {
+        window.__isochatInitDiag.steps.push(`${name}@${Math.round(performance.now())}`);
+      }
+      function initDiagError(error, context = '') {
+        const entry = {
+          context,
+          message: error && error.message ? String(error.message) : String(error),
+          stack: error && error.stack ? String(error.stack).slice(0, 2000) : '',
+        };
+        window.__isochatInitDiag.errors.push(entry);
+      }
+      window.addEventListener('error', (event) => {
+        initDiagError(event.error || event.message, 'window-error');
+      });
+      window.addEventListener('unhandledrejection', (event) => {
+        initDiagError(event.reason, 'unhandledrejection');
+      });
       // Never let a stalled bridge call or storage open leave the UI without
       // event handlers; the page stays usable even if startup data is slow.
       function withTimeout(promise, ms, fallback) {
@@ -9798,6 +9889,7 @@
       }
 
       async function init() {
+        initDiagStep('init-start');
         if (bridge && bridge.platform) document.body.classList.add(`platform-${bridge.platform}`);
         if (isIOS) {
           els.workspacePathInput.readOnly = true;
@@ -9818,10 +9910,11 @@
         if (!bridge) els.bridgeBanner.hidden = false;
 
         state.settings = loadSettings();
+        initDiagStep('settings-loaded');
         state.skills = loadSkills();
         loadCronJobs();
         loadMemoryMeta();
-        loadCronSidebarPreference();
+        initDiagStep('local-state-loaded');
         state.deviceInfo = normalizeDeviceInfo(null);
         if (bridge && typeof bridge.onNotificationClick === 'function') {
           bridge.onNotificationClick((payload) => openNotificationChat(payload));
@@ -9831,30 +9924,38 @@
         // by timeouts and refresh the UI as they complete.
         ensureReasoningSupported();
         bindEvents();
+        initDiagStep('events-bound');
         renderAll({ anchor: 'bottom' });
+        initDiagStep('initial-render');
         autoGrow();
         await withTimeout(loadAppInfo(), 2000, null);
+        initDiagStep('app-info-loaded');
 
         const [hasKey, hasSearchKey] = await Promise.all([
           withTimeout(loadStoredApiKey(), 4000, false),
           withTimeout(loadStoredSearchKey(), 4000, false),
         ]);
+        initDiagStep('keys-loaded');
         state.settings.hasKey = Boolean(hasKey);
         state.settings.hasSearchKey = Boolean(hasSearchKey);
         updateEmptyState();
         updateComposerState();
         await withTimeout(refreshWorkspacePath(), 4000, null);
         await withTimeout(refreshToolCatalog(), 4000, null);
+        initDiagStep('tools-loaded');
         await withTimeout(loadChats(), 6000, null);
+        initDiagStep('chats-loaded');
         state.newChatDraft = loadNewChatDraft();
         ensureReasoningSupported();
         if (state.settings.agentEnabled) {
           // On launch, due jobs are coalesced to one catch-up run per job.
           await withTimeout(prepareAgenticMode({ catchUp: true }), 6000, null);
         }
+        initDiagStep('agent-prepared');
         await consumePendingNotification();
         renderAll({ anchor: 'bottom' });
         initCompleted = true;
+        initDiagStep('init-complete');
         autoGrow();
         queueAutoCompaction(activeChat());
         if (bridge) {
@@ -9911,7 +10012,128 @@
       };
       window.__isochatReleaseCronLease = releaseCronLease;
 
-      init();
+      // Read-only diagnostic snapshot written to Documents by the iOS app.
+      window.__isochatStorageDiagnostics = async function () {
+        const result = {
+          origin: location.origin,
+          localStorage: {},
+          indexedDB: {},
+          state: {
+            chatCount: Array.isArray(state.chats) ? state.chats.length : 0,
+            agentEnabled: Boolean(state.settings.agentEnabled),
+            hasKey: Boolean(state.settings.hasKey),
+            hasSearchKey: Boolean(state.settings.hasSearchKey),
+            cronJobCount: Array.isArray(state.cronJobs) ? state.cronJobs.length : 0,
+            initCompleted,
+            workspacePath: state.workspacePath,
+            toolDefinitionCount: Array.isArray(state.toolDefinitions) ? state.toolDefinitions.length : 0,
+          },
+          initDiag: window.__isochatInitDiag,
+        };
+        try {
+          result.localStorage = {
+            keys: Object.keys(localStorage).sort().map((key) => ({
+              key,
+              chars: (localStorage.getItem(key) || '').length,
+            })),
+          };
+        } catch (error) {
+          result.localStorage = { error: String(error) };
+        }
+        try {
+          result.localStorage.settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
+          const jobs = JSON.parse(localStorage.getItem(CRON_JOBS_KEY) || '[]');
+          result.localStorage.cronJobs = Array.isArray(jobs)
+            ? jobs.map((job) => ({
+                id: job && job.id,
+                name: job && job.name,
+                enabled: job && job.enabled,
+                oneShot: job && job.oneShot,
+                nextRunAt: job && job.nextRunAt,
+              }))
+            : [];
+        } catch (error) {
+          result.localStorage.parseError = String(error);
+        }
+        result.indexedDB = await new Promise((resolve) => {
+          const info = { supported: typeof indexedDB !== 'undefined' };
+          if (!info.supported) {
+            resolve(info);
+            return;
+          }
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            resolve(info);
+          };
+          setTimeout(() => {
+            info.timeout = true;
+            finish();
+          }, 2500);
+          try {
+            if (typeof indexedDB.databases === 'function') {
+              indexedDB.databases().then((databases) => {
+                info.databases = databases;
+              }).catch((error) => {
+                info.databasesError = String(error);
+              });
+            }
+            const request = indexedDB.open(DB_NAME);
+            request.onerror = () => {
+              info.openError = request.error ? `${request.error.name}: ${request.error.message}` : 'unknown';
+              finish();
+            };
+            request.onblocked = () => { info.blocked = true; };
+            request.onupgradeneeded = () => { info.upgraded = true; };
+            request.onsuccess = () => {
+              const database = request.result;
+              info.version = database.version;
+              info.stores = Array.from(database.objectStoreNames);
+              if (!database.objectStoreNames.contains(STORE)) {
+                database.close();
+                finish();
+                return;
+              }
+              try {
+                const tx = database.transaction(STORE, 'readonly');
+                const countRequest = tx.objectStore(STORE).count();
+                const getAllRequest = tx.objectStore(STORE).getAll();
+                tx.oncomplete = () => {
+                  info.chatCount = countRequest.result;
+                  const chats = Array.isArray(getAllRequest.result) ? getAllRequest.result : [];
+                  info.kinds = chats.reduce((counts, chat) => {
+                    const kind = (chat && chat.kind) || 'normal';
+                    counts[kind] = (counts[kind] || 0) + 1;
+                    return counts;
+                  }, {});
+                  database.close();
+                  finish();
+                };
+                const fail = () => {
+                  info.transactionError = tx.error ? `${tx.error.name}: ${tx.error.message}` : 'unknown';
+                  database.close();
+                  finish();
+                };
+                tx.onerror = fail;
+                tx.onabort = fail;
+              } catch (error) {
+                info.transactionError = String(error);
+                database.close();
+                finish();
+              }
+            };
+          } catch (error) {
+            info.openException = String(error);
+            finish();
+          }
+        });
+        return result;
+      };
+
+      init().catch((error) => {
+        initDiagError(error, 'init');
+      });
     })();
   </script>
 </body>
