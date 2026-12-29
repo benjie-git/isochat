@@ -2,12 +2,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const zlib = require('node:zlib');
 const {
   isPrivateIPv4,
   isPrivateIPv6,
   isPrivateAddress,
   assertSafeUrl,
   readResponseText,
+  parseRetryAfterMs,
 } = require('../lib/safe-url');
 
 test('isPrivateIPv4 and isPrivateIPv6 classify private, loopback, metadata, and public IPs', () => {
@@ -52,4 +54,25 @@ test('readResponseText enforces maxBytes and reports truncation', async () => {
   const result = await readResponseText(res, 8);
   assert.equal(result.text, 'hello wo');
   assert.equal(result.truncated, true);
+});
+
+test('readResponseText decompresses gzip responses and caps decoded bytes', async () => {
+  const compressed = zlib.gzipSync(Buffer.from('hello gzip world'));
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(compressed));
+      controller.close();
+    },
+  });
+  const res = { headers: new Headers({ 'content-encoding': 'gzip' }), body: stream };
+  const result = await readResponseText(res, 6);
+  assert.equal(result.text, 'hello ');
+  assert.equal(result.truncated, true);
+});
+
+test('parseRetryAfterMs parses seconds and rejects missing values', () => {
+  assert.equal(parseRetryAfterMs('2'), 2000);
+  assert.equal(parseRetryAfterMs('0'), 0);
+  assert.equal(parseRetryAfterMs(''), null);
+  assert.equal(parseRetryAfterMs('not-a-date'), null);
 });

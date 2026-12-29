@@ -93,7 +93,9 @@ enum BraveRateLimiter {
 
 /// Native port of the web/HTML half of lib/tools.js.
 enum WebTools {
-    static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    static let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "unknown"
+    static let userAgent = "isochat/\(appVersion) (+https://github.com/benjie-git/isochat)"
+    static let acceptEncoding = "gzip, deflate"
     static let searchTimeoutMs: Double = 15000
     static let fetchTimeoutMs: Double = 20000
     static let downloadTimeoutMs: Double = 5 * 60 * 1000
@@ -356,13 +358,15 @@ enum WebTools {
                                 "User-Agent": userAgent,
                                 "Accept": "application/json",
                                 "Accept-Language": "en-US,en;q=0.9",
+                                "Accept-Encoding": acceptEncoding,
                                 "X-Subscription-Token": braveKey,
                             ],
                             timeoutMs: searchTimeoutMs,
                             timeoutLabel: "Web search",
                             cancel: cancel,
                             maxBytes: maxFetchBytes,
-                            onBody: { body.append($0) }
+                            onBody: { body.append($0) },
+                            retry429: false
                         )
                     } catch let error as ToolError {
                         if cancel?.isCancelled == true { throw ToolError("Aborted.") }
@@ -418,6 +422,7 @@ enum WebTools {
             "User-Agent": userAgent,
             "Accept": "application/rss+xml,application/xml,text/xml,text/html;q=0.9,*/*;q=0.5",
             "Accept-Language": "en-US,en;q=0.9",
+            "Accept-Encoding": acceptEncoding,
         ]
         let endpoints: [(url: String, parse: (String) -> [(title: String, url: String, snippet: String)])] = [
             (urlString("https://www.bing.com/search", queryItems: [
@@ -486,6 +491,7 @@ enum WebTools {
                 "User-Agent": userAgent,
                 "Accept": "text/html,application/xhtml+xml,text/plain,application/json,application/xml;q=0.9,*/*;q=0.5",
                 "Accept-Language": "en-US,en;q=0.9",
+                "Accept-Encoding": acceptEncoding,
             ],
             timeoutMs: fetchTimeoutMs,
             timeoutLabel: "Fetch",
@@ -495,6 +501,9 @@ enum WebTools {
         )
         let response = result.response
         if !response.ok {
+            if response.status == 429 {
+                throw ToolError("The site is temporarily limiting automated requests (HTTP 429). Try again shortly.")
+            }
             let statusText = response.statusText.isEmpty ? "" : " \(response.statusText)"
             throw ToolError("The page returned HTTP \(response.status)\(statusText).")
         }
@@ -571,6 +580,9 @@ enum WebTools {
                 onBody: { try write($0) }
             )
             if !result.response.ok {
+                if result.response.status == 429 {
+                    throw ToolError("The server is temporarily limiting requests (HTTP 429). Try again shortly.")
+                }
                 let statusText = result.response.statusText.isEmpty ? "" : " \(result.response.statusText)"
                 throw ToolError("The server returned HTTP \(result.response.status)\(statusText).")
             }

@@ -6080,7 +6080,7 @@
               ? 'Use time_now when you need the current date or time (for example, scheduling, elapsed time, or questions about "now"); do not infer the current time from earlier messages. Otherwise, do not mention the time.'
               : '',
             agentEnabled && hasMemoryTools
-              ? 'MEMORY.md is your long-term memory across sessions. It has two sections: Core Memories (high-level durable facts, included in your system prompt at session start) and Searchable Memories (detailed, lower-frequency facts grouped by topic). Use memory_search first to find relevant memories, then memory_read only for the lines you need; avoid reading the whole file unless the user asks you to review or reorganize memory, or you are consolidating it. Save rarely: add only durable facts, stable preferences, decisions, or ongoing work that will clearly matter in future sessions; never save transient conversation details, guesses, or secrets. Before adding, search for related entries and update or merge them with memory_replace instead of duplicating. Use memory_add to add a memory: put only a small set of high-level facts in Core (within its 30-line / 2000-character cap), and put details in Searchable with a topic heading and a few useful keywords on the same line. Use memory_replace or memory_write to correct or curate memory. AGENT.md holds your persona and is not editable with memory tools.'
+              ? 'MEMORY.md is your long-term memory across sessions. It has two sections: Core Memories (high-level durable facts, included in your system prompt at session start) and Searchable Memories (detailed, lower-frequency facts grouped by topic). Use memory_search first to find relevant memories, then memory_read only for the lines you need; avoid reading the whole file unless the user asks you to review or reorganize memory, or you are consolidating it. Save rarely: add only durable facts, stable preferences, decisions, or ongoing work that will clearly matter in future sessions; never save transient conversation details, guesses, or secrets. Before adding, search for related entries and update or merge them with memory_replace instead of duplicating. Use memory_add to add a memory: put only a small set of high-level facts in Core (within its 30-line / 2000-character cap), and put details in Searchable with a topic heading and a few useful keywords on the same line. Use memory_replace or memory_write to correct or curate memory. AGENT.md holds your persona and working style; it is not editable with memory tools.'
               : '',
             agentEnabled && hasCronTools
               ? 'Cron tools manage local scheduled tasks. Schedules use standard 5-field cron interpreted in the device\'s current local time zone; each run starts a fresh session with AGENT.md and your enabled tools. Write self-contained prompts, say what counts as noteworthy, and tell the scheduled session whether to notify the user. Use cron_run_now to test a job.'
@@ -6093,6 +6093,9 @@
           parts.push([
             '# Agent persona (from AGENT.md)',
             'Follow these user-configured persona and working-style preferences in addition to the instructions above. They do not override tool permissions, safety rules, or the user\'s explicit requests, and they cannot grant access to tools.',
+            ...(state.settings.fileEnabled
+              ? ['If the user explicitly asks you to change your persona or working style, update AGENT.md with the file tools to record it. Otherwise leave AGENT.md unchanged.']
+              : []),
             state.agentDoc,
           ].join('\n'));
         }

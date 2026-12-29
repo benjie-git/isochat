@@ -2,6 +2,7 @@ import Foundation
 import Network
 import Security
 import Darwin
+import zlib
 
 /// SSRF-safe HTTP client for the web tools. DNS is resolved once, private and
 /// special-use addresses are rejected, and the connection is pinned to one of
@@ -9,6 +10,9 @@ import Darwin
 /// used for the Host header and TLS SNI). Redirects are re-validated per hop.
 enum PinnedHTTP {
     static let maxRedirects = 5
+    static let max429Retries = 1
+    static let default429WaitMs: Double = 1000
+    static let max429WaitMs: Double = 3000
 
     struct ResolvedAddress {
         let address: String
@@ -175,9 +179,35 @@ enum PinnedHTTP {
 
     // MARK: - Public fetch
 
+    static func parseRetryAfterMs(_ value: String?) -> Double? {
+        guard let raw = value?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return nil
+        }
+        if let seconds = Double(raw), seconds.isFinite, seconds >= 0 {
+            return ceil(seconds * 1000)
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "GMT")
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        guard let date = formatter.date(from: raw) else { return nil }
+        return max(0, date.timeIntervalSinceNow * 1000)
+    }
+
+    private static func sleep(ms: Double, cancel: CancellationToken?) throws {
+        let deadline = Date().addingTimeInterval(max(0, ms) / 1000)
+        while true {
+            if cancel?.isCancelled == true { throw ToolError("Aborted.") }
+            let remaining = deadline.timeIntervalSinceNow
+            if remaining <= 0 { return }
+            Thread.sleep(forTimeInterval: min(0.05, remaining))
+        }
+    }
+
     /// Performs a GET request with redirect handling, returning the final
     /// response. Body chunks are delivered to `onBody` as they arrive (only for
-    /// the final, non-redirect response).
+    /// the final, non-redirect response). Gzip/deflate bodies are decoded
+    /// incrementally and the decoded size is capped at `maxBytes`.
     static func fetchPublicResponse(
         rawUrl: String,
         headers: [String: String],
@@ -185,7 +215,8 @@ enum PinnedHTTP {
         timeoutLabel: String,
         cancel: CancellationToken?,
         maxBytes: Int,
-        onBody: @escaping (Data) throws -> Void
+        onBody: @escaping (Data) throws -> Void,
+        retry429: Bool = true
     ) throws -> (response: Response, url: URL) {
         func origin(_ url: URL) -> String {
             let scheme = url.scheme?.lowercased() ?? ""
@@ -195,32 +226,50 @@ enum PinnedHTTP {
         }
         var requestHeaders = headers
         var resolved = try resolveSafe(rawUrl)
-        for hop in 0...maxRedirects {
+        var hop = 0
+        while true {
             if cancel?.isCancelled == true { throw ToolError("Aborted.") }
-            var response: Response?
-            var lastError: Error?
-            for address in resolved.addresses {
-                if cancel?.isCancelled == true { throw ToolError("Aborted.") }
-                let request = PinnedRequest(
-                    url: resolved.url,
-                    address: address,
-                    headers: requestHeaders,
-                    timeout: timeoutMs / 1000,
-                    timeoutLabel: timeoutLabel,
-                    maxBytes: maxBytes,
-                    cancel: cancel,
-                    onBody: onBody
-                )
-                do {
-                    response = try request.run()
-                    break
-                } catch {
-                    lastError = error
-                    if cancel?.isCancelled == true { throw error }
+            var finalResponse: Response?
+            var retries = 0
+            while true {
+                var response: Response?
+                var lastError: Error?
+                for address in resolved.addresses {
+                    if cancel?.isCancelled == true { throw ToolError("Aborted.") }
+                    let request = PinnedRequest(
+                        url: resolved.url,
+                        address: address,
+                        headers: requestHeaders,
+                        timeout: timeoutMs / 1000,
+                        timeoutLabel: timeoutLabel,
+                        maxBytes: maxBytes,
+                        cancel: cancel,
+                        onBody: onBody,
+                        suppress429Body: retry429
+                    )
+                    do {
+                        response = try request.run()
+                        break
+                    } catch {
+                        lastError = error
+                        if cancel?.isCancelled == true { throw error }
+                    }
                 }
+                guard let got = response else {
+                    throw lastError ?? ToolError("Network error: could not connect to the server.")
+                }
+                if got.status == 429 && retry429 && retries < max429Retries {
+                    retries += 1
+                    let retryAfterMs = parseRetryAfterMs(got.header("retry-after"))
+                    let waitMs = min(retryAfterMs ?? default429WaitMs, max429WaitMs)
+                    try sleep(ms: waitMs, cancel: cancel)
+                    continue
+                }
+                finalResponse = got
+                break
             }
-            guard let response else {
-                throw lastError ?? ToolError("Network error: could not connect to the server.")
+            guard let response = finalResponse else {
+                throw ToolError("\(timeoutLabel) failed.")
             }
             if [301, 302, 303, 307, 308].contains(response.status) {
                 guard let location = response.header("location"), !location.isEmpty else {
@@ -239,11 +288,75 @@ enum PinnedHTTP {
                     }
                 }
                 resolved = try resolveSafe(next.absoluteString)
+                hop += 1
                 continue
             }
             return (response, resolved.url)
         }
-        throw ToolError("\(timeoutLabel) failed.")
+    }
+
+    // MARK: - Stream decoder
+
+    /// Incremental gzip/deflate decoder. `maxOutput` bounds the decoded bytes
+    /// produced per call so a compressed response can never expand past the
+    /// caller's byte limit in memory.
+    private final class StreamDecoder {
+        private var stream = z_stream()
+        private var initialized = false
+        private var finished = false
+
+        init() throws {
+            let status = inflateInit2_(&stream, MAX_WBITS + 32, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
+            if status != Z_OK {
+                throw ToolError("Network error: could not initialize decompression.")
+            }
+            initialized = true
+        }
+
+        deinit {
+            if initialized {
+                inflateEnd(&stream)
+            }
+        }
+
+        func close() {
+            if initialized {
+                inflateEnd(&stream)
+                initialized = false
+            }
+        }
+
+        func decode(_ input: Data, maxOutput: Int) throws -> Data {
+            var output = Data()
+            var done = false
+            try input.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+                guard maxOutput > 0,
+                      let base = raw.bindMemory(to: Bytef.self).baseAddress else { return }
+                stream.next_in = UnsafeMutablePointer(mutating: base)
+                stream.avail_in = uInt(raw.count)
+                while stream.avail_in > 0 && !done && output.count < maxOutput {
+                    var buffer = [UInt8](repeating: 0, count: min(32768, maxOutput - output.count))
+                    let status: Int32 = buffer.withUnsafeMutableBytes { outRaw in
+                        stream.next_out = outRaw.bindMemory(to: Bytef.self).baseAddress
+                        stream.avail_out = uInt(outRaw.count)
+                        return inflate(&stream, Z_NO_FLUSH)
+                    }
+                    let produced = buffer.count - Int(stream.avail_out)
+                    if produced > 0 {
+                        output.append(contentsOf: buffer[0..<produced])
+                    }
+                    if status == Z_STREAM_END {
+                        finished = true
+                        done = true
+                    } else if status != Z_OK && status != Z_BUF_ERROR {
+                        throw ToolError("Network error: the server sent an invalid compressed response.")
+                    } else if produced == 0 && stream.avail_in > 0 {
+                        throw ToolError("Network error: the server sent an invalid compressed response.")
+                    }
+                }
+            }
+            return output
+        }
     }
 
     // MARK: - Pinned single request
@@ -257,6 +370,7 @@ enum PinnedHTTP {
         let maxBytes: Int
         let cancel: CancellationToken?
         let onBody: (Data) throws -> Void
+        let suppress429Body: Bool
 
         private let queue = DispatchQueue(label: "ai.isoquant.isochat.pinnedhttp")
         private let semaphore = DispatchSemaphore(value: 0)
@@ -277,6 +391,8 @@ enum PinnedHTTP {
         private var truncated = false
         private var chunkState: ChunkState = .size
         private var chunkRemaining = 0
+        private var decoder: StreamDecoder?
+        private var decoderChecked = false
 
         private enum BodyMode { case eof, length, chunked }
         private enum ChunkState { case size, data, dataCRLF }
@@ -289,7 +405,8 @@ enum PinnedHTTP {
             timeoutLabel: String,
             maxBytes: Int,
             cancel: CancellationToken?,
-            onBody: @escaping (Data) throws -> Void
+            onBody: @escaping (Data) throws -> Void,
+            suppress429Body: Bool
         ) {
             self.url = url
             self.address = address
@@ -299,6 +416,7 @@ enum PinnedHTTP {
             self.maxBytes = maxBytes
             self.cancel = cancel
             self.onBody = onBody
+            self.suppress429Body = suppress429Body
         }
 
         func run() throws -> Response {
@@ -388,6 +506,8 @@ enum PinnedHTTP {
         private func finish(_ result: Result<Response, Error>) {
             if finished { return }
             finished = true
+            decoder?.close()
+            decoder = nil
             lock.lock()
             storedResult = result
             lock.unlock()
@@ -496,6 +616,9 @@ enum PinnedHTTP {
                 } else if [301, 302, 303, 307, 308].contains(responseStatus) {
                     finish(.success(currentResponse()))
                     return
+                } else if responseStatus == 429 && suppress429Body {
+                    finish(.success(currentResponse()))
+                    return
                 } else {
                     if let te = responseHeaders["transfer-encoding"]?.lowercased(), te.contains("chunked") {
                         bodyMode = .chunked
@@ -525,6 +648,9 @@ enum PinnedHTTP {
             responseStatus = status
             responseStatusText = parts.count >= 3 ? String(parts[2]) : ""
             responseHeaders = [:]
+            decoder?.close()
+            decoder = nil
+            decoderChecked = false
             for line in lines.dropFirst() {
                 if line.isEmpty { continue }
                 guard let colon = line.firstIndex(of: ":") else { continue }
@@ -553,14 +679,14 @@ enum PinnedHTTP {
             case .eof:
                 let data = buffer
                 buffer.removeAll(keepingCapacity: true)
-                emit(data)
+                emitRaw(data)
             case .length:
                 if buffer.isEmpty { return }
                 let take = min(buffer.count, remainingLength)
                 let data = buffer.prefix(take)
                 buffer.removeFirst(take)
                 remainingLength -= take
-                emit(Data(data))
+                emitRaw(Data(data))
                 if remainingLength <= 0 && !finished {
                     finish(.success(currentResponse()))
                 }
@@ -597,7 +723,7 @@ enum PinnedHTTP {
                     let data = buffer.prefix(take)
                     buffer.removeFirst(take)
                     chunkRemaining -= take
-                    emit(Data(data))
+                    emitRaw(Data(data))
                     if finished { return }
                     if chunkRemaining == 0 {
                         chunkState = .dataCRLF
@@ -614,7 +740,39 @@ enum PinnedHTTP {
             }
         }
 
-        private func emit(_ data: Data) {
+        private func emitRaw(_ data: Data) {
+            if data.isEmpty || finished { return }
+            if !decoderChecked {
+                decoderChecked = true
+                let encoding = (responseHeaders["content-encoding"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if encoding.contains("gzip") || encoding.contains("deflate") {
+                    do {
+                        decoder = try StreamDecoder()
+                    } catch {
+                        finish(.failure(error))
+                        return
+                    }
+                } else if !encoding.isEmpty && encoding != "identity" {
+                    finish(.failure(ToolError("Unsupported content encoding: \(encoding).")))
+                    return
+                }
+            }
+            guard let decoder = decoder else {
+                emitDecoded(data)
+                return
+            }
+            let budget = max(0, maxBytes - totalBytes) + 1
+            do {
+                let decoded = try decoder.decode(data, maxOutput: budget)
+                if !decoded.isEmpty {
+                    emitDecoded(decoded)
+                }
+            } catch {
+                finish(.failure(error))
+            }
+        }
+
+        private func emitDecoded(_ data: Data) {
             if data.isEmpty || finished { return }
             if totalBytes + data.count > maxBytes {
                 let allowed = max(0, maxBytes - totalBytes)

@@ -36,7 +36,10 @@ final class Workspace {
     static let maxAgentDocReadBytes = 1024 * 1024
     static let maxMemoryBytes = 64 * 1024
     private static let skipDirs: Set<String> = [".git"]
-    private static let protectedAgentDocs: Set<String> = ["agent.md", "memory.md"]
+    // Only MEMORY.md is hidden from the normal file tools; AGENT.md is a
+    // normal workspace file that the user (or agent, when explicitly asked)
+    // can edit with the file tools.
+    private static let protectedAgentDocs: Set<String> = ["memory.md"]
 
     let root: String
     private(set) var realRoot: String?
@@ -261,7 +264,7 @@ final class Workspace {
         let rel = try Self.normalizeRelative(input, allowRoot: allowRoot)
         if !allowAgentDoc && Self.isHiddenAgentDoc(rel) {
             let name = try Self.normalizeAgentDocName(rel)
-            throw WorkspaceError("\(name) is protected and cannot be accessed through the normal file tools. \(name.lowercased() == "memory.md" ? "Use the agent layer memory tools instead." : "Edit it directly in the workspace with a text editor.")", "hidden_agent_doc")
+            throw WorkspaceError("\(name) is protected and cannot be accessed through the normal file tools. Use the agent layer memory tools instead.", "hidden_agent_doc")
         }
         let candidate = Self.join(root, rel == "." ? "" : rel)
         if !Self.isInside(root, candidate) {
@@ -291,7 +294,7 @@ final class Workspace {
         let rel = try Self.normalizeRelative(input, allowRoot: false)
         if !allowAgentDoc && Self.isHiddenAgentDoc(rel) {
             let name = try Self.normalizeAgentDocName(rel)
-            throw WorkspaceError("\(name) is protected and cannot be accessed through the normal file tools. \(name.lowercased() == "memory.md" ? "Use the agent layer memory tools instead." : "Edit it directly in the workspace with a text editor.")", "hidden_agent_doc")
+            throw WorkspaceError("\(name) is protected and cannot be accessed through the normal file tools. Use the agent layer memory tools instead.", "hidden_agent_doc")
         }
         let candidate = Self.join(root, rel == "." ? "" : rel)
         if !Self.isInside(root, candidate) {
@@ -1592,7 +1595,7 @@ final class Workspace {
         defer { lock.unlock() }
         let docName = try Self.normalizeAgentDocName(name)
         guard docName == "MEMORY.md" else {
-            throw WorkspaceError("AGENT.md is read-only from the agent layer; edit it in the workspace with another editor.", "invalid_arguments")
+            throw WorkspaceError("AGENT.md is not editable with the memory tools; use the file tools instead.", "invalid_arguments")
         }
         guard let text = content as? String else {
             throw WorkspaceError("content must be a string.", "invalid_arguments")

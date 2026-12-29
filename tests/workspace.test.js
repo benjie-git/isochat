@@ -706,7 +706,7 @@ test('streaming readFile omits continuation note when ending exactly at EOF', as
   }
 });
 
-test('agent documents are listed but protected from file tools', async () => {
+test('MEMORY.md is protected from file tools while AGENT.md is editable', async () => {
   const { base, root, ws } = makeWorkspace();
   try {
     await ws.init();
@@ -721,16 +721,21 @@ test('agent documents are listed but protected from file tools', async () => {
     const written = await ws.writeAgentDoc('MEMORY.md', '# Memory\n\n- Fact\n');
     assert.equal(written.name, 'MEMORY.md');
     assert.equal((await ws.readAgentDoc('MEMORY.md')).content, '# Memory\n\n- Fact\n');
-    await assert.rejects(() => ws.writeAgentDoc('AGENT.md', 'changed'), /read-only/);
+    await assert.rejects(() => ws.writeAgentDoc('AGENT.md', 'changed'), /not editable with the memory tools/);
     await assert.rejects(() => ws.readAgentDoc('../AGENT.md'), /Only AGENT\.md and MEMORY\.md/);
 
     const listed = await ws.listFiles({ path: '', depth: 2 });
     assert.match(listed, /AGENT\.md/);
     assert.match(listed, /MEMORY\.md/);
+    assert.match(await ws.searchFiles({ pattern: 'persona', path: '' }), /AGENT\.md/);
     assert.doesNotMatch(await ws.searchFiles({ pattern: 'Fact', path: '' }), /MEMORY\.md/);
+    assert.match(await ws.readFile({ path: 'agent.md' }), /persona/);
+    await ws.writeFile({ path: 'AGENT.md', content: '<!-- updated persona -->\n' });
+    assert.equal((await ws.readAgentDoc('AGENT.md')).content, '<!-- updated persona -->\n');
+
     await assert.rejects(() => ws.readFile({ path: 'MEMORY.md' }), /protected and cannot be accessed/);
-    await assert.rejects(() => ws.readFile({ path: 'agent.md' }), /protected and cannot be accessed/);
-    await assert.rejects(() => ws.writeFile({ path: 'AGENT.md', content: 'x' }), /protected and cannot be accessed/);
+    await assert.rejects(() => ws.readFile({ path: 'memory.md' }), /protected and cannot be accessed/);
+    await assert.rejects(() => ws.writeFile({ path: 'MEMORY.md', content: 'x' }), /protected and cannot be accessed/);
     await assert.rejects(() => ws.moveFile({ source: 'MEMORY.md', destination: 'copy.md' }), /protected and cannot be accessed/);
     await assert.rejects(() => ws.readAgentDoc('MEMORY.md.d'), /Only AGENT\.md and MEMORY\.md/);
   } finally {

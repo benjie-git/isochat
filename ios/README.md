@@ -75,9 +75,9 @@ DESTINATION='generic/platform=iOS' bash ios/scripts/build.sh   # device compile 
   section-aware windows), recurring and one-off `cron_*` schedule tools (one-off jobs are removed after they run, and jobs with no future occurrence are deleted), a built-in cron engine,
   `notify_user` in scheduled sessions, and quiet threshold-based background
   memory consolidation after memory writes (hidden maintenance session using
-  only memory tools, with a one-generation local backup). `AGENT.md` and `MEMORY.md` are hidden
-  from the regular file tools; agent docs are read/written atomically through
-  the workspace sandbox. On iOS the scheduler runs only while the app is active
+  only memory tools, with a one-generation local backup). `MEMORY.md` is hidden
+  from the regular file tools; `AGENT.md` is editable with the file tools, and
+  agent docs are read/written atomically through the workspace sandbox. On iOS the scheduler runs only while the app is active
   (iOS suspends background apps); missed jobs run at most once on launch/resume.
   Scheduled sessions are read-only in the UI, with composer input, skills,
   attachments, paste/drop, retry, continue, and rewind disabled.

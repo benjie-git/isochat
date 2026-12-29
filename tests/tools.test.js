@@ -251,6 +251,42 @@ test('web_download saves arbitrary content, follows safe redirects, and enforces
   }
 });
 
+test('web_fetch retries one 429 after Retry-After and reports persistent throttling', async () => {
+  const originalLookup = dns.lookup;
+  const originalFetch = global.fetch;
+  let calls = 0;
+  dns.lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+  global.fetch = async () => {
+    calls += 1;
+    if (calls === 1) {
+      return new Response('slow down', { status: 429, headers: { 'retry-after': '0' } });
+    }
+    return new Response('<title>OK</title><body>Hello again</body>', {
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+    });
+  };
+  try {
+    const result = await executeTool('web_fetch', { url: 'https://example.com/page' }, { workspace: null });
+    assert.equal(result.ok, true, result.error);
+    assert.match(result.content, /Hello again/);
+    assert.equal(calls, 2);
+
+    calls = 0;
+    global.fetch = async () => {
+      calls += 1;
+      return new Response('slow down', { status: 429, headers: { 'retry-after': '0' } });
+    };
+    const throttled = await executeTool('web_fetch', { url: 'https://example.com/again' }, { workspace: null });
+    assert.equal(throttled.ok, false);
+    assert.match(throttled.error, /temporarily limiting automated requests/i);
+    assert.equal(calls, 2);
+  } finally {
+    dns.lookup = originalLookup;
+    global.fetch = originalFetch;
+  }
+});
+
 test('private and local addresses are blocked for web_fetch', async () => {
   const blocked = [
     'http://localhost/',
