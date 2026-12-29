@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="g" x1="115" y1="20" x2="928" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff7a48"/>
+      <stop offset="0.55" stop-color="#ff5a2f"/>
+      <stop offset="1" stop-color="#e8431c"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="512" y1="0" x2="512" y2="560" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Full-bleed square: iOS applies the rounded-corner mask itself. -->
+  <rect width="1024" height="1024" fill="url(#g)"/>
+  <rect width="1024" height="1024" fill="url(#shine)"/>
+  <g transform="translate(-100.5 -100.5) scale(1.1963)">
+    <g fill="none" stroke="#fffaf5" stroke-width="42" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M512 286 698 392v216L512 714 326 608V392Z" fill="#fffaf5" fill-opacity="0.14"/>
+      <path d="M326 392 512 498l186-106M512 498v216"/>
+    </g>
+    <circle cx="712" cy="300" r="48" fill="#1c1d19"/>
+    <circle cx="712" cy="300" r="19" fill="#ff8a5f"/>
+  </g>
+</svg>
