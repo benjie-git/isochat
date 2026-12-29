@@ -59,37 +59,6 @@ DESTINATION='generic/platform=iOS' bash ios/scripts/build.sh   # device compile 
 
 `Resources/Web/` and `isochat.xcodeproj/` are generated and git-ignored.
 
-## Over-the-air (OTA) download directory
-
-`bash ios/scripts/build-ota.sh` builds a signed Release archive, exports an
-IPA, checks the signature and manifest metadata, and assembles
-`dist/isochat-ios-ota/` with:
-
-- `index.html` — install page (open in Safari on iOS)
-- `manifest.plist` — OTA manifest pointing at
-  `https://ota.example.com/isochat/isochat.ipa`
-- `isochat.ipa` — signed app package
-- `icon.png` — app icon shown on the install page
-
-Copy the contents of `dist/isochat-ios-ota/` to
-`https://ota.example.com/isochat/`. Signing requires Xcode's Developer
-account/keychain (run this outside the agent sandbox if needed). The script
-unlocks the login keychain and updates its partition list via `security`
-(passwords are read from stdin):
-
-```bash
-bash ios/scripts/build-ota.sh
-# Optional export methods:
-# METHOD=debugging   (development profile; run from Xcode/registered devices)
-# METHOD=release-testing (ad-hoc; default)
-# METHOD=enterprise  (in-house distribution)
-```
-
-The install page's source files live in `ios/ota/`. If you bump the app
-version, update `ios/ota/manifest.plist` and `ios/ota/index.html`; the build
-script refuses to assemble the directory if their bundle id/version does not
-match the built app.
-
 ## What works
 
 - All bridge methods used by the renderer: `chat`, `getKey`/`setKey`,
@@ -129,16 +98,6 @@ match the built app.
 
 ## Known gaps / next steps
 
-- 16 base tools plus 11 agent tools (when Agentic Mode is enabled). `file_check_syntax` runs the shared `lib/syntax.js`
-  parsers in a lazily created Web Worker, bundled by `sync-web.mjs` into
-  `Resources/Web/syntax-worker.js`; the renderer reads workspace text through
-  the sandboxed `syntax:read-file` bridge method and posts it to the worker.
-- No Simulator UI run has been verified in the headless build environment
-  (CoreSimulator services were unavailable); host-side Swift harnesses verified
-  workspace, PinnedHTTP (including pinned HTTPS), WebTools and ChatClient SSE
-  behaviour. Next: run `ios/scripts/run-sim.sh` on a Mac with Simulator access
-  and exercise chat streaming, attachments, QuickLook, Files browser, rotation
-  and hardware keyboard.
 - Update checks return a short "handled by the App Store" result; the update
   button is hidden on iOS.
 - DOCX output uses stored (uncompressed) ZIP entries; input supports stored and
