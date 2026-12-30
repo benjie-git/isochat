@@ -131,6 +131,7 @@ test('traversal, absolute paths, and malformed paths never touch outside files',
         ['outside_workspace', 'invalid_path'],
       );
       await assertBlocked(fx.ws.listFiles({ path: bad }), ['outside_workspace', 'invalid_path']);
+      await assertBlocked(fx.ws.globFiles({ pattern: '*', path: bad }), ['outside_workspace', 'invalid_path']);
       await assertBlocked(
         fx.ws.searchFiles({ pattern: 'TOP-SECRET', path: bad }),
         ['outside_workspace', 'invalid_path'],
@@ -171,6 +172,7 @@ test('non-string and empty paths are rejected without touching the filesystem', 
         // list/search default an omitted path to the workspace root, but
         // reject other non-string values.
         await assertBlocked(fx.ws.listFiles({ path: bad }), 'invalid_arguments');
+        await assertBlocked(fx.ws.globFiles({ pattern: '*', path: bad }), 'invalid_arguments');
         await assertBlocked(fx.ws.searchFiles({ pattern: 'x', path: bad }), 'invalid_arguments');
       }
     }
@@ -184,8 +186,9 @@ test('non-string and empty paths are rejected without touching the filesystem', 
       await assertBlocked(fx.ws.moveFile({ source: empty, destination: 'moved.txt' }), 'invalid_arguments');
       await assertBlocked(fx.ws.moveFile({ source: 'real/note.txt', destination: empty }), 'invalid_arguments');
     }
-    // Empty path is allowed for list/search and means the workspace root.
+    // Empty path is allowed for list/glob/search and means the workspace root.
     assert.match(await fx.ws.listFiles({ path: '' }), /real\//);
+    assert.equal(await fx.ws.globFiles({ pattern: '**/*.txt', path: '' }), 'real/note.txt');
     assert.match(await fx.ws.searchFiles({ pattern: 'inside', path: '' }), /real\/note\.txt:1: inside note/);
     assert.deepEqual(snapshotTree(fx.outside), before);
   } finally {
@@ -233,6 +236,7 @@ test('symlink escapes and dangling symlinks are blocked for all file tools', asy
         'outside_workspace',
       );
       await assertBlocked(fx.ws.listFiles({ path: link }), 'outside_workspace');
+      await assertBlocked(fx.ws.globFiles({ pattern: '*', path: link }), 'outside_workspace');
       await assertBlocked(fx.ws.searchFiles({ pattern: 'SECRET', path: link }), 'outside_workspace');
     }
 
@@ -284,6 +288,8 @@ test('symlink escapes and dangling symlinks are blocked for all file tools', asy
     const searched = await fx.ws.searchFiles({ pattern: 'TOP-SECRET', path: '' });
     assert.match(searched, /No matches/);
     assertNoSecret(searched, 'search leaked outside content');
+    const globbed = await fx.ws.globFiles({ pattern: '**/*' });
+    assert.equal(globbed, 'real/note.txt');
 
     // Symlinks that stay inside the workspace are fine for reading/listing,
     // but writes through a symlink are always refused.
@@ -324,6 +330,7 @@ test('hard-linked files cannot be read, edited, or searched through', async (t) 
     const searched = await fx.ws.searchFiles({ pattern: 'TOP-SECRET', path: '' });
     assert.match(searched, /No matches/);
     assertNoSecret(searched, 'search leaked hard-linked outside content');
+    assert.equal(await fx.ws.globFiles({ pattern: '**/*' }), 'real/note.txt');
 
     // A write replaces the workspace directory entry atomically; the outside
     // file and its inode remain untouched.
@@ -384,6 +391,7 @@ test('tool dispatch enforces the same sandbox and permission gates', async () =>
       ['file_write', { path: '../outside/pwned.txt', content: 'PWNED' }],
       ['file_edit', { path: '../outside/secret.txt', old_string: 'TOP', new_string: 'PWNED' }],
       ['file_list', { path: '../outside' }],
+      ['file_glob', { pattern: '**/*', path: '../outside' }],
       ['file_search', { pattern: 'TOP', path: '../outside' }],
       ['file_info', { path: '../outside/secret.txt' }],
       ['file_info', { path: fx.outsideSecret }],

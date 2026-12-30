@@ -29,6 +29,7 @@ final class Workspace {
     static let maxSearchBytes = 40 * 1024 * 1024
     static let maxSearchResults = 200
     static let maxListEntries = 500
+    static let maxGlobResults = 500
     static let defaultReadLimit = 2000
     static let maxReadLimit = 5000
     static let maxDiffOutputChars = 200000
@@ -36,10 +37,15 @@ final class Workspace {
     static let maxAgentDocReadBytes = 1024 * 1024
     static let maxMemoryBytes = 64 * 1024
     private static let skipDirs: Set<String> = [".git"]
-    // Only MEMORY.md is hidden from the normal file tools; AGENT.md is a
-    // normal workspace file that the user (or agent, when explicitly asked)
-    // can edit with the file tools.
+    // MEMORY.md is hidden from content/search tools and writes; metadata tools
+    // (list, glob, info) can still see it. AGENT.md is a normal workspace file
+    // that the user (or agent, when explicitly asked) can edit with file tools.
     private static let protectedAgentDocs: Set<String> = ["memory.md"]
+    private static let agentMemoryAnnotation = "agent memory — managed via memory tools"
+
+    private static func agentMemoryEntry(_ rel: String) -> String {
+        "\(rel) (\(agentMemoryAnnotation))"
+    }
 
     let root: String
     private(set) var realRoot: String?
@@ -492,7 +498,7 @@ final class Workspace {
         lock.lock()
         defer { lock.unlock() }
         let raw = (input as? String) ?? ""
-        let resolved = try resolveExisting(raw.isEmpty ? "" : raw, allowRoot: true)
+        let resolved = try resolveExisting(raw.isEmpty ? "" : raw, allowRoot: true, allowAgentDoc: true)
         let attrs = try lstat(resolved.abs)
         if !isDirectory(attrs) {
             throw WorkspaceError("\(resolved.rel.isEmpty ? raw : resolved.rel) is not a directory.", "not_directory")
@@ -531,7 +537,6 @@ final class Workspace {
             }
             for name in sorted {
                 if truncated { return }
-                if dirRel.isEmpty && Self.isHiddenAgentDoc(name) { continue }
                 let childAbs = Self.join(dirAbs, name)
                 let childRel = dirRel.isEmpty ? name : dirRel + "/" + name
                 guard let attrs = try? lstat(childAbs) else { continue }
@@ -549,6 +554,8 @@ final class Workspace {
                     if level + 1 < maxDepth {
                         walk(childAbs, childRel, level + 1)
                     }
+                } else if dirRel.isEmpty && Self.isHiddenAgentDoc(name) {
+                    lines.append("\(indent)\(Self.agentMemoryEntry(name))")
                 } else {
                     lines.append("\(indent)\(name) (\(fileSize(attrs)) bytes)")
                 }
@@ -814,7 +821,7 @@ final class Workspace {
         lock.lock()
         defer { lock.unlock() }
         let raw = (path as? String) ?? ""
-        let resolved = try resolveExisting(raw.isEmpty ? "" : raw, allowRoot: true)
+        let resolved = try resolveExisting(raw.isEmpty ? "" : raw, allowRoot: true, allowAgentDoc: true)
         let rel = resolved.rel.isEmpty ? "." : resolved.rel
         let abs = resolved.abs
         let attrs: [FileAttributeKey: Any]
@@ -832,6 +839,10 @@ final class Workspace {
         }
         if linkCount(attrs) > 1 {
             throw WorkspaceError("\(rel) is a hard-linked file; hard links are not allowed in the workspace.", "outside_workspace")
+        }
+        if Self.isHiddenAgentDoc(rel) {
+            let size = fileSize(attrs)
+            return "\(rel): file, \(size) \(size == 1 ? "byte" : "bytes"), \(Self.agentMemoryAnnotation), modified \(modified)"
         }
         let data = try rawBytes(abs, label: rel, maxBytes: Self.maxTextBytes)
         let size = data.count
@@ -1060,6 +1071,66 @@ final class Workspace {
         ops.append(contentsOf: diffMiddleOps(aMid, bMid))
         for i in (a.count - suffix)..<a.count { ops.append(DiffOp(type: "=", text: a[i])) }
         return ops
+    }
+
+    func globFiles(pattern: Any?, path: Any? = nil) throws -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let rawPattern = pattern as? String,
+              !rawPattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw WorkspaceError("Glob pattern is required.", "invalid_arguments")
+        }
+        if rawPattern.count > 500 {
+            throw WorkspaceError("Glob pattern is too long.", "invalid_arguments")
+        }
+        guard let match = Self.makeGlobMatcher(rawPattern) else {
+            throw WorkspaceError("Invalid glob pattern.", "invalid_arguments")
+        }
+        let rawPath = (path as? String) ?? ""
+        let resolved = try resolveExisting(rawPath.isEmpty ? "" : rawPath, allowRoot: true, allowAgentDoc: true)
+        let rootAttrs = try lstat(resolved.abs)
+        var results: [String] = []
+        var truncated = false
+
+        func consider(_ fileRel: String) {
+            if truncated || !match(fileRel) { return }
+            results.append(fileRel)
+            if results.count >= Self.maxGlobResults { truncated = true }
+        }
+
+        func walk(_ dirAbs: String, _ dirRel: String) {
+            if truncated { return }
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: dirAbs) else { return }
+            for name in names.sorted() {
+                if truncated { return }
+                if name == ".DS_Store" || Self.isTempFileName(name) { continue }
+                let childAbs = Self.join(dirAbs, name)
+                let childRel = dirRel.isEmpty ? name : dirRel + "/" + name
+                guard let attrs = try? lstat(childAbs) else { continue }
+                if isSymlink(attrs) { continue }
+                if isDirectory(attrs) {
+                    if Self.skipDirs.contains(name) { continue }
+                    walk(childAbs, childRel)
+                } else if isRegular(attrs) {
+                    if linkCount(attrs) > 1 { continue }
+                    consider(childRel)
+                }
+            }
+        }
+
+        if isDirectory(rootAttrs) {
+            walk(resolved.abs, resolved.rel)
+        } else if isRegular(rootAttrs) && linkCount(rootAttrs) <= 1 {
+            consider(resolved.rel)
+        }
+
+        if results.isEmpty { return "No files match \(rawPattern)." }
+        results.sort()
+        var out = results.map { Self.isHiddenAgentDoc($0) ? Self.agentMemoryEntry($0) : $0 }.joined(separator: "\n")
+        if truncated {
+            out += "\n[Results truncated after \(Self.maxGlobResults) files. Use a narrower pattern or path.]"
+        }
+        return out
     }
 
     func searchFiles(pattern: Any?, path: Any? = nil, include: Any? = nil) throws -> String {
@@ -1590,19 +1661,20 @@ final class Workspace {
         return ["exists": true, "name": docName, "content": content]
     }
 
-    func writeAgentDoc(_ name: Any?, content: Any?) throws -> [String: Any] {
+    func writeAgentDoc(_ name: Any?, content: Any?, allowAgentFile: Bool = false) throws -> [String: Any] {
         lock.lock()
         defer { lock.unlock() }
         let docName = try Self.normalizeAgentDocName(name)
-        guard docName == "MEMORY.md" else {
+        guard docName == "MEMORY.md" || (allowAgentFile && docName == "AGENT.md") else {
             throw WorkspaceError("AGENT.md is not editable with the memory tools; use the file tools instead.", "invalid_arguments")
         }
         guard let text = content as? String else {
             throw WorkspaceError("content must be a string.", "invalid_arguments")
         }
         let data = Data(text.utf8)
-        if data.count > Self.maxMemoryBytes {
-            throw WorkspaceError("MEMORY.md would be \(data.count) bytes; the limit is \(Self.maxMemoryBytes) bytes.", "file_too_large")
+        let limit = docName == "AGENT.md" ? Self.maxAgentDocReadBytes : Self.maxMemoryBytes
+        if data.count > limit {
+            throw WorkspaceError("\(docName) would be \(data.count) bytes; the limit is \(limit) bytes.", "file_too_large")
         }
         let target = try resolveForWrite(docName, allowExistingDirectory: false, allowAgentDoc: true)
         if target.exists {

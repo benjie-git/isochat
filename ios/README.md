@@ -75,16 +75,21 @@ DESTINATION='generic/platform=iOS' bash ios/scripts/build.sh   # device compile 
   section-aware windows), recurring and one-off `cron_*` schedule tools (one-off jobs are removed after they run, and jobs with no future occurrence are deleted), a built-in cron engine,
   `notify_user` in scheduled sessions, and quiet threshold-based background
   memory consolidation after memory writes (hidden maintenance session using
-  only memory tools, with a one-generation local backup). `MEMORY.md` is hidden
-  from the regular file tools; `AGENT.md` is editable with the file tools, and
-  agent docs are read/written atomically through the workspace sandbox. On iOS the scheduler runs only while the app is active
+  only memory tools, with a one-generation local backup). `MEMORY.md` is
+  listed by `file_list`/`file_glob` with an agent-memory annotation and
+  `file_info` reports its size and modified time, but its contents stay hidden
+  from regular file content/search/write tools; `AGENT.md` is editable with the
+  file tools, and agent docs are read/written atomically through the workspace
+  sandbox. When
+  Agentic Mode is enabled, the Settings **Edit persona & memory…** button opens
+  an in-app editor for both docs. On iOS the scheduler runs only while the app is active
   (iOS suspends background apps); missed jobs run at most once on launch/resume.
   Scheduled sessions are read-only in the UI, with composer input, skills,
   attachments, paste/drop, retry, continue, and rewind disabled.
 - Local inference server on `127.0.0.1:<port>` (HTTP allowed for loopback only).
-- Workspace tools: `file_list`, `file_read`, `file_info`, `file_diff`,
-  `file_search`, `file_write`, `file_edit`, `file_patch`, `file_move`,
-  `file_attach`; web tools: `web_search`, `web_fetch`, `web_download`;
+- Workspace tools: `file_list`, `file_glob`, `file_read`, `file_info`,
+  `file_diff`, `file_search`, `file_write`, `file_edit`, `file_patch`,
+  `file_move`, `file_attach`; web tools: `web_search`, `web_fetch`, `web_download`;
   `file_convert` for TXT/PDF/DOCX; `time_now` for the device's current
   local time, time zone, UTC offset, locale, and UTC timestamp.
 - Large-file streaming reads (> 2 MB) with UTF-8 boundary handling and a

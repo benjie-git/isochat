@@ -49,6 +49,9 @@ test('write, read, edit, list and search inside workspace', async () => {
     assert.equal(searched, 'notes/hello.md:3: World');
     assert.match(await ws.searchFiles({ pattern: 'WORLD', path: '' }), /No matches/);
 
+    assert.equal(await ws.globFiles({ pattern: '**/*.md' }), 'notes/hello.md');
+    assert.equal(await ws.globFiles({ pattern: '*.md' }), 'notes/hello.md');
+
     const edited = await ws.editFile({ path: 'notes/hello.md', old_string: 'World', new_string: 'There' });
     assert.match(edited, /replaced 1 occurrence/);
     assert.equal(fs.readFileSync(path.join(root, 'notes/hello.md'), 'utf8'), '# Hello\n\nThere\n');
@@ -255,6 +258,7 @@ test('sandbox blocks traversal, absolute paths, and symlink escapes', async () =
     await rejectsOutside(ws.writeFile({ path: 'secret-link.txt', content: 'x' }));
     await rejectsOutside(ws.listFiles({ path: 'escape' }));
     await rejectsOutside(ws.searchFiles({ pattern: 'secret', path: 'escape' }));
+    await rejectsOutside(ws.globFiles({ pattern: '*', path: 'escape' }));
 
     // Traversal that stays inside is normalized and allowed.
     const inside = await ws.readFile({ path: 'notes/../inside.txt' });
@@ -676,6 +680,60 @@ test('list skips .git and handles empty directories', async () => {
   }
 });
 
+test('globFiles matches globs, respects path filters, annotates agent memory, and hides non-file entries', async () => {
+  const { base, root, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    fs.mkdirSync(path.join(root, 'src', 'nested'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'docs'), { recursive: true });
+    fs.mkdirSync(path.join(root, '.git'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'readme.md'), 'readme');
+    fs.writeFileSync(path.join(root, 'src', 'a.js'), 'a');
+    fs.writeFileSync(path.join(root, 'src', 'nested', 'b.js'), 'b');
+    fs.writeFileSync(path.join(root, 'src', 'nested', 'c.txt'), 'c');
+    fs.writeFileSync(path.join(root, 'docs', 'guide.md'), 'guide');
+    fs.writeFileSync(path.join(root, 'MEMORY.md'), 'secret memory');
+    fs.writeFileSync(path.join(root, '.DS_Store'), 'junk');
+    fs.writeFileSync(path.join(root, '.isochat-1-abc.tmp'), 'temp');
+    fs.writeFileSync(path.join(root, '.git', 'config'), 'git');
+    fs.symlinkSync(path.join(root, 'src', 'a.js'), path.join(root, 'link.js'));
+
+    assert.equal(await ws.globFiles({ pattern: '**/*.js' }), 'src/a.js\nsrc/nested/b.js');
+    assert.equal(
+      await ws.globFiles({ pattern: '*.md' }),
+      'MEMORY.md (agent memory — managed via memory tools)\ndocs/guide.md\nreadme.md',
+    );
+    assert.equal(
+      await ws.globFiles({ pattern: '**/*', path: 'src' }),
+      'src/a.js\nsrc/nested/b.js\nsrc/nested/c.txt',
+    );
+    assert.equal(await ws.globFiles({ pattern: '*.js', path: 'src/nested' }), 'src/nested/b.js');
+    assert.equal(await ws.globFiles({ pattern: 'a.js', path: 'src/a.js' }), 'src/a.js');
+    assert.equal(await ws.globFiles({ pattern: '**/*.xyz' }), 'No files match **/*.xyz.');
+    await assert.rejects(ws.globFiles({ pattern: '' }), (error) => error.code === 'invalid_arguments');
+    await assert.rejects(ws.globFiles({ pattern: '   ' }), (error) => error.code === 'invalid_arguments');
+  } finally {
+    cleanup(base);
+  }
+});
+
+test('globFiles truncates long results', async () => {
+  const { base, root, ws } = makeWorkspace();
+  try {
+    await ws.init();
+    fs.mkdirSync(path.join(root, 'many'));
+    for (let i = 0; i < 505; i += 1) {
+      fs.writeFileSync(path.join(root, 'many', `file-${String(i).padStart(3, '0')}.txt`), 'x');
+    }
+    const out = await ws.globFiles({ pattern: 'many/*.txt' });
+    const lines = out.split('\n');
+    assert.equal(lines.length, 501);
+    assert.match(lines[500], /Results truncated after 500 files/);
+  } finally {
+    cleanup(base);
+  }
+});
+
 test('editFile replace_all reports exact count above 1001 occurrences', async () => {
   const { base, root, ws } = makeWorkspace();
   try {
@@ -722,13 +780,25 @@ test('MEMORY.md is protected from file tools while AGENT.md is editable', async 
     assert.equal(written.name, 'MEMORY.md');
     assert.equal((await ws.readAgentDoc('MEMORY.md')).content, '# Memory\n\n- Fact\n');
     await assert.rejects(() => ws.writeAgentDoc('AGENT.md', 'changed'), /not editable with the memory tools/);
+    const editedAgent = await ws.writeAgentDoc('AGENT.md', '<!-- user edited persona -->\n', { allowAgentFile: true });
+    assert.equal(editedAgent.name, 'AGENT.md');
+    assert.equal((await ws.readAgentDoc('AGENT.md')).content, '<!-- user edited persona -->\n');
     await assert.rejects(() => ws.readAgentDoc('../AGENT.md'), /Only AGENT\.md and MEMORY\.md/);
 
+    const annotated = 'MEMORY.md (agent memory — managed via memory tools)';
     const listed = await ws.listFiles({ path: '', depth: 2 });
     assert.match(listed, /AGENT\.md/);
-    assert.match(listed, /MEMORY\.md/);
+    assert.ok(listed.split('\n').includes(annotated));
+    const info = await ws.fileInfo({ path: 'MEMORY.md' });
+    assert.match(info, /^MEMORY\.md: file, 17 bytes, agent memory — managed via memory tools, modified \d{4}-\d{2}-\d{2}T/);
+    assert.doesNotMatch(info, /Fact/);
+    assert.match(await ws.fileInfo({ path: 'memory.md' }), /agent memory — managed via memory tools/);
+    assert.equal((await ws.readAgentDoc('MEMORY.md')).content, '# Memory\n\n- Fact\n');
     assert.match(await ws.searchFiles({ pattern: 'persona', path: '' }), /AGENT\.md/);
     assert.doesNotMatch(await ws.searchFiles({ pattern: 'Fact', path: '' }), /MEMORY\.md/);
+    assert.equal(await ws.globFiles({ pattern: '**/*.md' }), `AGENT.md\n${annotated}`);
+    assert.equal(await ws.globFiles({ pattern: 'MEMORY.md' }), annotated);
+    assert.equal(await ws.globFiles({ pattern: '*', path: 'MEMORY.md' }), annotated);
     assert.match(await ws.readFile({ path: 'agent.md' }), /persona/);
     await ws.writeFile({ path: 'AGENT.md', content: '<!-- updated persona -->\n' });
     assert.equal((await ws.readAgentDoc('AGENT.md')).content, '<!-- updated persona -->\n');

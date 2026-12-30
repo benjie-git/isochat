@@ -504,6 +504,9 @@ enum WebTools {
             if response.status == 429 {
                 throw ToolError("The site is temporarily limiting automated requests (HTTP 429). Try again shortly.")
             }
+            if response.status == 403 && (response.header("cf-mitigated") ?? "").lowercased().contains("challenge") {
+                throw ToolError("The site blocked automated access with a Cloudflare browser challenge (HTTP 403). Use web_search to look for an official public API or API documentation for this site, then fetch that endpoint instead if one is available; otherwise use another source.")
+            }
             let statusText = response.statusText.isEmpty ? "" : " \(response.statusText)"
             throw ToolError("The page returned HTTP \(response.status)\(statusText).")
         }

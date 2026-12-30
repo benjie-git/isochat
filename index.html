@@ -177,23 +177,55 @@
     .history-count { font-variant-numeric: tabular-nums; letter-spacing: 0.04em; color: #6f6e67; }
 
     .chat-list {
+      /* Keep the overlay scrollbar above sticky children (WebKit composites
+         it below them when this scroller sits inside the positioned, clipped
+         sidebar). */
+      position: relative;
+      isolation: isolate;
       flex: 1;
       min-height: 0;
       margin: 0 -4px;
-      padding: 0 4px 12px;
+      padding: 0 4px;
       overflow-y: auto;
       overscroll-behavior: contain;
     }
     .chat-list::-webkit-scrollbar { width: 6px; }
     .chat-list::-webkit-scrollbar-thumb { border-radius: 6px; background: rgba(255, 255, 255, 0.12); }
     .chat-empty { padding: 18px 10px; font-size: 12.5px; line-height: 1.6; color: #77766f; }
-    .chat-group-label { padding: 14px 10px 6px; font-size: 10px; font-weight: 600; letter-spacing: 0.11em; text-transform: uppercase; color: #707069; }
-    .cron-section { margin-top: 8px; padding-top: 2px; border-top: 1px solid rgba(255, 255, 255, 0.07); }
-    .cron-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: 12px 10px 6px; border: 0; background: transparent; color: #707069; font: inherit; font-size: 10px; font-weight: 600; letter-spacing: 0.11em; text-transform: uppercase; text-align: left; cursor: pointer; }
-    .cron-toggle:hover { color: #b9b5ab; }
-    .cron-toggle > svg { flex: none; width: 12px; height: 12px; transition: transform 0.12s ease; }
-    .cron-toggle[aria-expanded="true"] > svg { transform: rotate(90deg); }
-    .cron-count { margin-left: auto; font-variant-numeric: tabular-nums; opacity: 0.8; }
+    .sidebar-chat-tail { height: 12px; }
+    .chat-group-label { display: flex; align-items: center; gap: 5px; width: 100%; padding: 14px 10px 6px; border: 0; background: transparent; color: #707069; font: inherit; font-size: 10px; font-weight: 600; letter-spacing: 0.11em; text-transform: uppercase; text-align: left; cursor: pointer; }
+    .chat-group-label:hover { color: #b9b5ab; }
+    .chat-group-chevron { display: inline-flex; flex: none; width: 11px; height: 11px; margin-left: -2px; transition: transform 0.12s ease; }
+    .chat-group-chevron > svg { display: block; width: 100%; height: 100%; }
+    .chat-group-label[aria-expanded="true"] .chat-group-chevron { transform: rotate(90deg); }
+    .chat-group-count { margin-left: auto; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; opacity: 0.8; }
+    .sidebar-jobs-row {
+      position: sticky;
+      bottom: 0;
+      /* No z-index: the row still paints above the static/relative history
+         items before it in the DOM, while the native scrollbar knob (painted
+         after scroll content) stays on top. The extra 4px reaches under the
+         overlay scrollbar so passing rows cannot peek through beside it. */
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: calc(100%);
+      padding: 11px 12px;
+      border: 0;
+      border-top: 1px solid var(--sidebar-line);
+      border-radius: 0;
+      background: var(--sidebar);
+      color: #d5d2c9;
+      font: inherit;
+      font-size: 13.5px;
+      text-align: left;
+      cursor: pointer;
+      box-shadow: 0 -10px 18px -16px rgba(0, 0, 0, 0.85);
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+    .sidebar-jobs-row:hover { background: var(--sidebar-2); color: #fff; }
+    .sidebar-jobs-row .btn-icon { width: 17px; height: 17px; color: #9a988f; }
+    .sidebar-jobs-row:hover .btn-icon { color: #fff; }
     .chat-item { position: relative; display: flex; align-items: center; gap: 2px; margin-bottom: 2px; border-radius: 10px; }
     .chat-item:hover { background: rgba(255, 255, 255, 0.055); }
     .chat-item.active { background: rgba(255, 255, 255, 0.095); }
@@ -291,9 +323,6 @@
     .side-settings:hover { background: rgba(255, 255, 255, 0.065); color: #fff; }
     .side-settings .btn-icon { width: 17px; height: 17px; color: #9a988f; }
     .side-settings:hover .btn-icon { color: #fff; }
-    .sidebar-agent { padding-top: 6px; }
-    .sidebar-agent[hidden] { display: none; }
-    .sidebar-cron-btn { flex: none; justify-content: flex-start; width: 100%; padding: 10px 12px; }
     .sidebar-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: auto; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 1; }
     .sidebar-badge[hidden] { display: none; }
 
@@ -519,12 +548,32 @@
     .msg.error .avatar { color: #b8b2a7; filter: none; }
     .msg-body { flex: 1; min-width: 0; }
 
-    .reasoning { margin: 0 0 12px; padding-left: 12px; border-left: 2px solid var(--line-strong); }
+    .collapse-bar {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 2;
+      width: 14px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+    .collapse-bar:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .collapse-bar::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: var(--line-strong); transition: width 0.15s ease, background 0.15s ease; }
+    .collapse-bar:hover::before { background: linear-gradient(rgba(255, 90, 47, 0.1), rgba(255, 90, 47, 0.1)), var(--line-strong); }
+    details[open] > .collapse-bar::before { width: 4px; }
+
+    .reasoning { position: relative; margin: 0 0 12px; padding-left: 14px; border-left: 2px solid var(--line-strong); }
+    .reasoning > .collapse-bar { left: -2px; }
+    .reasoning > .collapse-bar:hover { background: rgba(255, 90, 47, 0.1); }
     .reasoning summary {
-      display: inline-flex;
+      display: flex;
       align-items: center;
       gap: 6px;
-      padding: 2px 0;
+      margin-left: -14px;
+      padding: 2px 0 2px 14px;
       border-radius: 6px;
       list-style: none;
       color: var(--muted);
@@ -542,10 +591,7 @@
     .reasoning summary svg { display: block; width: 100%; height: 100%; }
     .reasoning[open] summary .r-chev { transform: rotate(90deg); }
     .reasoning-body {
-      max-height: 390px;
       margin-top: 6px;
-      padding-right: 6px;
-      overflow-y: auto;
       color: var(--muted);
       font-size: 13px;
       line-height: 1.62;
@@ -559,7 +605,9 @@
     @keyframes reasoning-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
 
     .tool-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; white-space: normal; }
-    .tool-card { border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.55); overflow: hidden; }
+    .tool-card { position: relative; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.55); overflow: hidden; }
+    .tool-card > .collapse-bar { left: -1px; border-radius: 10px 0 0 10px; }
+    .tool-card > .collapse-bar:hover { background: rgba(255, 90, 47, 0.1); }
     .tool-card > summary {
       display: flex;
       align-items: center;
@@ -567,7 +615,7 @@
       width: 100%;
       min-width: 0;
       box-sizing: border-box;
-      padding: 6px 9px;
+      padding: 6px 9px 6px 18px;
       list-style: none;
       cursor: pointer;
       font-size: 12px;
@@ -583,9 +631,9 @@
     .tool-card .tc-status { flex: none; color: var(--muted); font-size: 10.5px; font-weight: 600; }
     .tool-card.running .tc-status, .tool-card.preparing .tc-status { color: var(--accent-ink); }
     .tool-card.error .tc-status { color: var(--red); }
-    .tool-card-body { display: flex; flex-direction: column; gap: 7px; padding: 8px 10px 9px; border-top: 1px solid var(--line); }
+    .tool-card-body { display: flex; flex-direction: column; gap: 7px; padding: 8px 10px 9px 18px; border-top: 1px solid var(--line); }
     .tc-k { margin-bottom: 3px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-    .tc-pre { margin: 0; max-height: 200px; overflow: auto; color: var(--ink-2); font-family: var(--mono); font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .tc-pre { margin: 0; color: var(--ink-2); font-family: var(--mono); font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
     .tc-attachments { display: flex; flex-wrap: wrap; gap: 6px; }
     .tc-attachments img { display: block; max-width: 180px; max-height: 160px; border: 1px solid var(--line); border-radius: 8px; background: #fff; object-fit: cover; }
 
@@ -1099,6 +1147,18 @@
     .field input[type="datetime-local"] { width: 100%; height: 42px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 11px; outline: 0; background: #fff; color: var(--ink); font: inherit; font-size: 14px; }
     .field input[type="datetime-local"]:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 90, 47, 0.12); }
 
+    /* ---------- Persona & memory ---------- */
+    .agent-docs-row { padding-left: 25px; margin-top: -4px; }
+    .agent-docs-row[hidden] { display: none; }
+    .agent-docs-modal-card { width: min(620px, 100%); }
+    .agent-doc-tabs { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 11px; background: #f4f1ea; }
+    .agent-doc-tab { flex: 1; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+    .agent-doc-tab:hover { color: var(--ink-2); }
+    .agent-doc-tab.is-active { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(28, 29, 25, 0.1); }
+    .agent-doc-panel[hidden] { display: none; }
+    .agent-doc-panel textarea { min-height: 280px; }
+    .agent-doc-meta { color: var(--muted); font-size: 11px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+
     /* ---------- Popover menu ---------- */
     .popover-menu { position: fixed; z-index: 100; display: flex; flex-direction: column; min-width: 150px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: var(--shadow-md); animation: menu-in 0.12s ease both; }
     @keyframes menu-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
@@ -1197,14 +1257,6 @@
         <span class="history-count" id="historyCount"></span>
       </div>
       <nav class="chat-list" id="chatList" aria-label="Saved chats"></nav>
-
-      <div class="sidebar-agent" id="sidebarAgent" hidden>
-        <button type="button" class="side-settings sidebar-cron-btn" id="sidebarCronBtn" title="Manage scheduled jobs">
-          <span class="btn-icon" data-icon="clock"></span>
-          <span>Scheduled jobs</span>
-          <span class="sidebar-badge" id="sidebarCronBadge" hidden>0</span>
-        </button>
-      </div>
 
       <div class="sidebar-foot">
         <button type="button" class="side-settings" id="settingsBtnSide" title="Open settings">
@@ -1365,10 +1417,13 @@
             <label class="check-row">
               <input type="checkbox" id="agentEnabledInput">
               <span>
-                <span class="check-label">Enable Agentic Mode</span>
-                <span class="field-help">Let isochat remember useful details between sessions and schedule work to happen at specific times. Scheduled sessions start fresh, and run only while isochat is open and the computer is awake (on iOS, while the app is active).</span>
+                <span class="check-label">Enable Agentic Mode [Experimental]</span>
+                <span class="field-help">Let isochat take on a persona of your choice (just tell it who or what to be), remember useful details between sessions, and schedule work to happen at specific times. Scheduled sessions start fresh, and run only while isochat is open and the computer is awake (on iOS, while the app is active).</span>
               </span>
             </label>
+            <div class="agent-docs-row" id="agentDocsRow" hidden>
+              <button type="button" class="btn btn-ghost btn-sm" id="openAgentDocsBtn" title="View and edit AGENT.md and MEMORY.md">Edit persona &amp; memory…</button>
+            </div>
           </div>
 
           <details class="advanced" id="advancedDetails">
@@ -1421,6 +1476,55 @@
           <span class="spacer"></span>
           <button type="button" class="btn btn-ghost" id="cancelSettingsBtn" title="Discard changes and close settings">Cancel</button>
           <button type="submit" class="btn btn-primary" id="saveSettingsBtn" title="Save settings">Save changes</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="agentDocsDialog" aria-labelledby="agentDocsTitle">
+    <div class="modal-shell">
+      <form class="modal-card agent-docs-modal-card" id="agentDocsForm" novalidate>
+        <div class="modal-head">
+          <div>
+            <p class="modal-kicker">Agentic Mode</p>
+            <h2 id="agentDocsTitle">Persona &amp; memory</h2>
+          </div>
+          <button type="button" class="modal-close" id="closeAgentDocsBtn" aria-label="Close persona and memory" title="Close persona and memory">
+            <span class="btn-icon" data-icon="x"></span>
+          </button>
+        </div>
+
+        <div class="modal-body">
+          <div class="agent-doc-tabs" role="tablist" aria-label="Agent documents">
+            <button type="button" class="agent-doc-tab is-active" id="agentDocAgentTab" role="tab" aria-selected="true" aria-controls="agentDocAgentPanel">Persona · AGENT.md</button>
+            <button type="button" class="agent-doc-tab" id="agentDocMemoryTab" role="tab" aria-selected="false" aria-controls="agentDocMemoryPanel" tabindex="-1">Memory · MEMORY.md</button>
+          </div>
+
+          <div class="agent-doc-panel" id="agentDocAgentPanel" role="tabpanel" aria-labelledby="agentDocAgentTab">
+            <label class="field">
+              <span class="field-label">AGENT.md — persona &amp; working style</span>
+              <textarea id="agentDocAgentInput" rows="14" spellcheck="true" placeholder="Describe tone, personality, and working preferences…"></textarea>
+              <span class="field-help">Injected into the system prompt when Agentic Mode is on. It cannot override app safety rules, tool permissions, or explicit user requests.</span>
+              <span class="agent-doc-meta" id="agentDocAgentMeta"></span>
+            </label>
+          </div>
+
+          <div class="agent-doc-panel" id="agentDocMemoryPanel" role="tabpanel" aria-labelledby="agentDocMemoryTab" hidden>
+            <label class="field">
+              <span class="field-label">MEMORY.md — long-term memory</span>
+              <textarea id="agentDocMemoryInput" rows="14" spellcheck="true" placeholder="# Core Memories…"></textarea>
+              <span class="field-help">Keep the <code># Core Memories</code> (max 30 lines / 2,000 characters) and <code># Searchable Memories</code> sections. The agent may update this file between sessions.</span>
+              <span class="agent-doc-meta" id="agentDocMemoryMeta"></span>
+            </label>
+          </div>
+
+          <p class="settings-error" id="agentDocsError" role="alert" hidden></p>
+        </div>
+
+        <div class="modal-foot">
+          <span class="spacer"></span>
+          <button type="button" class="btn btn-ghost" id="cancelAgentDocsBtn" title="Discard changes and close">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="saveAgentDocsBtn" title="Save AGENT.md and MEMORY.md">Save changes</button>
         </div>
       </form>
     </div>
@@ -1848,6 +1952,8 @@
         webEnabledInput: $('#webEnabledInput'),
         fileEnabledInput: $('#fileEnabledInput'),
         agentEnabledInput: $('#agentEnabledInput'),
+        agentDocsRow: $('#agentDocsRow'),
+        openAgentDocsBtn: $('#openAgentDocsBtn'),
         workspacePathInput: $('#workspacePathInput'),
         workspaceHint: $('#workspaceHint'),
         openWorkspaceBtn: $('#openWorkspaceBtn'),
@@ -1888,9 +1994,20 @@
         settingsVersion: $('#settingsVersion'),
         checkUpdatesBtn: $('#checkUpdatesBtn'),
         clearChatsBtn: $('#clearChatsBtn'),
-        sidebarAgent: $('#sidebarAgent'),
-        sidebarCronBtn: $('#sidebarCronBtn'),
-        sidebarCronBadge: $('#sidebarCronBadge'),
+        agentDocsDialog: $('#agentDocsDialog'),
+        agentDocsForm: $('#agentDocsForm'),
+        closeAgentDocsBtn: $('#closeAgentDocsBtn'),
+        cancelAgentDocsBtn: $('#cancelAgentDocsBtn'),
+        saveAgentDocsBtn: $('#saveAgentDocsBtn'),
+        agentDocAgentTab: $('#agentDocAgentTab'),
+        agentDocMemoryTab: $('#agentDocMemoryTab'),
+        agentDocAgentPanel: $('#agentDocAgentPanel'),
+        agentDocMemoryPanel: $('#agentDocMemoryPanel'),
+        agentDocAgentInput: $('#agentDocAgentInput'),
+        agentDocMemoryInput: $('#agentDocMemoryInput'),
+        agentDocAgentMeta: $('#agentDocAgentMeta'),
+        agentDocMemoryMeta: $('#agentDocMemoryMeta'),
+        agentDocsError: $('#agentDocsError'),
         cronDialog: $('#cronDialog'),
         closeCronBtn: $('#closeCronBtn'),
         cronListView: $('#cronListView'),
@@ -2002,7 +2119,6 @@
         memoryExcerpt: '',
         memoryMeta: { lastCleanupAt: 0, additionsSinceCleanup: 0, lastError: '' },
         cronJobs: [],
-        cronSidebarExpanded: false,
         toolDefinitions: [],
         workspacePath: '',
         deviceInfo: null,
@@ -2016,6 +2132,7 @@
         compactions: new Map(),
         expandedCompactions: new Set(),
         openReasoning: new Map(),
+        collapsedSidebarGroups: new Set(),
         pendingAttachments: [],
         editingChatId: null,
         menuChatId: null,
@@ -2067,6 +2184,9 @@
       let scrollLoadQueued = false;
       let scrollSettleRun = 0;
       let cronTimer = null;
+      let agentDocsLoading = false;
+      let agentDocsInitialAgent = '';
+      let agentDocsInitialMemory = '';
       let memoryCleanupTimer = null;
       let memoryCleanupRunning = false;
       let memoryCleanupChatId = null;
@@ -2505,23 +2625,51 @@
         return `Schedule: ${job.schedule}`;
       }
 
-      function updateSidebarAgentUi() {
-        if (!els.sidebarAgent || !els.sidebarCronBtn) return;
-        const enabled = Boolean(state.settings.agentEnabled);
-        els.sidebarAgent.hidden = !enabled;
-        if (!enabled) return;
+      function sidebarJobsRowTitle() {
         const count = state.cronJobs.length;
-        if (els.sidebarCronBadge) {
-          els.sidebarCronBadge.hidden = count === 0;
-          els.sidebarCronBadge.textContent = String(count);
-        }
         const upcoming = state.cronJobs
           .filter((job) => job && job.enabled !== false && Number.isFinite(job.nextRunAt))
           .sort((a, b) => a.nextRunAt - b.nextRunAt);
         let detail = 'No scheduled jobs yet';
         if (upcoming.length) detail = `Next run: ${formatCronLocalTime(upcoming[0].nextRunAt)}`;
         else if (count) detail = 'No enabled jobs scheduled';
-        els.sidebarCronBtn.title = `Manage scheduled jobs — ${detail}`;
+        return `Manage scheduled jobs — ${detail}`;
+      }
+
+      function createSidebarJobsRow() {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'sidebar-jobs-row';
+        row.dataset.sidebarJobs = '1';
+        row.title = sidebarJobsRowTitle();
+        row.innerHTML = `<span class="btn-icon">${ICONS.clock}</span><span>Scheduled jobs</span>`;
+        const badge = document.createElement('span');
+        badge.className = 'sidebar-badge';
+        const count = state.cronJobs.length;
+        badge.hidden = count === 0;
+        badge.textContent = String(count);
+        row.appendChild(badge);
+        return row;
+      }
+
+      function updateSidebarAgentUi() {
+        const enabled = Boolean(state.settings.agentEnabled);
+        const row = $('.sidebar-jobs-row', els.chatList);
+        if (!enabled) {
+          if (row) renderSidebar();
+          return;
+        }
+        if (!row) {
+          renderSidebar();
+          return;
+        }
+        const count = state.cronJobs.length;
+        const badge = $('.sidebar-badge', row);
+        if (badge) {
+          badge.hidden = count === 0;
+          badge.textContent = String(count);
+        }
+        row.title = sidebarJobsRowTitle();
       }
 
       function updateCronJobCount() {
@@ -2602,6 +2750,17 @@
 
           const actions = document.createElement('div');
           actions.className = 'cron-card-actions';
+          const runNow = document.createElement('button');
+          runNow.type = 'button';
+          runNow.className = 'btn btn-ghost btn-sm';
+          runNow.dataset.cronAction = 'run';
+          runNow.dataset.cronId = job.id;
+          runNow.textContent = running ? 'Running…' : 'Run now';
+          runNow.title = running
+            ? `${job.name || 'Scheduled job'} is already running`
+            : `Run ${job.name || 'scheduled job'} now`;
+          runNow.disabled = running;
+          actions.appendChild(runNow);
           const edit = document.createElement('button');
           edit.type = 'button';
           edit.className = 'btn btn-ghost btn-sm';
@@ -2792,6 +2951,31 @@
         closeCronEditor();
         updateCronJobCount();
         toast('Scheduled job deleted.');
+      }
+
+      async function runCronJobFromViewer(id) {
+        const job = state.cronJobs.find((item) => item.id === id);
+        if (!job) {
+          renderCronList();
+          toast('That scheduled job no longer exists.', 'error');
+          return;
+        }
+        if (job.lastStatus === 'running' || cronRunningJobs.has(job.id)) {
+          renderCronList();
+          toast(`“${job.name || 'Scheduled job'}” is already running.`, 'error');
+          return;
+        }
+        const result = await startCronSession(job, { source: 'manual' });
+        if (!result || !result.ok) {
+          toast((result && result.error) || 'Could not start the scheduled session.', 'error');
+          renderCronList();
+          return;
+        }
+        updateCronJobCount();
+        renderCronList();
+        toast(result.oneShotRemoved
+          ? `Started “${job.name || 'Scheduled job'}”. One-off job removed from schedule.`
+          : `Started “${job.name || 'Scheduled job'}”.`);
       }
 
       // ---------------------------------------------------------------------
@@ -3105,6 +3289,165 @@
         }
       }
 
+      // ---------------------------------------------------------------------
+      // Persona & memory editor (AGENT.md / MEMORY.md)
+      // ---------------------------------------------------------------------
+      function showAgentDocsError(message) {
+        if (!els.agentDocsError) return;
+        els.agentDocsError.textContent = message || '';
+        els.agentDocsError.hidden = !message;
+      }
+
+      function updateAgentDocMeta() {
+        if (els.agentDocAgentMeta) {
+          const count = els.agentDocAgentInput.value.length;
+          els.agentDocAgentMeta.textContent = `${count.toLocaleString()} / ${AGENT.MAX_AGENT_DOC_CHARS.toLocaleString()} characters`;
+        }
+        if (els.agentDocMemoryMeta) {
+          try {
+            const stats = AGENT.memoryStats(els.agentDocMemoryInput.value);
+            els.agentDocMemoryMeta.textContent = `${stats.bytes.toLocaleString()} / ${AGENT.MAX_MEMORY_BYTES.toLocaleString()} bytes · Core ${stats.coreLines}/${AGENT.MAX_CORE_MEMORY_LINES} lines, ${stats.coreChars.toLocaleString()}/${AGENT.MAX_CORE_MEMORY_CHARS.toLocaleString()} characters`;
+          } catch (error) {
+            els.agentDocMemoryMeta.textContent = (error && error.message) || 'MEMORY.md must use the Core and Searchable headings.';
+          }
+        }
+      }
+
+      function setAgentDocTab(tab) {
+        const memory = tab === 'memory';
+        if (els.agentDocAgentTab) {
+          els.agentDocAgentTab.classList.toggle('is-active', !memory);
+          els.agentDocAgentTab.setAttribute('aria-selected', String(!memory));
+          els.agentDocAgentTab.tabIndex = memory ? -1 : 0;
+        }
+        if (els.agentDocMemoryTab) {
+          els.agentDocMemoryTab.classList.toggle('is-active', memory);
+          els.agentDocMemoryTab.setAttribute('aria-selected', String(memory));
+          els.agentDocMemoryTab.tabIndex = memory ? 0 : -1;
+        }
+        if (els.agentDocAgentPanel) els.agentDocAgentPanel.hidden = memory;
+        if (els.agentDocMemoryPanel) els.agentDocMemoryPanel.hidden = !memory;
+      }
+
+      function closeAgentDocsDialog() {
+        if (els.agentDocsDialog && els.agentDocsDialog.open) els.agentDocsDialog.close();
+      }
+
+      async function openAgentDocsDialog() {
+        if (agentDocsLoading || !els.agentDocsDialog) return;
+        if (!bridge || typeof bridge.readAgentDoc !== 'function' || typeof bridge.writeAgentDoc !== 'function') {
+          toast('Persona and memory are only available in the app.', 'error');
+          return;
+        }
+        agentDocsLoading = true;
+        if (els.openAgentDocsBtn) els.openAgentDocsBtn.disabled = true;
+        try {
+          const [agentResult, memoryResult] = await Promise.all([
+            withTimeout(bridge.readAgentDoc(AGENT.AGENT_DOC_NAME), 2500, null),
+            withTimeout(bridge.readAgentDoc(AGENT.MEMORY_DOC_NAME), 2500, null),
+          ]);
+          if (!els.settingsDialog.open) return;
+          const failed = [agentResult, memoryResult].find((result) => !result || !result.ok);
+          if (failed) {
+            toast((failed && failed.error) || 'Could not read AGENT.md and MEMORY.md.', 'error');
+            return;
+          }
+          // Missing files start from the templates in memory; they are only
+          // created when the user saves, so canceling leaves the workspace untouched.
+          els.agentDocAgentInput.value = agentResult.exists && typeof agentResult.content === 'string'
+            ? agentResult.content
+            : AGENT.DEFAULT_AGENT_DOC;
+          els.agentDocMemoryInput.value = memoryResult.exists && typeof memoryResult.content === 'string'
+            ? memoryResult.content
+            : AGENT.DEFAULT_MEMORY_DOC;
+          agentDocsInitialAgent = els.agentDocAgentInput.value;
+          agentDocsInitialMemory = els.agentDocMemoryInput.value;
+          showAgentDocsError('');
+          setAgentDocTab('agent');
+          updateAgentDocMeta();
+          if (!els.agentDocsDialog.open) els.agentDocsDialog.showModal();
+          setTimeout(() => els.agentDocAgentInput.focus(), 20);
+        } catch (error) {
+          toast((error && error.message) || 'Could not read AGENT.md and MEMORY.md.', 'error');
+        } finally {
+          agentDocsLoading = false;
+          if (els.openAgentDocsBtn) els.openAgentDocsBtn.disabled = false;
+        }
+      }
+
+      async function handleAgentDocsSubmit(event) {
+        event.preventDefault();
+        showAgentDocsError('');
+        const agentValue = els.agentDocAgentInput.value;
+        const memoryValue = els.agentDocMemoryInput.value;
+        const agentChanged = agentValue !== agentDocsInitialAgent;
+        const memoryChanged = memoryValue !== agentDocsInitialMemory;
+        if (!agentChanged && !memoryChanged) {
+          closeAgentDocsDialog();
+          return;
+        }
+        const writes = [];
+        if (agentChanged) {
+          if (agentValue.length > AGENT.MAX_AGENT_DOC_CHARS) {
+            setAgentDocTab('agent');
+            showAgentDocsError(`Keep AGENT.md under ${AGENT.MAX_AGENT_DOC_CHARS.toLocaleString()} characters (currently ${agentValue.length.toLocaleString()}).`);
+            els.agentDocAgentInput.focus();
+            return;
+          }
+          writes.push({ key: 'agent', name: AGENT.AGENT_DOC_NAME, content: agentValue });
+        }
+        let normalizedMemory = memoryValue;
+        if (memoryChanged) {
+          try {
+            normalizedMemory = AGENT.memoryWrite(memoryValue);
+          } catch (error) {
+            setAgentDocTab('memory');
+            showAgentDocsError((error && error.message) || 'MEMORY.md could not be saved.');
+            els.agentDocMemoryInput.focus();
+            return;
+          }
+          writes.push({ key: 'memory', name: AGENT.MEMORY_DOC_NAME, content: normalizedMemory });
+        }
+        const previousLabel = els.saveAgentDocsBtn.textContent;
+        els.saveAgentDocsBtn.disabled = true;
+        els.saveAgentDocsBtn.textContent = 'Saving…';
+        try {
+          for (const write of writes) {
+            let result = null;
+            try {
+              // User edits may include AGENT.md; memory tools still use the
+              // default path, which rejects it.
+              result = await bridge.writeAgentDoc(write.name, write.content, { allowAgentFile: true });
+            } catch (error) {
+              result = { ok: false, error: error && error.message };
+            }
+            if (!result || !result.ok) {
+              setAgentDocTab(write.key === 'memory' ? 'memory' : 'agent');
+              showAgentDocsError((result && result.error) || `Could not save ${write.name}.`);
+              if (write.key === 'memory') {
+                els.agentDocMemoryInput.focus();
+              } else {
+                els.agentDocAgentInput.focus();
+              }
+              return;
+            }
+            if (write.key === 'agent') {
+              agentDocsInitialAgent = agentValue;
+            } else {
+              els.agentDocMemoryInput.value = normalizedMemory;
+              agentDocsInitialMemory = normalizedMemory;
+              updateAgentDocMeta();
+            }
+          }
+          if (state.settings.agentEnabled) await refreshAgentContext();
+          closeAgentDocsDialog();
+          toast('Persona & memory saved.');
+        } finally {
+          els.saveAgentDocsBtn.disabled = false;
+          els.saveAgentDocsBtn.textContent = previousLabel || 'Save changes';
+        }
+      }
+
       function startCronEngine() {
         if (cronTimer) return;
         cronTimer = setInterval(() => {
@@ -3338,6 +3681,7 @@
           saveCronJobs();
         }
         cronRunningJobs.delete(chat.cronJobId);
+        if (els.cronDialog && els.cronDialog.open && !els.cronListView.hidden) renderCronList();
         processCronQueue();
         pruneCronSessions().catch(() => {});
       }
@@ -3823,7 +4167,7 @@
           const result = await startCronSession(job, { source: 'manual' });
           if (!result.ok) return { ok: false, error: result.error };
           const consumed = result.oneShotRemoved ? ' The one-off job was removed from the schedule.' : '';
-          return { ok: true, content: `Started a fresh scheduled session for "${job.name}" (chat ${result.chatId}). It runs in the background and appears under Scheduled sessions.${consumed}` };
+          return { ok: true, content: `Started a fresh scheduled session for "${job.name}" (chat ${result.chatId}). It runs in the background and appears under Job sessions in the sidebar.${consumed}` };
         }
         return { ok: false, error: `Unknown cron tool: ${name}` };
       }
@@ -4347,6 +4691,25 @@
         return 'Older';
       }
 
+      function appendSidebarGroupHeader(parent, key, label, count, collapsed) {
+        const header = document.createElement('button');
+        header.type = 'button';
+        header.className = 'chat-group-label';
+        header.dataset.sidebarGroup = key;
+        header.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        header.title = `${collapsed ? 'Expand' : 'Collapse'} ${label}`;
+        const chevron = document.createElement('span');
+        chevron.className = 'chat-group-chevron';
+        chevron.innerHTML = ICONS.chevronRight;
+        const name = document.createElement('span');
+        name.textContent = label;
+        const badge = document.createElement('span');
+        badge.className = 'chat-group-count';
+        badge.textContent = String(count);
+        header.append(chevron, name, badge);
+        parent.appendChild(header);
+      }
+
       function shortTime(timestamp) {
         const date = new Date(timestamp);
         const diff = Date.now() - timestamp;
@@ -4425,59 +4788,58 @@
       }
 
       function renderSidebar() {
-        updateSidebarAgentUi();
+        const scrollTop = els.chatList.scrollTop;
         const sorted = [...state.chats].sort((a, b) => b.updatedAt - a.updatedAt);
+        const agentEnabled = Boolean(state.settings.agentEnabled);
         const regular = sorted.filter((chat) => chat.kind !== 'cron');
-        const cronChats = sorted.filter((chat) => chat.kind === 'cron');
+        const cronChats = agentEnabled ? sorted.filter((chat) => chat.kind === 'cron') : [];
+        const visibleCount = regular.length + cronChats.length;
         els.chatList.innerHTML = '';
-        els.historyCount.textContent = sorted.length ? String(sorted.length) : '';
+        els.historyCount.textContent = visibleCount ? String(visibleCount) : '';
 
-        if (!sorted.length) {
+        if (!visibleCount) {
           const empty = document.createElement('p');
           empty.className = 'chat-empty';
           empty.textContent = 'No saved chats yet. Start one and it will show up here.';
           els.chatList.appendChild(empty);
-          return;
+        } else {
+          const regularGroups = new Map();
+          for (const chat of regular) {
+            const group = chatGroup(chat.updatedAt);
+            if (!regularGroups.has(group)) regularGroups.set(group, []);
+            regularGroups.get(group).push(chat);
+          }
+          for (const [group, chats] of regularGroups) {
+            const key = `history:${group}`;
+            const collapsed = state.collapsedSidebarGroups.has(key);
+            appendSidebarGroupHeader(els.chatList, key, group, chats.length, collapsed);
+            if (!collapsed) {
+              for (const chat of chats) els.chatList.appendChild(appendSidebarChatItem(chat));
+            }
+          }
         }
 
-        let lastGroup = '';
-        for (const chat of regular) {
-          const group = chatGroup(chat.updatedAt);
-          if (group !== lastGroup) {
-            const label = document.createElement('div');
-            label.className = 'chat-group-label';
-            label.textContent = group;
-            els.chatList.appendChild(label);
-            lastGroup = group;
-          }
-          els.chatList.appendChild(appendSidebarChatItem(chat));
+        // Keep this row a direct child of the scroll container so its
+        // bottom:0 sticky positioning works against the whole chat list.
+        if (agentEnabled) {
+          els.chatList.appendChild(createSidebarJobsRow());
         }
 
         if (cronChats.length) {
-          const section = document.createElement('div');
-          section.className = 'cron-section';
-          const toggle = document.createElement('button');
-          toggle.type = 'button';
-          toggle.className = 'cron-toggle';
-          toggle.dataset.cronToggle = '1';
-          toggle.setAttribute('aria-expanded', state.cronSidebarExpanded ? 'true' : 'false');
-          toggle.title = state.cronSidebarExpanded ? 'Hide scheduled sessions' : 'Show scheduled sessions';
-          toggle.innerHTML = ICONS.chevronRight;
-          const label = document.createElement('span');
-          label.textContent = 'Scheduled sessions';
-          const count = document.createElement('span');
-          count.className = 'cron-count';
-          count.textContent = String(cronChats.length);
-          toggle.append(label, count);
-          section.appendChild(toggle);
-          if (state.cronSidebarExpanded) {
-            const list = document.createElement('div');
-            list.className = 'cron-list';
-            for (const chat of cronChats) list.appendChild(appendSidebarChatItem(chat));
-            section.appendChild(list);
+          const key = 'jobs:all';
+          const collapsed = state.collapsedSidebarGroups.has(key);
+          appendSidebarGroupHeader(els.chatList, key, 'Job sessions', cronChats.length, collapsed);
+          if (!collapsed) {
+            for (const chat of cronChats) els.chatList.appendChild(appendSidebarChatItem(chat));
           }
-          els.chatList.appendChild(section);
         }
+
+        const tail = document.createElement('div');
+        tail.className = 'sidebar-chat-tail';
+        tail.setAttribute('aria-hidden', 'true');
+        els.chatList.appendChild(tail);
+
+        els.chatList.scrollTop = scrollTop;
 
         const renameInput = $('.chat-rename-input', els.chatList);
         if (renameInput) {
@@ -4836,6 +5198,11 @@
               const depth = Number(args.depth);
               return Number.isFinite(depth) && depth > 0 ? `${path} · depth ${Math.floor(depth)}` : path;
             }
+            case 'file_glob': {
+              const pattern = text('pattern') || '(empty pattern)';
+              const where = text('path');
+              return `${pattern}${where ? ` in ${where}` : ''}`;
+            }
             case 'file_read':
               return lineRange(text('path') || '(missing path)');
             case 'file_info':
@@ -5111,6 +5478,20 @@
         return card;
       }
 
+      function createCollapseBar(label, onCollapse) {
+        const bar = document.createElement('button');
+        bar.type = 'button';
+        bar.className = 'collapse-bar';
+        bar.title = label;
+        bar.setAttribute('aria-label', label);
+        bar.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onCollapse();
+        });
+        return bar;
+      }
+
       function createToolCard(call, isOpen) {
         const card = document.createElement('details');
         card.open = Boolean(isOpen);
@@ -5123,6 +5504,7 @@
           } else if (card.open && card._call) {
             renderToolCardBody(card, card._call);
           }
+          if (typeof card._syncCollapseBarLabel === 'function') card._syncCollapseBarLabel();
         });
 
         const csum = document.createElement('summary');
@@ -5135,6 +5517,17 @@
         statusEl.hidden = true;
         csum.append(nameEl, titleEl, statusEl);
         card.appendChild(csum);
+        const collapseBar = createCollapseBar('Collapse tool details', () => {
+          if (!card.open && card.classList.contains('preparing')) return;
+          card.open = !card.open;
+        });
+        card.appendChild(collapseBar);
+        card._syncCollapseBarLabel = () => {
+          const label = card.open ? 'Collapse tool details' : 'Expand tool details';
+          collapseBar.title = label;
+          collapseBar.setAttribute('aria-label', label);
+        };
+        card._syncCollapseBarLabel();
 
         const body = document.createElement('div');
         body.className = 'tool-card-body';
@@ -5205,6 +5598,11 @@
         const next = Boolean(open);
         details._lastReportedOpen = next;
         if (details.open !== next) details.open = next;
+        if (details._collapseBar) {
+          const label = next ? 'Collapse reasoning' : 'Expand reasoning';
+          details._collapseBar.title = label;
+          details._collapseBar.setAttribute('aria-label', label);
+        }
       }
 
       function createReasoningDetails(msg, chat) {
@@ -5214,6 +5612,14 @@
         const summary = document.createElement('summary');
         summary.innerHTML = `<span class="r-spark">${ICONS.sparkle}</span><span class="r-label">Reasoning</span><span class="r-chev">${ICONS.chevronRight}</span>`;
         details.appendChild(summary);
+        const collapseBar = createCollapseBar('Expand reasoning', () => {
+          const next = !details.open;
+          if (next && typeof details._syncBody === 'function') details._syncBody();
+          updateReasoningDetailsOpen(details, next);
+          state.openReasoning.set(details.dataset.blockKey || msg.id, next);
+        });
+        details._collapseBar = collapseBar;
+        details.appendChild(collapseBar);
         const body = document.createElement('div');
         body.className = 'reasoning-body';
         details.appendChild(body);
@@ -5234,16 +5640,6 @@
           const blockKey = details.dataset.blockKey || msg.id;
           state.openReasoning.set(blockKey, open);
         });
-
-        body.addEventListener('scroll', () => {
-          const stream = state.streams.get(chat.id);
-          if (!stream || !stream.msg || stream.msg.id !== msg.id || body.clientHeight <= 0) return;
-          const container = details.parentElement;
-          if (!container) return;
-          const blocks = $$('.reasoning', container);
-          if (blocks[blocks.length - 1] !== details) return;
-          stream.reasoningPinned = reasoningBodyAtBottom(body);
-        }, { passive: true });
 
         return details;
       }
@@ -5387,23 +5783,6 @@
         }
       }
 
-      function scrollActiveReasoningBody(activity, stream) {
-        if (!activity || !stream || stream.reasoningPinned === false) return;
-        const details = $$('.reasoning', activity);
-        if (!details.length) return;
-        const last = details[details.length - 1];
-        // A collapsed body is not laid out; reading scrollHeight here would
-        // force a layout on every streaming token and jank transcript scroll.
-        if (!last || !last.open) return;
-        const body = $('.reasoning-body', last);
-        if (!body) return;
-        body.scrollTop = body.scrollHeight;
-      }
-
-      function reasoningBodyAtBottom(node) {
-        return node.scrollHeight - node.scrollTop - node.clientHeight <= 8;
-      }
-
       function buildAssistantRow(msg, chat, isLast) {
         const stream = state.streams.get(chat.id) || null;
         const readOnly = isReadOnlyChat(chat);
@@ -5449,7 +5828,6 @@
             msg,
             chat,
           });
-          scrollActiveReasoningBody(activity, stream);
           typing.hidden = hasReasoning || Boolean(msg.content) || hasActiveTool;
           $('.typing-label', typing).textContent = streamPhaseLabel(stream.phase);
         } else {
@@ -5860,11 +6238,10 @@
           msg: stream.msg,
           chat: stream.chat,
         });
-        // Do not move the transcript or the reasoning body while a touch or
-        // pointer is interacting with it; otherwise a streaming repaint can
-        // shift the summary out from under a tap before the click fires.
+        // Do not move the transcript while a touch or pointer is interacting
+        // with it; otherwise a streaming repaint can shift a summary out from
+        // under a tap before the click fires.
         if (!transcriptInteractionActive()) {
-          scrollActiveReasoningBody(activity, stream);
           if (pinnedToBottom) setChatScrollTop(els.chatScroll.scrollHeight);
         }
 
@@ -6071,10 +6448,10 @@
           const instructions = [
             'Tools are available for this conversation.',
             !isMaintenanceChat && state.settings.fileEnabled
-              ? `File tools only work inside the workspace folder at ${workspaceLabel}. Use relative paths for file tools (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. For multiple changes to one file, use file_patch once with all edits so they apply atomically; use file_write only for new files or when most of the file changes, and file_edit for a single small change. Use file_list or file_search to find files instead of guessing. Use file_info to check a file's size, type, line count, or modified time without reading its contents, and file_diff to compare two text files with a unified diff. Use file_convert to convert between different .txt, .pdf, and .docx formats inside the workspace. Use file_move to rename or reorganize workspace files and directories without changing their contents. Use file_attach when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
+              ? `File tools only work inside the workspace folder at ${workspaceLabel}. Use relative paths for file tools (never absolute paths or ".."). Read a file before editing it; copy exact text without line-number prefixes for old_string. For multiple changes to one file, use file_patch once with all edits so they apply atomically; use file_write only for new files or when most of the file changes, and file_edit for a single small change. Use file_list, file_glob, or file_search to find files instead of guessing. Use file_info to check a file's size, type, line count, or modified time without reading its contents, and file_diff to compare two text files with a unified diff. Use file_convert to convert between different .txt, .pdf, and .docx formats inside the workspace. Use file_move to rename or reorganize workspace files and directories without changing their contents. Use file_attach when the user asks you to look at a PDF, image, or text file; PDFs with selectable text come back as text, while images and scanned PDFs appear as images in the following user message.`
               : '',
             !isMaintenanceChat && state.settings.webEnabled
-              ? `Use web_search for current information and web_fetch to read a page when snippets are not enough${state.settings.fileEnabled ? '; use web_download to save a public file (text, image, video, or any other binary) to a specific workspace path' : ''}. Cite the URLs you relied on.`
+              ? `Use web_search for current information and web_fetch to read a page when snippets are not enough${state.settings.fileEnabled ? '; use web_download to save a public file (text, image, video, or any other binary) to a specific workspace path' : ''}. If web_fetch is blocked by a Cloudflare challenge, use web_search to look for an official public API or API documentation for that site and fetch the API endpoint instead if one is available. Cite the URLs you relied on.`
               : '',
             hasTimeTool
               ? 'Use time_now when you need the current date or time (for example, scheduling, elapsed time, or questions about "now"); do not infer the current time from earlier messages. Otherwise, do not mention the time.'
@@ -6417,7 +6794,6 @@
           abortedByUser: false,
           paintQueued: false,
           reasoningOpen: Boolean(state.settings.reasoningBlocksOpen),
-          reasoningPinned: true,
           finished: false,
           continuations: 0,
           roundStartContent: 0,
@@ -8604,6 +8980,7 @@
       }
 
       function updateToolSettingsUI() {
+        if (els.agentDocsRow) els.agentDocsRow.hidden = !els.agentEnabledInput.checked;
         updateSidebarAgentUi();
       }
 
@@ -9151,9 +9528,16 @@
 
         // Chat list
         els.chatList.addEventListener('click', (event) => {
-          const cronToggle = event.target.closest('[data-cron-toggle]');
-          if (cronToggle) {
-            state.cronSidebarExpanded = !state.cronSidebarExpanded;
+          const jobsRow = event.target.closest('[data-sidebar-jobs]');
+          if (jobsRow) {
+            openCronDialog();
+            return;
+          }
+          const groupToggle = event.target.closest('[data-sidebar-group]');
+          if (groupToggle) {
+            const key = groupToggle.dataset.sidebarGroup || '';
+            if (state.collapsedSidebarGroups.has(key)) state.collapsedSidebarGroups.delete(key);
+            else state.collapsedSidebarGroups.add(key);
             renderSidebar();
             return;
           }
@@ -9284,69 +9668,19 @@
         });
 
         // Scrolling
-        const elementFromTarget = (target) => {
-          if (target instanceof Element) return target;
-          // WebKit touch events can target a text node; use its parent element.
-          return target && target.parentElement instanceof Element ? target.parentElement : null;
-        };
-        const nestedVerticalScroller = (target) => {
-          let node = elementFromTarget(target);
-          while (node && node !== els.chatScroll) {
-            // Only vertically scrollable transcript blocks participate in the
-            // handoff. Don't treat horizontal wrappers like tables or code
-            // blocks as vertical scrollers just because CSS resolves their
-            // computed overflow-y to auto.
-            if ((node.matches('.reasoning-body, .tc-pre'))
-              && node.scrollHeight > node.clientHeight + 1) {
-              return node;
-            }
-            node = node.parentElement;
-          }
-          return null;
-        };
-        const nestedCanScrollUp = (target) => {
-          const node = nestedVerticalScroller(target);
-          return Boolean(node && node.scrollTop > 0);
-        };
         const markUserScrollingUp = () => {
           programmaticScrollTops = [];
           pinnedToBottom = false;
           upwardScrollIntent = true;
         };
-        // Trackpad/mouse wheel: when the pointer is inside a nested scroller
-        // that has reached its limit, prevent the WKWebView/page from taking
-        // the rest of the scroll and move the transcript instead.
         els.chatScroll.addEventListener('wheel', (event) => {
           const deltaY = Number(event.deltaY) || 0;
-          const inner = nestedVerticalScroller(event.target);
-          if (!inner) {
-            if (deltaY < 0) {
-              if (els.chatScroll.scrollTop > 0) markUserScrollingUp();
-            } else if (deltaY > 0) {
-              upwardScrollIntent = false;
-            }
-            return;
-          }
-          const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? els.chatScroll.clientHeight : 1;
-          const delta = deltaY * unit;
-          if (!delta) return;
-          const canInnerScroll = inner.scrollHeight > inner.clientHeight + 1;
-          const atTop = inner.scrollTop <= 0.5;
-          const atBottom = inner.scrollTop + inner.clientHeight >= inner.scrollHeight - 1;
-          const goingDown = delta > 0;
-          if (canInnerScroll && !(goingDown ? atBottom : atTop)) return;
-          event.preventDefault();
-          lastUserTranscriptScrollAt = performance.now();
-          const maxChatTop = Math.max(0, els.chatScroll.scrollHeight - els.chatScroll.clientHeight);
-          if (goingDown) {
+          if (deltaY < 0) {
+            if (els.chatScroll.scrollTop > 0) markUserScrollingUp();
+          } else if (deltaY > 0) {
             upwardScrollIntent = false;
-            els.chatScroll.scrollTop = Math.min(maxChatTop, els.chatScroll.scrollTop + delta);
-          } else {
-            if (els.chatScroll.scrollTop <= 0) return;
-            markUserScrollingUp();
-            els.chatScroll.scrollTop = Math.max(0, els.chatScroll.scrollTop + delta);
           }
-        }, { passive: false });
+        }, { passive: true });
         // Track active touches/pointers in the transcript so streaming
         // repaints pause auto-scrolling and don't move controls mid-tap.
         for (const type of ['touchstart', 'touchmove']) {
@@ -9359,53 +9693,6 @@
         window.addEventListener('pointerup', endTranscriptInteraction, true);
         window.addEventListener('pointercancel', endTranscriptInteraction, true);
 
-        // iOS WKWebView chains a nested scrollable block straight to the
-        // outer page after it reaches its boundary instead of scrolling the
-        // transcript. Track the inner scroller and hand boundary drags to
-        // .chat-scroll manually so the transcript takes over.
-        let nestedTouch = null;
-        els.chatScroll.addEventListener('touchstart', (event) => {
-          const touch = event.touches && event.touches.length === 1 ? event.touches[0] : null;
-          if (!touch) { nestedTouch = null; return; }
-          nestedTouch = {
-            inner: nestedVerticalScroller(event.target),
-            lastY: touch.clientY,
-            lastX: touch.clientX,
-          };
-        }, { passive: true, capture: true });
-        els.chatScroll.addEventListener('touchmove', (event) => {
-          if (!nestedTouch || !nestedTouch.inner || !event.touches || event.touches.length !== 1) return;
-          const touch = event.touches[0];
-          const deltaY = touch.clientY - nestedTouch.lastY;
-          const deltaX = touch.clientX - nestedTouch.lastX;
-          nestedTouch.lastY = touch.clientY;
-          nestedTouch.lastX = touch.clientX;
-          if (!Number.isFinite(deltaY) || Math.abs(deltaY) < 0.5) return;
-          if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 6) return;
-          const inner = nestedTouch.inner;
-          if (!inner.isConnected) { nestedTouch.inner = null; return; }
-          const canInnerScroll = inner.scrollHeight > inner.clientHeight + 1;
-          const atTop = inner.scrollTop <= 0.5;
-          const atBottom = inner.scrollTop + inner.clientHeight >= inner.scrollHeight - 1;
-          const goingUp = deltaY < 0;
-          if (canInnerScroll && !(goingUp ? atBottom : atTop)) return;
-          // The inner block cannot move further in this direction (or does not
-          // scroll at all): hand the drag to the transcript and stop the page.
-          event.preventDefault();
-          const maxChatTop = Math.max(0, els.chatScroll.scrollHeight - els.chatScroll.clientHeight);
-          if (deltaY > 0) {
-            if (els.chatScroll.scrollTop <= 0) return;
-            markUserScrollingUp();
-            els.chatScroll.scrollTop = Math.max(0, els.chatScroll.scrollTop - deltaY);
-          } else {
-            upwardScrollIntent = false;
-            if (els.chatScroll.scrollTop >= maxChatTop - 0.5) return;
-            els.chatScroll.scrollTop = Math.min(maxChatTop, els.chatScroll.scrollTop - deltaY);
-          }
-        }, { passive: false, capture: true });
-        els.chatScroll.addEventListener('touchend', () => { nestedTouch = null; }, { passive: true, capture: true });
-        els.chatScroll.addEventListener('touchcancel', () => { nestedTouch = null; }, { passive: true, capture: true });
-
         let lastTouchY = null;
         els.chatScroll.addEventListener('touchstart', (event) => {
           lastTouchY = event.touches && event.touches[0] ? event.touches[0].clientY : null;
@@ -9416,7 +9703,7 @@
           if (!event.defaultPrevented && lastTouchY !== null) {
             const deltaY = touch.clientY - lastTouchY;
             if (deltaY > 0) {
-              if (els.chatScroll.scrollTop > 0 && !nestedCanScrollUp(event.target)) markUserScrollingUp();
+              if (els.chatScroll.scrollTop > 0) markUserScrollingUp();
             } else if (deltaY < 0) {
               upwardScrollIntent = false;
             }
@@ -9501,7 +9788,7 @@
           // when the iOS keyboard accessory bar disappears. Keep composer
           // focus during the mousedown so the first tap lands on the button,
           // then dismiss the keyboard after its click handler has run.
-          const sidebarActionButtons = [els.sidebarCronBtn, els.settingsBtnSide, els.workspaceBtn];
+          const sidebarActionButtons = [els.settingsBtnSide, els.workspaceBtn];
           for (const button of sidebarActionButtons) {
             if (!button) continue;
             button.addEventListener('mousedown', (event) => {
@@ -9515,6 +9802,20 @@
               }, 0);
             });
           }
+          // The sticky Scheduled jobs row is created inside the scrolling
+          // history list, so delegate the same focus-preserving behavior.
+          els.chatList.addEventListener('mousedown', (event) => {
+            if (!event.target.closest('.sidebar-jobs-row')) return;
+            if (document.activeElement !== els.input) return;
+            event.preventDefault();
+          }, true);
+          els.chatList.addEventListener('click', (event) => {
+            if (!event.target.closest('.sidebar-jobs-row')) return;
+            if (document.activeElement !== els.input) return;
+            setTimeout(() => {
+              if (document.activeElement === els.input) els.input.blur();
+            }, 0);
+          });
         }
 
         // Message list delegation
@@ -9600,7 +9901,35 @@
         els.settingsDialog.addEventListener('click', (event) => {
           if (!event.target.closest('.modal-card')) closeSettings();
         });
-        els.sidebarCronBtn.addEventListener('click', openCronDialog);
+        els.openAgentDocsBtn.addEventListener('click', openAgentDocsDialog);
+        els.closeAgentDocsBtn.addEventListener('click', closeAgentDocsDialog);
+        els.cancelAgentDocsBtn.addEventListener('click', closeAgentDocsDialog);
+        els.agentDocsForm.addEventListener('submit', handleAgentDocsSubmit);
+        els.agentDocsDialog.addEventListener('click', (event) => {
+          if (!event.target.closest('.modal-card')) closeAgentDocsDialog();
+        });
+        els.agentDocAgentTab.addEventListener('click', () => setAgentDocTab('agent'));
+        els.agentDocMemoryTab.addEventListener('click', () => setAgentDocTab('memory'));
+        els.agentDocAgentTab.addEventListener('keydown', (event) => {
+          if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+          event.preventDefault();
+          setAgentDocTab('memory');
+          els.agentDocMemoryTab.focus();
+        });
+        els.agentDocMemoryTab.addEventListener('keydown', (event) => {
+          if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+          event.preventDefault();
+          setAgentDocTab('agent');
+          els.agentDocAgentTab.focus();
+        });
+        els.agentDocAgentInput.addEventListener('input', () => {
+          showAgentDocsError('');
+          updateAgentDocMeta();
+        });
+        els.agentDocMemoryInput.addEventListener('input', () => {
+          showAgentDocsError('');
+          updateAgentDocMeta();
+        });
         els.closeCronBtn.addEventListener('click', closeCronDialog);
         els.closeCronFootBtn.addEventListener('click', closeCronDialog);
         els.newCronBtn.addEventListener('click', () => openCronEditor(null));
@@ -9613,6 +9942,11 @@
           updateCronTimingFields();
         });
         els.cronList.addEventListener('click', (event) => {
+          const runNow = event.target.closest('[data-cron-action="run"]');
+          if (runNow) {
+            runCronJobFromViewer(runNow.dataset.cronId);
+            return;
+          }
           const edit = event.target.closest('[data-cron-action="edit"]');
           if (!edit) return;
           const job = state.cronJobs.find((item) => item.id === edit.dataset.cronId);
@@ -9678,6 +10012,7 @@
           }
         });
         els.fileEnabledInput.addEventListener('change', updateToolSettingsUI);
+        els.agentEnabledInput.addEventListener('change', updateToolSettingsUI);
         els.workspaceBtn.addEventListener('click', async () => {
           if (!bridge || typeof bridge.openWorkspace !== 'function') {
             toast('Workspace is only available in the desktop app.', 'error');

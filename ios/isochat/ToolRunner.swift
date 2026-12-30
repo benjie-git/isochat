@@ -118,6 +118,8 @@ enum ToolRunner {
             switch name {
             case "file_list":
                 content = try workspace.listFiles(path: args["path"], depth: args["depth"])
+            case "file_glob":
+                content = try workspace.globFiles(pattern: args["pattern"], path: args["path"])
             case "file_read":
                 content = try workspace.readFile(path: args["path"], offset: args["offset"], limit: args["limit"])
             case "file_info":

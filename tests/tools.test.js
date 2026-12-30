@@ -11,13 +11,13 @@ const { getToolDefinitions, executeTool, _internal } = require('../lib/tools');
 
 test('tool definitions respect file and web toggles', () => {
   const all = getToolDefinitions({ allowFiles: true, allowWeb: true }).map((tool) => tool.function.name);
-  assert.deepEqual(all, ['file_list', 'file_read', 'file_info', 'file_diff', 'file_check_syntax', 'file_attach', 'file_search', 'file_write', 'file_edit', 'file_patch', 'file_move', 'file_convert', 'web_search', 'web_fetch', 'web_download', 'time_now']);
+  assert.deepEqual(all, ['file_list', 'file_glob', 'file_read', 'file_info', 'file_diff', 'file_check_syntax', 'file_attach', 'file_search', 'file_write', 'file_edit', 'file_patch', 'file_move', 'file_convert', 'web_search', 'web_fetch', 'web_download', 'time_now']);
 
   const webOnly = getToolDefinitions({ allowFiles: false, allowWeb: true }).map((tool) => tool.function.name);
   assert.deepEqual(webOnly, ['web_search', 'web_fetch', 'time_now']);
 
   const filesOnly = getToolDefinitions({ allowFiles: true, allowWeb: false }).map((tool) => tool.function.name);
-  assert.deepEqual(filesOnly, ['file_list', 'file_read', 'file_info', 'file_diff', 'file_check_syntax', 'file_attach', 'file_search', 'file_write', 'file_edit', 'file_patch', 'file_move', 'file_convert', 'time_now']);
+  assert.deepEqual(filesOnly, ['file_list', 'file_glob', 'file_read', 'file_info', 'file_diff', 'file_check_syntax', 'file_attach', 'file_search', 'file_write', 'file_edit', 'file_patch', 'file_move', 'file_convert', 'time_now']);
 
   const none = getToolDefinitions({ allowFiles: false, allowWeb: false }).map((tool) => tool.function.name);
   assert.deepEqual(none, ['time_now']);
@@ -287,6 +287,26 @@ test('web_fetch retries one 429 after Retry-After and reports persistent throttl
   }
 });
 
+test('web_fetch explains Cloudflare challenges and suggests looking up an API', async () => {
+  const originalLookup = dns.lookup;
+  const originalFetch = global.fetch;
+  dns.lookup = async () => [{ address: '93.184.216.34', family: 4 }];
+  global.fetch = async () => new Response('<title>Just a moment...</title>', {
+    status: 403,
+    headers: { 'content-type': 'text/html', 'cf-mitigated': 'challenge' },
+  });
+  try {
+    const result = await executeTool('web_fetch', { url: 'https://example.com/blocked' }, { workspace: null });
+    assert.equal(result.ok, false);
+    assert.match(result.error, /Cloudflare browser challenge/i);
+    assert.match(result.error, /web_search.*public API/i);
+    assert.match(result.error, /otherwise use another source/i);
+  } finally {
+    dns.lookup = originalLookup;
+    global.fetch = originalFetch;
+  }
+});
+
 test('private and local addresses are blocked for web_fetch', async () => {
   const blocked = [
     'http://localhost/',
@@ -538,6 +558,9 @@ test('temporary atomic-write files stay hidden from list and search', async () =
     const searched = await executeTool('file_search', { pattern: 'temporary-secret' }, { workspace });
     assert.equal(searched.ok, true, searched.error);
     assert.match(searched.content, /No matches/);
+    const globbed = await executeTool('file_glob', { pattern: '**/*.txt' }, { workspace });
+    assert.equal(globbed.ok, true, globbed.error);
+    assert.equal(globbed.content, 'visible.txt');
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
