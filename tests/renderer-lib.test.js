@@ -152,6 +152,10 @@ test('markdown renderer escapes raw HTML and blocks javascript: links', () => {
   assert.ok(!inline.includes('<img'));
   assert.ok(inline.includes('href="https://example.com"'));
 
+  const fileLink = renderInline('Open [**index.html**](file:///tmp/site/index.html).');
+  assert.ok(fileLink.includes('href="file:///tmp/site/index.html"'));
+  assert.ok(fileLink.includes('<strong>index.html</strong>'));
+
   const html = renderMarkdown('# Title\n\n- item 1\n- item 2\n\n```js\nconst x = 1 < 2;\n```', { copyIcon: '<svg></svg>' });
   assert.ok(html.includes('<h1>Title</h1>'));
   assert.ok(html.includes('<ul><li>item 1</li><li>item 2</li></ul>'));

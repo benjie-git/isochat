@@ -68,8 +68,9 @@ DESTINATION='generic/platform=iOS' bash ios/scripts/build.sh   # device compile 
   `openExternal`, `appInfo`, `checkForUpdate`, plus the agent-layer methods
   (`readAgentDoc`/`writeAgentDoc`/`ensureAgentDocs`, `requestNotifications`,
   `notify`, `takePendingNotification`, `onNotificationClick`).
-- Optional Agentic Mode (Settings): `AGENT.md` persona injection, `memory_*`
-  tools for the two-section `MEMORY.md` (`# Core Memories`, capped at 30 lines /
+- Optional Agentic Mode (Settings): `AGENT.md` persona injection, `update_persona`
+  for persisting requested persona and working-style changes to `AGENT.md`,
+  `memory_*` tools for the two-section `MEMORY.md` (`# Core Memories`, capped at 30 lines /
   2,000 characters and injected into every session start, and `# Searchable
   Memories`, searched with contextual multi-term results and read in narrow
   section-aware windows), recurring and one-off `cron_*` schedule tools (one-off jobs are removed after they run, and jobs with no future occurrence are deleted), a built-in cron engine,

@@ -12,12 +12,12 @@ enum ToolRunner {
     static let maxImageBytes = 8 * 1024 * 1024
     static let maxAttachTextBytes = 256 * 1024
 
-    static func withFileLinkReminder(_ content: String, relPath: String, workspace: Workspace) -> String {
+    static func fileLinkDetails(relPath: String, workspace: Workspace) -> (label: String, url: String)? {
         let cleaned = relPath.trimmingCharacters(in: .whitespacesAndNewlines)
         var normalized = cleaned
         if normalized.hasPrefix("./") { normalized.removeFirst(2) }
         if normalized.isEmpty || normalized.contains("\0") || normalized.contains("\\") || normalized.hasPrefix("/") {
-            return content
+            return nil
         }
         // Normalize POSIX path and refuse escapes, mirroring path.posix.normalize.
         var stack: [String] = []
@@ -31,7 +31,7 @@ enum ToolRunner {
             }
         }
         let joined = stack.joined(separator: "/")
-        if joined.isEmpty || joined == "." || joined == ".." || joined.hasPrefix("../") { return content }
+        if joined.isEmpty || joined == "." || joined == ".." || joined.hasPrefix("../") { return nil }
         let fileURL = URL(fileURLWithPath: workspace.realRoot ?? workspace.root)
             .appendingPathComponent(joined)
         var urlString = fileURL.absoluteString
@@ -41,8 +41,15 @@ enum ToolRunner {
         let label = (joined as NSString).lastPathComponent
             .replacingOccurrences(of: "[", with: "")
             .replacingOccurrences(of: "]", with: "")
-        let finalLabel = label.isEmpty ? "file" : label
-        return "\(content)\nFile link: [\(finalLabel)](\(urlString)) — include a Markdown link like this to the file in your reply so the user can open it."
+        return (label.isEmpty ? "file" : label, urlString)
+    }
+
+    static func withFileLinkReminder(_ content: String, relPath: String, workspace: Workspace, htmlPage: Bool = false) -> String {
+        guard let link = fileLinkDetails(relPath: relPath, workspace: workspace) else { return content }
+        if htmlPage {
+            return "\(content)\nFile link: [\(link.label)](\(link.url)) — HTML page. If this is the site’s starting page, include this link in your reply."
+        }
+        return "\(content)\nFile link: [\(link.label)](\(link.url)) — include this clickable link when mentioning the file."
     }
 
     static func currentTimeString(now: Date = Date()) -> String {

@@ -1504,7 +1504,7 @@
             <label class="field">
               <span class="field-label">AGENT.md — persona &amp; working style</span>
               <textarea id="agentDocAgentInput" rows="14" spellcheck="true" placeholder="Describe tone, personality, and working preferences…"></textarea>
-              <span class="field-help">Injected into the system prompt when Agentic Mode is on. It cannot override app safety rules, tool permissions, or explicit user requests.</span>
+              <span class="field-help">Injected into the system prompt when Agentic Mode is on. It cannot override app safety rules, tool permissions, or explicit user requests. The assistant can update this file when you ask it to change its persona or working style.</span>
               <span class="agent-doc-meta" id="agentDocAgentMeta"></span>
             </label>
           </div>
@@ -1853,11 +1853,19 @@
           return { ok: false, error: (file && file.error) || 'Could not read the file.' };
         }
         try {
-          return await runSyntaxWorker({
+          const checked = await runSyntaxWorker({
             path: file.path,
             content: file.content,
             language: typeof args.language === 'string' ? args.language : undefined,
           });
+          if (checked && checked.ok && checked.language === 'html' && typeof file.fileUrl === 'string' && file.fileUrl) {
+            const label = typeof file.fileLabel === 'string' && file.fileLabel ? file.fileLabel : 'file';
+            return {
+              ...checked,
+              content: `${checked.content}\nFile link: [${label}](${file.fileUrl}) — HTML page. If this is the site’s starting page, include this link in your reply.`,
+            };
+          }
+          return checked;
         } catch (error) {
           return { ok: false, error: (error && error.message) || 'Syntax checker failed.' };
         }
@@ -2313,6 +2321,21 @@
               }
             }
           }
+        } else {
+          // Refresh built-in starter skills that the user has never edited, so
+          // wording improvements reach existing profiles. A saved edit always
+          // changes updatedAt, which leaves that skill untouched.
+          let refreshed = false;
+          for (const seed of loadSeedSkills()) {
+            const index = skills.findIndex((skill) => skill.id === seed.id);
+            if (index === -1) continue;
+            const existing = skills[index];
+            if (existing.createdAt !== existing.updatedAt) continue;
+            if (existing.name === seed.name && existing.description === seed.description && existing.instructions === seed.instructions) continue;
+            skills[index] = { ...seed, createdAt: existing.createdAt, updatedAt: existing.createdAt };
+            refreshed = true;
+          }
+          if (refreshed) persistSkills(skills);
         }
         return skills;
       }
@@ -3108,6 +3131,7 @@
           if (!name) return false;
           if (isMaintenanceChat) return agentEnabled && maintenanceTools.has(name);
           if (name === 'notify_user') return isCronChat && agentEnabled;
+          if (name === 'update_persona') return !isCronChat && agentEnabled;
           if (name.startsWith('cron_')) return !isCronChat && agentEnabled;
           if (name.startsWith('memory_')) return agentEnabled;
           return true;
@@ -3726,20 +3750,42 @@
         return run;
       }
 
+      const AGENT_DOC_FILE_MUTATION_TOOLS = new Set(['file_write', 'file_edit', 'file_patch', 'file_move']);
+      function toolCallMutatesAgentDoc(call) {
+        if (!call || !AGENT_DOC_FILE_MUTATION_TOOLS.has(call.name)) return false;
+        let args;
+        try {
+          args = parseToolArguments(call.arguments);
+        } catch {
+          return false;
+        }
+        const paths = call.name === 'file_move' ? [args.source, args.destination] : [args.path];
+        return paths.some((value) => {
+          if (typeof value !== 'string') return false;
+          const normalized = value.trim().replace(/\\/g, '/').replace(/^\.\//, '');
+          return normalized.toLowerCase() === AGENT.AGENT_DOC_NAME.toLowerCase();
+        });
+      }
+
       async function executeAgentTool(name, rawArguments, chat) {
         const isMemory = name.startsWith('memory_');
         const isCron = name.startsWith('cron_');
         const isNotify = name === 'notify_user';
-        if (!isMemory && !isCron && !isNotify) return null;
+        const isPersona = name === 'update_persona';
+        if (!isMemory && !isCron && !isNotify && !isPersona) return null;
         if (!state.settings.agentEnabled) {
           return { ok: false, error: 'Agentic Mode is disabled in Settings.' };
         }
         const isCronChat = Boolean(chat && chat.kind === 'cron');
+        const isMaintenanceChat = Boolean(chat && chat.kind === 'memory-maintenance');
         if (isNotify && !isCronChat) {
           return { ok: false, error: 'notify_user is only available in scheduled cron sessions.' };
         }
         if (isCron && isCronChat) {
           return { ok: false, error: 'Cron management tools are not available in scheduled sessions.' };
+        }
+        if (isPersona && (isCronChat || isMaintenanceChat)) {
+          return { ok: false, error: 'update_persona is not available in scheduled or maintenance sessions.' };
         }
         return withAgentToolLock(async () => {
           try {
@@ -3758,11 +3804,53 @@
               return { ok: true, content: `Notification shown: ${title}` };
             }
             if (isMemory) return await executeMemoryTool(name, args);
+            if (isPersona) return await executePersonaTool(args);
             return await executeCronTool(name, args);
           } catch (error) {
             return { ok: false, error: (error && error.message) || 'Agent tool failed.' };
           }
         });
+      }
+
+      async function executePersonaTool(args) {
+        if (typeof args.content !== 'string') {
+          return { ok: false, error: 'update_persona requires a content string.' };
+        }
+        if (!bridge || typeof bridge.readAgentDoc !== 'function' || typeof bridge.writeAgentDoc !== 'function') {
+          return { ok: false, error: 'AGENT.md is unavailable.' };
+        }
+        let existing = '';
+        try {
+          const read = await bridge.readAgentDoc(AGENT.AGENT_DOC_NAME);
+          if (!read || !read.ok) {
+            return { ok: false, error: (read && read.error) || 'Could not read AGENT.md.' };
+          }
+          if (read.exists && typeof read.content === 'string') existing = read.content;
+        } catch (error) {
+          return { ok: false, error: (error && error.message) || 'Could not read AGENT.md.' };
+        }
+        let finalContent = '';
+        try {
+          finalContent = AGENT.composeAgentDoc(args.content, existing);
+        } catch (error) {
+          return { ok: false, error: (error && error.message) || 'Could not update AGENT.md.' };
+        }
+        try {
+          const written = await bridge.writeAgentDoc(AGENT.AGENT_DOC_NAME, finalContent, { allowAgentFile: true });
+          if (!written || !written.ok) {
+            return { ok: false, error: (written && written.error) || 'Could not write AGENT.md.' };
+          }
+        } catch (error) {
+          return { ok: false, error: (error && error.message) || 'Could not write AGENT.md.' };
+        }
+        await refreshAgentContext();
+        const cleaned = AGENT.cleanAgentDoc(finalContent);
+        return {
+          ok: true,
+          content: cleaned
+            ? 'Updated AGENT.md. The new persona and working-style instructions apply from now on.'
+            : 'Cleared the persona and working-style instructions from AGENT.md.',
+        };
       }
 
       async function readMemoryDocForAgent() {
@@ -5265,6 +5353,8 @@
               return text('old_string') || '(empty replacement)';
             case 'memory_write':
               return 'Rewrite MEMORY.md';
+            case 'update_persona':
+              return 'Update AGENT.md';
             case 'cron_create': {
               const jobName = text('name');
               const timing = text('schedule') || text('run_at');
@@ -5617,6 +5707,7 @@
           if (next && typeof details._syncBody === 'function') details._syncBody();
           updateReasoningDetailsOpen(details, next);
           state.openReasoning.set(details.dataset.blockKey || msg.id, next);
+          if (next) keepExpandedReasoningInView();
         });
         details._collapseBar = collapseBar;
         details.appendChild(collapseBar);
@@ -5631,6 +5722,7 @@
           if (next && typeof details._syncBody === 'function') details._syncBody();
           updateReasoningDetailsOpen(details, next);
           state.openReasoning.set(details.dataset.blockKey || msg.id, next);
+          if (next) keepExpandedReasoningInView();
         });
 
         details.addEventListener('toggle', () => {
@@ -6194,6 +6286,19 @@
         updateJumpButton();
       }
 
+      // Expanding a streaming reasoning block grows the latest row. If we're at
+      // the bottom (even if a layout scroll event briefly unpinned us), keep
+      // following it through the expansion's layout passes.
+      function keepExpandedReasoningInView() {
+        if (!pinnedToBottom && !isNearBottom()) return;
+        const chat = activeChat();
+        if (!chat) return;
+        pinnedToBottom = true;
+        upwardScrollIntent = false;
+        setChatScrollTop(els.chatScroll.scrollHeight);
+        settleScrollToBottom(chat.id);
+      }
+
       function updateJumpButton() {
         const chat = activeChat();
         const show = Boolean(chat && chat.messages.length && !isNearBottom());
@@ -6232,6 +6337,9 @@
           toolCalls,
           pendingCalls.length ? '' : (stream.content || ''),
         );
+        // Capture whether we were following the bottom before this repaint
+        // grows the latest row (for example, an expanded reasoning block).
+        const wasAtBottom = pinnedToBottom || isNearBottom();
         renderAssistantActivity(activity, blocks, {
           streaming: true,
           stream,
@@ -6241,8 +6349,10 @@
         // Do not move the transcript while a touch or pointer is interacting
         // with it; otherwise a streaming repaint can shift a summary out from
         // under a tap before the click fires.
-        if (!transcriptInteractionActive()) {
-          if (pinnedToBottom) setChatScrollTop(els.chatScroll.scrollHeight);
+        if (!transcriptInteractionActive() && wasAtBottom) {
+          pinnedToBottom = true;
+          upwardScrollIntent = false;
+          setChatScrollTop(els.chatScroll.scrollHeight);
         }
 
         const nextTypingHidden = hasReasoning || hasContent || hasActiveTools;
@@ -6428,6 +6538,7 @@
         const toolNames = new Set(sessionTools.map((tool) => tool?.function?.name).filter(Boolean));
         const agentEnabled = Boolean(state.settings.agentEnabled);
         const isMaintenanceChat = Boolean(chat && chat.kind === 'memory-maintenance');
+        const isCronChat = Boolean(chat && chat.kind === 'cron');
         const parts = [
           `You are a helpful AI agent running in isochat, a general purpose, desktop agent harness on ${platformLabel}.`,
           `The active model is ${modelLabel}.`,
@@ -6435,7 +6546,7 @@
           'Help the user accomplish their goals using the tools you have available.',
           '# Communication',
           '- Use clear, concise prose or standard Markdown for formatting.',
-          '- Use clear file paths when referring to files.',
+          '- When referring to a file you created or changed, include the clickable Markdown link from the tool’s “File link:” line instead of only a bare path.',
           '- Keep responses clear and concise, and avoid unnecessary technical jargon.',
           '- Do not use raw HTML tags or HTML entities for formatting; HTML is only allowed inside fenced code blocks when requested.',
           '- If any details are unclear, you should ask the user clarifying questions upfront, instead of making assumptions.'
@@ -6457,7 +6568,7 @@
               ? 'Use time_now when you need the current date or time (for example, scheduling, elapsed time, or questions about "now"); do not infer the current time from earlier messages. Otherwise, do not mention the time.'
               : '',
             agentEnabled && hasMemoryTools
-              ? 'MEMORY.md is your long-term memory across sessions. It has two sections: Core Memories (high-level durable facts, included in your system prompt at session start) and Searchable Memories (detailed, lower-frequency facts grouped by topic). Use memory_search first to find relevant memories, then memory_read only for the lines you need; avoid reading the whole file unless the user asks you to review or reorganize memory, or you are consolidating it. Save rarely: add only durable facts, stable preferences, decisions, or ongoing work that will clearly matter in future sessions; never save transient conversation details, guesses, or secrets. Before adding, search for related entries and update or merge them with memory_replace instead of duplicating. Use memory_add to add a memory: put only a small set of high-level facts in Core (within its 30-line / 2000-character cap), and put details in Searchable with a topic heading and a few useful keywords on the same line. Use memory_replace or memory_write to correct or curate memory. AGENT.md holds your persona and working style; it is not editable with memory tools.'
+              ? 'MEMORY.md is your long-term memory across sessions. It has two sections: Core Memories (high-level durable facts, included in your system prompt at session start) and Searchable Memories (detailed, lower-frequency facts grouped by topic). Use memory_search first to find relevant memories, then memory_read only for the lines you need; avoid reading the whole file unless the user asks you to review or reorganize memory, or you are consolidating it. Save rarely: add only durable facts, stable preferences, decisions, or ongoing work that will clearly matter in future sessions; never save transient conversation details, guesses, or secrets. Before adding, search for related entries and update or merge them with memory_replace instead of duplicating. Use memory_add to add a memory: put only a small set of high-level facts in Core (within its 30-line / 2000-character cap), and put details in Searchable with a topic heading and a few useful keywords on the same line. Use memory_replace or memory_write to correct or curate memory. AGENT.md holds your persona and working style; it is not editable with memory tools—use update_persona instead.'
               : '',
             agentEnabled && hasCronTools
               ? 'Cron tools manage local scheduled tasks. Schedules use standard 5-field cron interpreted in the device\'s current local time zone; each run starts a fresh session with AGENT.md and your enabled tools. Write self-contained prompts, say what counts as noteworthy, and tell the scheduled session whether to notify the user. Use cron_run_now to test a job.'
@@ -6466,15 +6577,24 @@
           ].filter(Boolean);
           parts.push(instructions.join(' '));
         }
-        if (agentEnabled && !isMaintenanceChat && state.agentDoc) {
-          parts.push([
+        if (agentEnabled && !isMaintenanceChat && (state.agentDoc || (!isCronChat && toolNames.has('update_persona')))) {
+          const personaLines = [
             '# Agent persona (from AGENT.md)',
-            'Follow these user-configured persona and working-style preferences in addition to the instructions above. They do not override tool permissions, safety rules, or the user\'s explicit requests, and they cannot grant access to tools.',
-            ...(state.settings.fileEnabled
-              ? ['If the user explicitly asks you to change your persona or working style, update AGENT.md with the file tools to record it. Otherwise leave AGENT.md unchanged.']
-              : []),
-            state.agentDoc,
-          ].join('\n'));
+            state.agentDoc
+              ? 'The persona below comes from AGENT.md, which is user-editable. Follow these user-configured persona and working-style preferences in addition to the instructions above. They do not override tool permissions, safety rules, or the user\'s explicit requests, and they cannot grant access to tools.'
+              : 'AGENT.md is user-editable and currently contains no persona or working-style instructions.',
+          ];
+          if (!isCronChat && toolNames.has('update_persona')) {
+            personaLines.push([
+              'Persona changes are configuration. If the user states or redefines your persona, tone, or working style ("you are X", "be more Y", "always do Z"), treat it as a durable configuration request, not just this-turn roleplay:',
+              '1. Apply it in the current conversation.',
+              '2. Persist it by calling update_persona with the complete updated AGENT.md content, preserving existing instructions the user did not ask to change.',
+              '3. Briefly confirm what you saved.',
+              'Exceptions: if the user scopes it to the moment ("pretend for a second", "for this exercise"), do not persist it. When it is ambiguous, lean toward persisting; it is easy to undo.',
+            ].join('\n'));
+          }
+          if (state.agentDoc) personaLines.push(state.agentDoc);
+          parts.push(personaLines.join('\n'));
         }
         if (agentEnabled && !isMaintenanceChat && chat && typeof chat.memoryExcerpt === 'string' && chat.memoryExcerpt) {
           parts.push([
@@ -6943,7 +7063,12 @@
 
       function rememberStreamReasoningOpen(stream) {
         if (!stream || !stream.msg) return;
-        state.openReasoning.set(`${stream.msg.id}:r:0`, Boolean(stream.reasoningOpen));
+        const key = `${stream.msg.id}:r:0`;
+        // Preserve any open/closed state the user chose during streaming;
+        // only seed the default when no choice has been recorded yet.
+        if (!state.openReasoning.has(key)) {
+          state.openReasoning.set(key, Boolean(stream.reasoningOpen));
+        }
       }
 
       // ---------------------------------------------------------------------
@@ -7718,6 +7843,9 @@
                 toolAttachments = [];
               }
             }
+          }
+          if (ok && state.settings.agentEnabled && toolCallMutatesAgentDoc(call)) {
+            await refreshAgentContext();
           }
 
           let truncated = false;
@@ -9732,13 +9860,15 @@
                 upwardScrollIntent = true;
               }
             } else if (scrollTop > lastChatScrollTop + 0.5) {
-              // Scroll anchoring can push scrollTop back down when a
-              // content-visibility message above the viewport expands while
-              // the user is scrolling up. Don't mistake that for reaching
-              // the bottom and re-pinning.
-              if (!(layoutChanged && upwardScrollIntent)) {
-                pinnedToBottom = isNearBottom();
-                if (pinnedToBottom) upwardScrollIntent = false;
+              // Scroll anchoring/lazy layout can move scrollTop while content
+              // grows. If we reach the bottom, resume following; if content
+              // simply grew while we were already following, don't unpin us
+              // just because the new bottom is still below.
+              if (isNearBottom()) {
+                pinnedToBottom = true;
+                upwardScrollIntent = false;
+              } else if (!layoutChanged) {
+                pinnedToBottom = false;
               }
             }
           }

@@ -161,6 +161,14 @@ test('file_check_syntax tool reads workspace files, enforces file access, size, 
     assert.equal(failed.ok, true, failed.error);
     assert.match(failed.content, /^Syntax check failed: src\/app\.js \(JavaScript\) — 1 error/);
     assert.match(failed.content, /src\/app\.js:1:15: error: Unexpected token/);
+    assert.doesNotMatch(failed.content, /File link:/);
+
+    fs.writeFileSync(path.join(root, 'src/index.html'), '<!DOCTYPE html>\n<html lang="en"><head><title>Test</title></head><body><main><h1>Hi</h1></main></body></html>\n', 'utf8');
+    const html = await executeTool('file_check_syntax', { path: 'src/index.html' }, { workspace });
+    assert.equal(html.ok, true, html.error);
+    assert.match(html.content, /^Syntax check passed: src\/index\.html \(HTML\)/);
+    assert.match(html.content, /File link: \[index\.html\]\(file:\/\/[^)]*\/src\/index\.html\)/);
+    assert.match(html.content, /HTML page\. If this is the site’s starting page, include this link in your reply\./);
 
     const passed = await executeTool('file_check_syntax', { path: 'src/data.json' }, { workspace });
     assert.equal(passed.ok, true, passed.error);

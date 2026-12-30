@@ -25,7 +25,7 @@ test('tool definitions respect file and web toggles', () => {
   const withAgent = getToolDefinitions({ allowFiles: false, allowWeb: false, allowAgent: true }).map((tool) => tool.function.name);
   assert.deepEqual(withAgent, [
     'time_now',
-    'memory_read', 'memory_search', 'memory_add', 'memory_replace', 'memory_write',
+    'memory_read', 'memory_search', 'memory_add', 'memory_replace', 'memory_write', 'update_persona',
     'cron_create', 'cron_list', 'cron_update', 'cron_delete', 'cron_run_now', 'notify_user',
   ]);
 });

@@ -15,6 +15,7 @@ self.onmessage = function (event) {
     self.postMessage({
       id: id,
       ok: true,
+      language: result.language,
       content: syntax.formatSyntaxResult(data.path, result),
     });
   } catch (error) {

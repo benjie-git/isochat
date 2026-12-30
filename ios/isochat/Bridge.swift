@@ -309,7 +309,12 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             do {
                 _ = try workspace.initialize()
                 let result = try workspace.readTextFile(path: payload["path"])
-                return ["ok": true, "path": result.rel, "content": result.content] as [String: Any]
+                var response: [String: Any] = ["ok": true, "path": result.rel, "content": result.content]
+                if let link = ToolRunner.fileLinkDetails(relPath: result.rel, workspace: workspace) {
+                    response["fileLabel"] = link.label
+                    response["fileUrl"] = link.url
+                }
+                return response
             } catch let error as WorkspaceError {
                 return ["ok": false, "error": error.message] as [String: Any]
             } catch {

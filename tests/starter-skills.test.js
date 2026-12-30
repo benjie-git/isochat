@@ -23,6 +23,10 @@ test('seed skills are well-formed and have unique ids', () => {
   }
   assert.ok(ids.has('skill-website-builder'));
   assert.ok(ids.has('skill-copy-editor'));
+  const website = seedSkills.find((skill) => skill.id === 'skill-website-builder');
+  assert.match(website.instructions, /\[\*\*Open index\.html\*\*\]\(file:\/\//);
+  assert.match(website.instructions, /Do not give only a plain path/i);
+  assert.doesNotMatch(website.instructions, /for example "newProjectDir\/index\.html"/);
   const copyEdit = seedSkills.find((skill) => skill.id === 'skill-copy-editor');
   assert.match(copyEdit.instructions, /HTML report/i);
   assert.match(copyEdit.instructions, /Never edit the original document/i);
