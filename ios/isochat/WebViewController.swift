@@ -15,6 +15,10 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
     private var webViewBottomConstraint: NSLayoutConstraint!
     private var hasStarted = false
     private var focusTranscriptOnActivate = false
+    private var reloadWorkItem: DispatchWorkItem?
+    private var pendingReloadRestartsServer = false
+    private var loadFailureCount = 0
+    private var loadErrorLabel: UILabel?
 
     // If a tap in the transcript does blur the composer and hide the keyboard,
     // resizing the web view immediately would move the content before WebKit
@@ -90,14 +94,48 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         focusTranscriptOnActivate = false
         ensureStarted()
         guard hasStarted else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.resumeForeground(shouldFocusTranscript: shouldFocusTranscript)
+        }
+    }
+
+    private func isSceneForegroundActive() -> Bool {
+        view.window?.windowScene?.activationState == .foregroundActive
+    }
+
+    private func resumeForeground(shouldFocusTranscript: Bool) {
+        guard hasStarted else { return }
+        // If a load is already in flight, let it finish. If the web content
+        // process died while suspended, the probe fails and we reload below.
+        guard !webView.isLoading else { return }
+        // A listener can be torn down while the app is suspended. Make sure the
+        // loopback server is actually alive before talking to the page.
+        do {
+            let server = try LocalWebServer.shared()
+            self.server = server
+            appURL = try server.start()
+        } catch {
+            scheduleAppReload(restartServer: true)
+            return
+        }
+        webView.evaluateJavaScript("Boolean(window.__isochatSetForeground)") { [weak self] value, error in
+            guard let self else { return }
+            if error != nil || (value as? Bool) != true {
+                self.loadAppURL()
+                return
+            }
+            self.clearLoadError()
+            self.sendForegroundScripts(shouldFocusTranscript: shouldFocusTranscript)
+        }
+    }
+
+    private func sendForegroundScripts(shouldFocusTranscript: Bool) {
         let script = [
             "window.__isochatSetForeground && window.__isochatSetForeground(true);",
             "window.__isochatResumeBackgroundPaused && window.__isochatResumeBackgroundPaused();",
             shouldFocusTranscript ? "window.__isochatFocusTranscript && window.__isochatFocusTranscript();" : "",
         ].joined(separator: " ")
-        DispatchQueue.main.async { [weak self] in
-            self?.webView.evaluateJavaScript(script, completionHandler: nil)
-        }
+        webView.evaluateJavaScript(script, completionHandler: nil)
     }
 
     private func ensureStarted() {
@@ -283,25 +321,68 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
         do {
             let server = try LocalWebServer.shared()
             self.server = server
-            let url = try server.start()
-            appURL = url
             BackgroundCronManager.shared.foregroundDidStart(webView: webView)
+            loadAppURL()
+        } catch {
+            showLoadError(error)
+            scheduleAppReload(restartServer: true)
+        }
+    }
+
+    private func loadAppURL(restartServer: Bool = false) {
+        reloadWorkItem?.cancel()
+        reloadWorkItem = nil
+        do {
+            let server = try LocalWebServer.shared()
+            self.server = server
+            let url = try (restartServer ? server.restart() : server.start())
+            appURL = url
             webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30))
         } catch {
-            let label = UILabel()
-            label.translatesAutoresizingMaskIntoConstraints = false
-            label.numberOfLines = 0
-            label.textAlignment = .center
-            label.textColor = UIColor(red: 0.22, green: 0.23, blue: 0.21, alpha: 1)
-            label.text = "isochat could not load its interface.\n\(error.localizedDescription)"
-            view.addSubview(label)
-            NSLayoutConstraint.activate([
-                label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-                label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-                label.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 24),
-                label.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24),
-            ])
+            showLoadError(error)
+            scheduleAppReload(restartServer: true)
         }
+    }
+
+    private func scheduleAppReload(restartServer: Bool = false) {
+        if restartServer { pendingReloadRestartsServer = true }
+        guard reloadWorkItem == nil else { return }
+        let exponent = Double(min(loadFailureCount, 4))
+        let delay = min(0.5 * pow(2, exponent), 5)
+        loadFailureCount += 1
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.reloadWorkItem = nil
+            let restart = self.pendingReloadRestartsServer
+            self.pendingReloadRestartsServer = false
+            guard self.hasStarted, self.isSceneForegroundActive() else { return }
+            self.loadAppURL(restartServer: restart)
+        }
+        reloadWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func showLoadError(_ error: Error) {
+        guard loadErrorLabel == nil else { return }
+        let label = UILabel()
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.numberOfLines = 0
+        label.textAlignment = .center
+        label.textColor = UIColor(red: 0.22, green: 0.23, blue: 0.21, alpha: 1)
+        label.text = "isochat could not load its interface.\n\(error.localizedDescription)"
+        view.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            label.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 24),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -24),
+        ])
+        loadErrorLabel = label
+    }
+
+    private func clearLoadError() {
+        loadErrorLabel?.removeFromSuperview()
+        loadErrorLabel = nil
     }
 
     // MARK: - QuickLook & Files browser
@@ -481,7 +562,9 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard view.window?.windowScene?.activationState == .foregroundActive else { return }
+        loadFailureCount = 0
+        clearLoadError()
+        guard isSceneForegroundActive() else { return }
         // Route hardware-keyboard events to the web content on launch; the
         // renderer focuses the transcript (not the composer) once initialized.
         webView.becomeFirstResponder()
@@ -489,6 +572,36 @@ final class WebViewController: UIViewController, WKUIDelegate, WKNavigationDeleg
             "window.__isochatFocusTranscript && window.__isochatFocusTranscript();",
             completionHandler: nil
         )
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // iOS may kill the WebKit content process while the app is suspended.
+        // Without a reload the WKWebView stays blank white on return.
+        guard hasStarted, isSceneForegroundActive() else { return }
+        loadAppURL()
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        didFailProvisionalNavigation navigation: WKNavigation!,
+        withError error: Error
+    ) {
+        handleLocalLoadFailure(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        handleLocalLoadFailure(error)
+    }
+
+    private func handleLocalLoadFailure(_ error: Error) {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+            return
+        }
+        // The loopback listener can go away across a suspension without
+        // reporting a state change. Retry with a freshly created listener.
+        guard hasStarted, isSceneForegroundActive() else { return }
+        scheduleAppReload(restartServer: true)
     }
 
     private func openExternally(_ url: URL) {

@@ -125,12 +125,8 @@ contextBridge.exposeInMainWorld('isochat', {
     return ipcRenderer.invoke('agent:read-doc', name);
   },
 
-  writeAgentDoc(name, content, options = {}) {
-    return ipcRenderer.invoke('agent:write-doc', {
-      name,
-      content,
-      allowAgentFile: Boolean(options && options.allowAgentFile),
-    });
+  writeAgentDoc(name, content) {
+    return ipcRenderer.invoke('agent:write-doc', { name, content });
   },
 
   ensureAgentDocs(payload) {

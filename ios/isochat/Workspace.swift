@@ -221,10 +221,9 @@ final class Workspace {
             throw WorkspaceError("File name must be a string.", "invalid_arguments")
         }
         switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "agent.md": return "AGENT.md"
         case "memory.md": return "MEMORY.md"
         default:
-            throw WorkspaceError("Only AGENT.md and MEMORY.md are agent documents.", "invalid_arguments")
+            throw WorkspaceError("Only MEMORY.md is an agent document.", "invalid_arguments")
         }
     }
 
@@ -1631,7 +1630,7 @@ final class Workspace {
         return try FileConvert.convert(workspace: self, source: source, destination: destination, overwrite: overwrite, cancel: cancel)
     }
 
-    // MARK: - Agent documents (AGENT.md / MEMORY.md)
+    // MARK: - Agent document (MEMORY.md)
 
     func readAgentDoc(_ name: Any?) throws -> [String: Any] {
         lock.lock()
@@ -1661,20 +1660,16 @@ final class Workspace {
         return ["exists": true, "name": docName, "content": content]
     }
 
-    func writeAgentDoc(_ name: Any?, content: Any?, allowAgentFile: Bool = false) throws -> [String: Any] {
+    func writeAgentDoc(_ name: Any?, content: Any?) throws -> [String: Any] {
         lock.lock()
         defer { lock.unlock() }
         let docName = try Self.normalizeAgentDocName(name)
-        guard docName == "MEMORY.md" || (allowAgentFile && docName == "AGENT.md") else {
-            throw WorkspaceError("AGENT.md is not editable with the memory tools; use the file tools instead.", "invalid_arguments")
-        }
         guard let text = content as? String else {
             throw WorkspaceError("content must be a string.", "invalid_arguments")
         }
         let data = Data(text.utf8)
-        let limit = docName == "AGENT.md" ? Self.maxAgentDocReadBytes : Self.maxMemoryBytes
-        if data.count > limit {
-            throw WorkspaceError("\(docName) would be \(data.count) bytes; the limit is \(limit) bytes.", "file_too_large")
+        if data.count > Self.maxMemoryBytes {
+            throw WorkspaceError("\(docName) would be \(data.count) bytes; the limit is \(Self.maxMemoryBytes) bytes.", "file_too_large")
         }
         let target = try resolveForWrite(docName, allowExistingDirectory: false, allowAgentDoc: true)
         if target.exists {
@@ -1693,13 +1688,12 @@ final class Workspace {
         return ["name": docName, "bytes": data.count, "created": !target.exists]
     }
 
-    func ensureAgentDocs(agentTemplate: Any?, memoryTemplate: Any?) throws -> [String: Any] {
+    func ensureAgentDocs(memoryTemplate: Any?) throws -> [String: Any] {
         lock.lock()
         defer { lock.unlock() }
         _ = try ensureInitialized()
         let templates: [(String, String)] = [
-            ("AGENT.md", (agentTemplate as? String) ?? "<!-- AGENT.md -->\n"),
-            ("MEMORY.md", (memoryTemplate as? String) ?? "# Memory\n"),
+            ("MEMORY.md", (memoryTemplate as? String) ?? "# Core Memories\n\n# Searchable Memories\n"),
         ]
         var created: [String] = []
         for (docName, template) in templates {
@@ -1716,6 +1710,6 @@ final class Workspace {
             try atomicWrite(target.abs, data: Data(template.utf8))
             created.append(docName)
         }
-        return ["created": created, "names": ["AGENT.md", "MEMORY.md"]]
+        return ["created": created, "names": ["MEMORY.md"]]
     }
 }

@@ -660,7 +660,7 @@ handleTrusted('agent:write-doc', async (_event, payload = {}) => {
   try {
     const ws = getWorkspace();
     await ws.init();
-    const result = await ws.withWriteLock(() => ws.writeAgentDoc(payload.name, payload.content, { allowAgentFile: payload.allowAgentFile === true }));
+    const result = await ws.withWriteLock(() => ws.writeAgentDoc(payload.name, payload.content));
     return { ok: true, ...result };
   } catch (error) {
     return { ok: false, error: error?.message || 'Could not write the agent document.', code: error?.code || '' };

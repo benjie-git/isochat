@@ -30,6 +30,7 @@ fs.mkdirSync(outRoot, { recursive: true });
 copyFile('index.html');
 for (const file of [
   'starter-skills.js',
+  'builtin-library.js',
   'shared.js',
   'compaction.js',
   'sanitize.js',

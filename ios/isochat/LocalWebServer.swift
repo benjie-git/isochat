@@ -68,8 +68,14 @@ final class LocalWebServer {
     func start() throws -> URL {
         startLock.lock()
         defer { startLock.unlock() }
-        if started, let port = boundPort {
+        if started, let port = boundPort, listener?.state == .ready {
             return URL(string: "http://127.0.0.1:\(port)/index.html")!
+        }
+        if started {
+            listener?.cancel()
+            listener = nil
+            started = false
+            boundPort = nil
         }
         var lastError: ServerError = .timeout
         // Retry briefly in case a previous listener is still being torn down
@@ -90,6 +96,19 @@ final class LocalWebServer {
             }
         }
         throw lastError
+    }
+
+    /// Tears down the current listener and starts a fresh one. Used when the
+    /// app resumes and the old loopback listener may be dead even though
+    /// Network.framework has not reported a state change.
+    func restart() throws -> URL {
+        startLock.lock()
+        defer { startLock.unlock() }
+        listener?.cancel()
+        listener = nil
+        started = false
+        boundPort = nil
+        return try start()
     }
 
     private func startListener(on port: NWEndpoint.Port) throws -> UInt16 {
@@ -117,8 +136,10 @@ final class LocalWebServer {
                 }
             case .failed(let error):
                 self.settle(attempt, .failure(.startupFailed(error.localizedDescription)))
+                self.markStopped(listener)
             case .cancelled:
                 self.settle(attempt, .failure(.startupFailed("The listener was cancelled.")))
+                self.markStopped(listener)
             default:
                 break
             }
@@ -149,6 +170,22 @@ final class LocalWebServer {
             guard attempt.result == nil else { return }
             attempt.result = result
             attempt.semaphore.signal()
+        }
+    }
+
+    private func markStopped(_ listener: NWListener) {
+        // A listener can fail or be cancelled while the app is suspended. Clear
+        // the cached state so the next start() creates a fresh listener instead
+        // of handing back a dead loopback URL.
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.startLock.lock()
+            if self.listener === listener {
+                self.listener = nil
+                self.started = false
+                self.boundPort = nil
+            }
+            self.startLock.unlock()
         }
     }
 

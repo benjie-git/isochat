@@ -4,36 +4,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const AGENT = require('../lib/agent');
 
-test('AGENT.md cleanup strips HTML comments, normalizes newlines, and truncates', () => {
-  assert.equal(AGENT.cleanAgentDoc('<!-- guidance -->\n# Persona\r\n\r\nBe direct.\n'), '# Persona\n\nBe direct.');
-  assert.equal(AGENT.cleanAgentDoc('<!-- only a comment -->\n'), '');
-  const long = AGENT.cleanAgentDoc('x'.repeat(AGENT.MAX_AGENT_DOC_CHARS + 50), 100);
-  assert.match(long, /truncated at 100 characters/);
-  assert.ok(long.length < 160);
-});
-
-test('AGENT.md defaults are comment-free and write composition preserves existing headers', () => {
-  assert.equal(AGENT.DEFAULT_AGENT_DOC, '');
+test('DEFAULT_MEMORY_DOC is comment-free', () => {
   assert.equal(AGENT.DEFAULT_MEMORY_DOC, '# Core Memories\n\n# Searchable Memories\n');
   assert.equal(AGENT.DEFAULT_MEMORY_DOC.includes('<!--'), false);
-
-  const existing = '<!--\nCustom header\n-->\n\nOld persona\n';
-  const composed = AGENT.composeAgentDoc('  You are a cuddly teddy bear.\r\nBe warm.\r\n', existing);
-  assert.equal(composed, '<!--\nCustom header\n-->\n\nYou are a cuddly teddy bear.\nBe warm.\n');
-  assert.equal(AGENT.cleanAgentDoc(composed), 'You are a cuddly teddy bear.\nBe warm.');
-
-  assert.equal(AGENT.composeAgentDoc('Be concise.'), 'Be concise.\n');
-
-  const replacedHeader = AGENT.composeAgentDoc('<!-- model supplied header -->\nBe playful.', existing);
-  assert.equal((replacedHeader.match(/<!--/g) || []).length, 1);
-  assert.match(replacedHeader, /^<!--\nCustom header\n-->\n\nBe playful\.\n$/);
-
-  assert.equal(AGENT.composeAgentDoc('', existing), '<!--\nCustom header\n-->\n');
-  assert.equal(AGENT.composeAgentDoc(''), '');
-  assert.throws(
-    () => AGENT.composeAgentDoc('x'.repeat(AGENT.MAX_AGENT_DOC_CHARS), existing),
-    /limit is 32000 characters/,
-  );
 });
 
 test('memory sections normalize and extract all Core Memories', () => {

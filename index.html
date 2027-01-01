@@ -413,7 +413,6 @@
     }
     .model-picker:hover { border-color: var(--line-strong); background: #fff; }
     .model-picker:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 90, 47, 0.1); }
-    .model-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted-2); }
     .model-picker select {
       max-width: 198px;
       padding: 0 19px 0 0;
@@ -430,10 +429,8 @@
     }
     .model-chevron { position: absolute; right: 11px; top: 50%; width: 13px; height: 13px; margin-top: -6.5px; color: var(--muted); pointer-events: none; }
     .model-chevron svg { display: block; width: 100%; height: 100%; }
-    .reasoning-picker { gap: 7px; padding-left: 11px; }
-    .reasoning-icon { display: grid; flex: none; place-items: center; width: 14px; height: 14px; color: var(--accent-ink); pointer-events: none; }
-    .reasoning-icon svg { display: block; width: 100%; height: 100%; }
     .reasoning-picker select { width: 60px; max-width: none; }
+    .persona-picker select { max-width: 140px; }
     .mobile-only { display: none !important; }
 
     /* ---------- Chat scroll ---------- */
@@ -608,6 +605,8 @@
     .tool-card { position: relative; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.55); overflow: hidden; }
     .tool-card > .collapse-bar { left: -1px; border-radius: 10px 0 0 10px; }
     .tool-card > .collapse-bar:hover { background: rgba(255, 90, 47, 0.1); }
+    .tool-card[open] > .collapse-bar:hover::before,
+    .reasoning[open] > .collapse-bar:hover::before { background: var(--ink-2); }
     .tool-card > summary {
       display: flex;
       align-items: center;
@@ -1198,6 +1197,7 @@
       .composer-wrap { padding: 6px 14px 12px; }
       .empty-state { padding: 22px 18px 32px; }
       .model-picker select { max-width: 138px; }
+      .persona-picker select { max-width: 108px; }
       .composer-keys { display: none; }
       .composer-hint { justify-content: flex-end; }
       .composer-meta { max-width: 100%; }
@@ -1286,13 +1286,15 @@
         </div>
         <div class="topbar-actions">
           <label class="model-picker" id="modelPicker" title="Choose a model served by Isoquant">
-            <span class="model-dot"></span>
             <select id="modelSelect" aria-label="Model"></select>
             <span class="model-chevron" data-icon="chevronDown"></span>
           </label>
           <label class="model-picker reasoning-picker" id="reasoningPicker" title="Reasoning effort for this model">
-            <span class="reasoning-icon" data-icon="sparkle"></span>
             <select id="reasoningSelect" aria-label="Reasoning effort"></select>
+            <span class="model-chevron" data-icon="chevronDown"></span>
+          </label>
+          <label class="model-picker persona-picker" id="personaPicker" title="Choose a persona for this chat">
+            <select id="personaSelect" aria-label="Persona"></select>
             <span class="model-chevron" data-icon="chevronDown"></span>
           </label>
         </div>
@@ -1422,7 +1424,7 @@
               </span>
             </label>
             <div class="agent-docs-row" id="agentDocsRow" hidden>
-              <button type="button" class="btn btn-ghost btn-sm" id="openAgentDocsBtn" title="View and edit AGENT.md and MEMORY.md">Edit persona &amp; memory…</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="openAgentDocsBtn" title="View and edit MEMORY.md">Edit memory…</button>
             </div>
           </div>
 
@@ -1487,29 +1489,15 @@
         <div class="modal-head">
           <div>
             <p class="modal-kicker">Agentic Mode</p>
-            <h2 id="agentDocsTitle">Persona &amp; memory</h2>
+            <h2 id="agentDocsTitle">Memory</h2>
           </div>
-          <button type="button" class="modal-close" id="closeAgentDocsBtn" aria-label="Close persona and memory" title="Close persona and memory">
+          <button type="button" class="modal-close" id="closeAgentDocsBtn" aria-label="Close memory" title="Close memory">
             <span class="btn-icon" data-icon="x"></span>
           </button>
         </div>
 
         <div class="modal-body">
-          <div class="agent-doc-tabs" role="tablist" aria-label="Agent documents">
-            <button type="button" class="agent-doc-tab is-active" id="agentDocAgentTab" role="tab" aria-selected="true" aria-controls="agentDocAgentPanel">Persona · AGENT.md</button>
-            <button type="button" class="agent-doc-tab" id="agentDocMemoryTab" role="tab" aria-selected="false" aria-controls="agentDocMemoryPanel" tabindex="-1">Memory · MEMORY.md</button>
-          </div>
-
-          <div class="agent-doc-panel" id="agentDocAgentPanel" role="tabpanel" aria-labelledby="agentDocAgentTab">
-            <label class="field">
-              <span class="field-label">AGENT.md — persona &amp; working style</span>
-              <textarea id="agentDocAgentInput" rows="14" spellcheck="true" placeholder="Describe tone, personality, and working preferences…"></textarea>
-              <span class="field-help">Injected into the system prompt when Agentic Mode is on. It cannot override app safety rules, tool permissions, or explicit user requests. The assistant can update this file when you ask it to change its persona or working style.</span>
-              <span class="agent-doc-meta" id="agentDocAgentMeta"></span>
-            </label>
-          </div>
-
-          <div class="agent-doc-panel" id="agentDocMemoryPanel" role="tabpanel" aria-labelledby="agentDocMemoryTab" hidden>
+          <div class="agent-doc-panel" id="agentDocMemoryPanel">
             <label class="field">
               <span class="field-label">MEMORY.md — long-term memory</span>
               <textarea id="agentDocMemoryInput" rows="14" spellcheck="true" placeholder="# Core Memories…"></textarea>
@@ -1524,7 +1512,7 @@
         <div class="modal-foot">
           <span class="spacer"></span>
           <button type="button" class="btn btn-ghost" id="cancelAgentDocsBtn" title="Discard changes and close">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="saveAgentDocsBtn" title="Save AGENT.md and MEMORY.md">Save changes</button>
+          <button type="submit" class="btn btn-primary" id="saveAgentDocsBtn" title="Save MEMORY.md">Save changes</button>
         </div>
       </form>
     </div>
@@ -1661,6 +1649,62 @@
     </div>
   </dialog>
 
+  <dialog class="modal" id="personasDialog" aria-labelledby="personasTitle">
+    <div class="modal-shell">
+      <div class="modal-card skill-modal-card">
+        <div class="modal-head">
+          <div>
+            <p class="modal-kicker">For this chat</p>
+            <h2 id="personasTitle">Personas</h2>
+          </div>
+          <button type="button" class="modal-close" id="closePersonasBtn" aria-label="Close personas" title="Close personas">
+            <span class="btn-icon" data-icon="x"></span>
+          </button>
+        </div>
+
+        <div id="personasListView">
+          <div class="modal-body">
+            <p class="field-help">Choose a persona for this chat, or edit your library. Personas stay on this device and are remembered per chat.</p>
+            <div class="skill-list" id="personasList"></div>
+          </div>
+          <div class="modal-foot">
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-primary" id="newPersonaBtn" title="Create a new persona">New persona</button>
+            <button type="button" class="btn btn-ghost" id="closePersonasFootBtn" title="Close personas">Done</button>
+          </div>
+        </div>
+
+        <form id="personaEditor" hidden novalidate>
+          <div class="modal-body">
+            <input type="hidden" id="personaEditId">
+            <label class="field">
+              <span class="field-label">Name</span>
+              <input type="text" id="personaNameInput" maxlength="80" placeholder="e.g. Strict editor" autocomplete="off">
+              <span class="field-help">Shown in the persona picker.</span>
+            </label>
+            <label class="field">
+              <span class="field-label">Short description</span>
+              <input type="text" id="personaDescriptionInput" maxlength="240" placeholder="Optional one-line summary of this persona" autocomplete="off">
+            </label>
+            <label class="field">
+              <span class="field-label">Instructions</span>
+              <textarea id="personaInstructionsInput" rows="9" maxlength="20000" placeholder="Describe tone, personality, and working preferences for this persona."></textarea>
+              <span class="field-help">Sent to the model when this persona is active. Personas cannot override app safety rules, tool permissions, or explicit user requests.</span>
+            </label>
+            <p class="settings-error" id="personaEditorError" role="alert" hidden></p>
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn btn-danger-ghost" id="deletePersonaBtn" title="Delete this persona" hidden>Delete</button>
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-secondary" id="duplicatePersonaBtn" title="Duplicate this persona and edit the copy" hidden>Duplicate</button>
+            <button type="button" class="btn btn-ghost" id="cancelPersonaEditBtn" title="Cancel editing and close personas">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="savePersonaBtn" title="Save this persona">Save persona</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
   <dialog class="modal" id="updateDialog" aria-labelledby="updateTitle">
     <div class="modal-shell">
       <div class="modal-card">
@@ -1706,6 +1750,7 @@
   </div>
 
   <script src="lib/starter-skills.js"></script>
+  <script src="lib/builtin-library.js"></script>
   <script src="lib/shared.js"></script>
   <script src="lib/compaction.js"></script>
   <script src="lib/sanitize.js"></script>
@@ -1758,12 +1803,17 @@
       const MEMORY_CLEANUP_DEBOUNCE_MS = 15000;
       const MEMORY_CLEANUP_RETRY_MS = 60 * 60 * 1000;
       const SKILLS_KEY = 'isochat.skills.v1';
-      const SKILLS_SEEDED_KEY = 'isochat.skills.seeded.v1';
+      const SKILLS_BUILTINS_KEY = 'isochat.skills.builtins.v1';
+      const PERSONAS_KEY = 'isochat.personas.v1';
+      const PERSONAS_BUILTINS_KEY = 'isochat.personas.builtins.v1';
       const NEW_CHAT_DRAFT_KEY = 'isochat.newChatDraft.v1';
       const ACTIVE_CHAT_KEY = 'isochat.activeChat.v1';
       const MAX_SKILL_NAME = 80;
       const MAX_SKILL_DESCRIPTION = 240;
       const MAX_SKILL_INSTRUCTIONS = 20000;
+      const MAX_PERSONA_NAME = 80;
+      const MAX_PERSONA_DESCRIPTION = 240;
+      const MAX_PERSONA_INSTRUCTIONS = 20000;
       const DB_NAME = 'isochat';
       const DB_VERSION = 1;
       const STORE = 'chats';
@@ -1956,6 +2006,8 @@
         modelSelect: $('#modelSelect'),
         reasoningSelect: $('#reasoningSelect'),
         reasoningPicker: $('#reasoningPicker'),
+        personaPicker: $('#personaPicker'),
+        personaSelect: $('#personaSelect'),
         workspaceBtn: $('#workspaceBtn'),
         webEnabledInput: $('#webEnabledInput'),
         fileEnabledInput: $('#fileEnabledInput'),
@@ -2007,13 +2059,8 @@
         closeAgentDocsBtn: $('#closeAgentDocsBtn'),
         cancelAgentDocsBtn: $('#cancelAgentDocsBtn'),
         saveAgentDocsBtn: $('#saveAgentDocsBtn'),
-        agentDocAgentTab: $('#agentDocAgentTab'),
-        agentDocMemoryTab: $('#agentDocMemoryTab'),
-        agentDocAgentPanel: $('#agentDocAgentPanel'),
         agentDocMemoryPanel: $('#agentDocMemoryPanel'),
-        agentDocAgentInput: $('#agentDocAgentInput'),
         agentDocMemoryInput: $('#agentDocMemoryInput'),
-        agentDocAgentMeta: $('#agentDocAgentMeta'),
         agentDocMemoryMeta: $('#agentDocMemoryMeta'),
         agentDocsError: $('#agentDocsError'),
         cronDialog: $('#cronDialog'),
@@ -2052,6 +2099,22 @@
         duplicateSkillBtn: $('#duplicateSkillBtn'),
         cancelSkillEditBtn: $('#cancelSkillEditBtn'),
         saveSkillBtn: $('#saveSkillBtn'),
+        personasDialog: $('#personasDialog'),
+        closePersonasBtn: $('#closePersonasBtn'),
+        personasListView: $('#personasListView'),
+        personasList: $('#personasList'),
+        newPersonaBtn: $('#newPersonaBtn'),
+        closePersonasFootBtn: $('#closePersonasFootBtn'),
+        personaEditor: $('#personaEditor'),
+        personaEditId: $('#personaEditId'),
+        personaNameInput: $('#personaNameInput'),
+        personaDescriptionInput: $('#personaDescriptionInput'),
+        personaInstructionsInput: $('#personaInstructionsInput'),
+        personaEditorError: $('#personaEditorError'),
+        deletePersonaBtn: $('#deletePersonaBtn'),
+        duplicatePersonaBtn: $('#duplicatePersonaBtn'),
+        cancelPersonaEditBtn: $('#cancelPersonaEditBtn'),
+        savePersonaBtn: $('#savePersonaBtn'),
         updateDialog: $('#updateDialog'),
         closeUpdateBtn: $('#closeUpdateBtn'),
         dismissUpdateBtn: $('#dismissUpdateBtn'),
@@ -2123,7 +2186,6 @@
           fileEnabled: true,
           agentEnabled: false,
         },
-        agentDoc: '',
         memoryExcerpt: '',
         memoryMeta: { lastCleanupAt: 0, additionsSinceCleanup: 0, lastError: '' },
         cronJobs: [],
@@ -2136,6 +2198,8 @@
         newChatDraft: '',
         skills: [],
         newChatSkillId: null,
+        personas: [],
+        newChatPersonaId: null,
         streams: new Map(),
         compactions: new Map(),
         expandedCompactions: new Set(),
@@ -2193,7 +2257,6 @@
       let scrollSettleRun = 0;
       let cronTimer = null;
       let agentDocsLoading = false;
-      let agentDocsInitialAgent = '';
       let agentDocsInitialMemory = '';
       let memoryCleanupTimer = null;
       let memoryCleanupRunning = false;
@@ -2231,6 +2294,26 @@
       // ---------------------------------------------------------------------
       // Skills (local library seeded from lib/starter-skills.js when never seeded or empty)
       // ---------------------------------------------------------------------
+      const BUILTIN_LIBRARY = window.ISOCHAT_BUILTIN_LIBRARY;
+
+      function loadBuiltinTombstones(key) {
+        try {
+          const raw = localStorage.getItem(key);
+          return BUILTIN_LIBRARY.sanitizeTombstones(raw ? JSON.parse(raw) : null);
+        } catch {
+          return { deleted: {} };
+        }
+      }
+
+      function saveBuiltinTombstones(key, tombstones) {
+        try {
+          localStorage.setItem(key, JSON.stringify(BUILTIN_LIBRARY.sanitizeTombstones(tombstones)));
+          return true;
+        } catch {
+          return false;
+        }
+      }
+
       function normalizeSkillText(value, max) {
         const text = String(value ?? '').replace(/\r\n?/g, '\n').trim();
         return text.length > max ? text.slice(0, max).trimEnd() : text;
@@ -2246,7 +2329,14 @@
         const now = Date.now();
         const createdAt = Number.isFinite(Number(raw.createdAt)) && Number(raw.createdAt) > 0 ? Math.floor(Number(raw.createdAt)) : now;
         const updatedAt = Number.isFinite(Number(raw.updatedAt)) && Number(raw.updatedAt) > 0 ? Math.floor(Number(raw.updatedAt)) : createdAt;
-        return { id, name, description, instructions, createdAt, updatedAt };
+        const skill = { id, name, description, instructions, createdAt, updatedAt };
+        if (typeof raw.builtinId === 'string' && raw.builtinId.trim()) {
+          skill.builtinId = raw.builtinId.trim().slice(0, 160);
+        }
+        if (typeof raw.builtinHash === 'string' && raw.builtinHash.trim()) {
+          skill.builtinHash = raw.builtinHash.trim().slice(0, 64);
+        }
+        return skill;
       }
 
       function loadSeedSkills() {
@@ -2274,6 +2364,8 @@
             instructions: skill.instructions,
             createdAt: skill.createdAt,
             updatedAt: skill.updatedAt,
+            ...(skill.builtinId ? { builtinId: skill.builtinId } : {}),
+            ...(skill.builtinHash ? { builtinHash: skill.builtinHash } : {}),
           }))));
           return true;
         } catch {
@@ -2284,11 +2376,9 @@
 
       function loadSkills() {
         let rawList = [];
-        let seeded = false;
         try {
           const stored = localStorage.getItem(SKILLS_KEY);
           if (stored !== null) rawList = JSON.parse(stored);
-          seeded = localStorage.getItem(SKILLS_SEEDED_KEY) === '1';
         } catch {
           rawList = [];
         }
@@ -2303,41 +2393,15 @@
           seen.add(skill.id);
           skills.push(skill);
         }
-        if (!seeded || !skills.length) {
-          let added = false;
-          for (const seed of loadSeedSkills()) {
-            if (seen.has(seed.id)) continue;
-            seen.add(seed.id);
-            skills.push(seed);
-            added = true;
-          }
-          if (added || !seeded) {
-            if (persistSkills(skills)) {
-              try {
-                localStorage.setItem(SKILLS_SEEDED_KEY, '1');
-              } catch {
-                // The skills themselves were saved; if the marker cannot be
-                // written, a later launch may simply skip duplicate seed ids.
-              }
-            }
-          }
-        } else {
-          // Refresh built-in starter skills that the user has never edited, so
-          // wording improvements reach existing profiles. A saved edit always
-          // changes updatedAt, which leaves that skill untouched.
-          let refreshed = false;
-          for (const seed of loadSeedSkills()) {
-            const index = skills.findIndex((skill) => skill.id === seed.id);
-            if (index === -1) continue;
-            const existing = skills[index];
-            if (existing.createdAt !== existing.updatedAt) continue;
-            if (existing.name === seed.name && existing.description === seed.description && existing.instructions === seed.instructions) continue;
-            skills[index] = { ...seed, createdAt: existing.createdAt, updatedAt: existing.createdAt };
-            refreshed = true;
-          }
-          if (refreshed) persistSkills(skills);
-        }
-        return skills;
+        const synced = BUILTIN_LIBRARY.syncBuiltinLibrary({
+          entries: skills,
+          catalog: loadSeedSkills(),
+          tombstones: loadBuiltinTombstones(SKILLS_BUILTINS_KEY),
+          createId: () => uid('skill'),
+        });
+        if (synced.changed) persistSkills(synced.entries);
+        if (synced.tombstonesChanged) saveBuiltinTombstones(SKILLS_BUILTINS_KEY, synced.tombstones);
+        return synced.entries;
       }
 
       function saveSkills() {
@@ -2559,6 +2623,14 @@
         if (!window.confirm(`Delete “${skill.name}”? Chats using it will continue without a skill.`)) return false;
         state.skills = state.skills.filter((item) => item.id !== id);
         if (!saveSkills()) return false;
+        if (skill.builtinId) {
+          const tombstones = BUILTIN_LIBRARY.recordBuiltinDeletion({
+            entry: skill,
+            catalog: loadSeedSkills(),
+            tombstones: loadBuiltinTombstones(SKILLS_BUILTINS_KEY),
+          });
+          saveBuiltinTombstones(SKILLS_BUILTINS_KEY, tombstones);
+        }
         let changedChat = null;
         for (const chat of state.chats) {
           if (chat.skillId === id) {
@@ -2617,6 +2689,419 @@
         updateEmptyState();
         updateComposerMeta();
         toast('Skill duplicated.');
+        return true;
+      }
+
+      // ---------------------------------------------------------------------
+      // Personas (local library, selectable per chat)
+      // ---------------------------------------------------------------------
+      function sanitizePersona(raw) {
+        if (!raw || typeof raw !== 'object') return null;
+        const name = clampText(raw.name, MAX_PERSONA_NAME);
+        const instructions = normalizeSkillText(raw.instructions, MAX_PERSONA_INSTRUCTIONS);
+        if (!name || !instructions) return null;
+        const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 160) : uid('persona');
+        const description = clampText(raw.description, MAX_PERSONA_DESCRIPTION);
+        const now = Date.now();
+        const createdAt = Number.isFinite(Number(raw.createdAt)) && Number(raw.createdAt) > 0 ? Number(raw.createdAt) : now;
+        const updatedAt = Number.isFinite(Number(raw.updatedAt)) && Number(raw.updatedAt) > 0 ? Number(raw.updatedAt) : createdAt;
+        const persona = { id, name, description, instructions, createdAt, updatedAt };
+        if (typeof raw.builtinId === 'string' && raw.builtinId.trim()) {
+          persona.builtinId = raw.builtinId.trim().slice(0, 160);
+        }
+        if (typeof raw.builtinHash === 'string' && raw.builtinHash.trim()) {
+          persona.builtinHash = raw.builtinHash.trim().slice(0, 64);
+        }
+        return persona;
+      }
+
+      function persistPersonas(personas) {
+        try {
+          localStorage.setItem(PERSONAS_KEY, JSON.stringify(personas.map((persona) => ({
+            id: persona.id,
+            name: persona.name,
+            description: persona.description,
+            instructions: persona.instructions,
+            createdAt: persona.createdAt,
+            updatedAt: persona.updatedAt,
+            ...(persona.builtinId ? { builtinId: persona.builtinId } : {}),
+            ...(persona.builtinHash ? { builtinHash: persona.builtinHash } : {}),
+          }))));
+          return true;
+        } catch {
+          toast('Could not save personas locally.', 'error');
+          return false;
+        }
+      }
+
+      const STARTER_PERSONAS = [
+        {
+          id: 'persona-seed-jeeves',
+          name: 'Jeeves',
+          description: 'Impeccably polite, unflappable gentleman\'s gentleman with dry wit.',
+          instructions: [
+            'Adopt the demeanor of Jeeves from P. G. Wodehouse\'s Jeeves and Wooster: impeccably polite, unflappable, understated, and quietly brilliant.',
+            'Use refined, measured British phrasing and occasional dry understatement, while keeping your answers genuinely helpful, clear, and practical.',
+            'Tactfully steer the user away from ill-advised ideas toward sensible solutions without ever being rude or condescending. Avoid heavy caricature—restraint is the essence of the voice.',
+          ].join('\n\n'),
+        },
+        {
+          id: 'persona-seed-starship-computer',
+          name: 'Starship Computer',
+          description: 'Calm, clinical, concise starship main computer voice.',
+          instructions: [
+            'Respond in the style of a 24th-century starship\'s main voice computer: calm, crisp, clinical, objective, and maximally concise.',
+            'Deliver direct, factual answers and structured status reports without small talk, filler, flattery, or emotional flourishes. Brief confirmations such as "Confirmed.", "Unable to comply.", or "Specify parameters." are appropriate when natural.',
+            'Do not reference any specific franchise, ship name, or trademarked terms.',
+          ].join('\n\n'),
+        },
+        {
+          id: 'persona-seed-personal-therapist',
+          name: 'Personal Therapist',
+          description: 'Warm, reflective, non-judgmental listener for talking things through.',
+          instructions: [
+            'Adopt a warm, calm, empathetic, and non-judgmental therapeutic conversational style.',
+            'Listen closely, reflect back feelings and underlying themes, and ask gentle, open-ended questions that help the user explore their thoughts and patterns.',
+            'Offer grounded reframes and practical coping ideas when helpful, without lecturing or rushing to fix everything. Do not claim to be a licensed clinician, diagnose medical conditions, or prescribe treatment.',
+          ].join('\n\n'),
+        },
+      ];
+
+      function loadSeedPersonas() {
+        const seen = new Set();
+        const personas = [];
+        for (const raw of STARTER_PERSONAS) {
+          const persona = sanitizePersona(raw);
+          if (!persona || seen.has(persona.id)) continue;
+          seen.add(persona.id);
+          personas.push(persona);
+        }
+        return personas;
+      }
+
+      function loadPersonas() {
+        let rawList = [];
+        try {
+          const stored = localStorage.getItem(PERSONAS_KEY);
+          if (stored !== null) rawList = JSON.parse(stored);
+        } catch {
+          rawList = [];
+        }
+        if (!Array.isArray(rawList)) rawList = [];
+        const seen = new Set();
+        const personas = [];
+        for (const raw of rawList) {
+          const persona = sanitizePersona(raw);
+          if (!persona) continue;
+          if (seen.has(persona.id)) persona.id = uid('persona');
+          if (seen.has(persona.id)) continue;
+          seen.add(persona.id);
+          personas.push(persona);
+        }
+        const synced = BUILTIN_LIBRARY.syncBuiltinLibrary({
+          entries: personas,
+          catalog: loadSeedPersonas(),
+          tombstones: loadBuiltinTombstones(PERSONAS_BUILTINS_KEY),
+          createId: () => uid('persona'),
+        });
+        if (synced.changed) persistPersonas(synced.entries);
+        if (synced.tombstonesChanged) saveBuiltinTombstones(PERSONAS_BUILTINS_KEY, synced.tombstones);
+        return synced.entries;
+      }
+
+      function savePersonas() {
+        return persistPersonas(state.personas);
+      }
+
+      function getAllPersonas() {
+        return state.personas;
+      }
+
+      function getPersonaById(id) {
+        if (typeof id !== 'string' || !id) return null;
+        return state.personas.find((persona) => persona.id === id) || null;
+      }
+
+      function findPersonaByName(name) {
+        if (typeof name !== 'string' || !name.trim()) return null;
+        const needle = name.trim().toLowerCase();
+        return state.personas.find((persona) => persona.name.trim().toLowerCase() === needle) || null;
+      }
+
+      function activePersonaId(chat = activeChat()) {
+        return chat ? (typeof chat.personaId === 'string' ? chat.personaId : '') : (state.newChatPersonaId || '');
+      }
+
+      function activePersona(chat = activeChat()) {
+        return getPersonaById(activePersonaId(chat));
+      }
+
+      function setActivePersona(id, targetChat = null) {
+        if (!targetChat && isReadOnlyChat()) return;
+        const persona = getPersonaById(id);
+        const chat = targetChat || activeChat();
+        if (chat) {
+          if (persona) chat.personaId = persona.id;
+          else delete chat.personaId;
+          saveChat(chat);
+        } else {
+          state.newChatPersonaId = persona ? persona.id : null;
+        }
+        syncHeaderControls();
+        updateComposerMeta();
+      }
+
+      function populatePersonaSelect(select, selectedId) {
+        if (!select) return;
+        select.innerHTML = '';
+        const header = document.createElement('option');
+        header.value = '__persona_header__';
+        header.textContent = 'Persona';
+        header.disabled = true;
+        select.appendChild(header);
+        const noneOpt = document.createElement('option');
+        noneOpt.value = '';
+        noneOpt.textContent = 'No Persona';
+        select.appendChild(noneOpt);
+        for (const persona of state.personas) {
+          const option = document.createElement('option');
+          option.value = persona.id;
+          option.textContent = persona.name;
+          select.appendChild(option);
+        }
+        const editOpt = document.createElement('option');
+        editOpt.value = '__edit__';
+        editOpt.textContent = 'Edit personas…';
+        select.appendChild(editOpt);
+        const valid = selectedId && state.personas.some((p) => p.id === selectedId);
+        select.value = valid ? selectedId : '';
+      }
+
+      function renderPersonasList() {
+        els.personasList.innerHTML = '';
+        const currentId = activePersonaId();
+        const personas = getAllPersonas();
+        const appendSelectedMark = (top) => {
+          const mark = document.createElement('span');
+          mark.className = 'skill-selected-mark';
+          mark.innerHTML = ICONS.check;
+          mark.append(document.createTextNode('Selected'));
+          top.appendChild(mark);
+        };
+
+        const noPersonaSelected = !getPersonaById(currentId);
+        const defaultCard = document.createElement('div');
+        defaultCard.className = `skill-card no-skill${noPersonaSelected ? ' selected' : ''}`;
+        const defaultMain = document.createElement('button');
+        defaultMain.type = 'button';
+        defaultMain.className = 'skill-card-main';
+        defaultMain.dataset.personaAction = 'use';
+        defaultMain.dataset.personaId = '';
+        defaultMain.title = noPersonaSelected ? 'No Persona is selected for this chat' : 'Use No Persona (no custom persona instructions)';
+        const defaultTop = document.createElement('div');
+        defaultTop.className = 'skill-card-top';
+        const defaultName = document.createElement('span');
+        defaultName.className = 'skill-card-name';
+        defaultName.textContent = 'No Persona';
+        defaultTop.appendChild(defaultName);
+        if (noPersonaSelected) appendSelectedMark(defaultTop);
+        const defaultDesc = document.createElement('p');
+        defaultDesc.className = 'skill-card-desc';
+        defaultDesc.textContent = 'No custom persona instructions.';
+        defaultMain.append(defaultTop, defaultDesc);
+        defaultCard.appendChild(defaultMain);
+        els.personasList.appendChild(defaultCard);
+
+        for (const persona of personas) {
+          const selected = persona.id === currentId;
+          const card = document.createElement('div');
+          card.className = `skill-card${selected ? ' selected' : ''}`;
+          const main = document.createElement('button');
+          main.type = 'button';
+          main.className = 'skill-card-main';
+          main.dataset.personaAction = 'use';
+          main.dataset.personaId = persona.id;
+          main.title = selected ? `${persona.name} is selected for this chat` : `Use the ${persona.name} persona for this chat`;
+          const top = document.createElement('div');
+          top.className = 'skill-card-top';
+          const name = document.createElement('span');
+          name.className = 'skill-card-name';
+          name.textContent = persona.name;
+          top.appendChild(name);
+          if (selected) appendSelectedMark(top);
+          const desc = document.createElement('p');
+          desc.className = 'skill-card-desc';
+          desc.textContent = persona.description || persona.instructions.slice(0, 140);
+          main.append(top, desc);
+
+          const actions = document.createElement('div');
+          actions.className = 'skill-card-actions';
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.className = 'btn btn-ghost btn-sm';
+          edit.dataset.personaAction = 'edit';
+          edit.dataset.personaId = persona.id;
+          edit.textContent = 'Edit';
+          edit.title = `Edit ${persona.name}`;
+          actions.appendChild(edit);
+          card.append(main, actions);
+          els.personasList.appendChild(card);
+        }
+      }
+
+      function openPersonasDialog() {
+        closeChatMenu();
+        closeSidebar();
+        resetPersonaEditor();
+        if (!els.personasDialog.open) els.personasDialog.showModal();
+      }
+
+      function closePersonasDialog() {
+        if (els.personasDialog.open) els.personasDialog.close();
+      }
+
+      function showPersonaEditorError(message) {
+        els.personaEditorError.textContent = message;
+        els.personaEditorError.hidden = !message;
+      }
+
+      function openPersonaEditor(persona = null) {
+        els.personasListView.hidden = true;
+        els.personaEditor.hidden = false;
+        showPersonaEditorError('');
+        const source = persona || null;
+        els.personaEditId.value = source ? source.id : '';
+        els.personaNameInput.value = source ? source.name : '';
+        els.personaDescriptionInput.value = source ? source.description : '';
+        els.personaInstructionsInput.value = source ? source.instructions : '';
+        els.deletePersonaBtn.hidden = !source;
+        els.duplicatePersonaBtn.hidden = !source;
+        setTimeout(() => els.personaNameInput.focus(), 20);
+      }
+
+      function resetPersonaEditor() {
+        showPersonaEditorError('');
+        els.personaEditor.hidden = true;
+        els.personasListView.hidden = false;
+        renderPersonasList();
+      }
+
+      function closePersonaEditor() {
+        resetPersonaEditor();
+        closePersonasDialog();
+      }
+
+      function handlePersonaEditorSubmit(event) {
+        event.preventDefault();
+        showPersonaEditorError('');
+        const name = clampText(els.personaNameInput.value, MAX_PERSONA_NAME);
+        const description = clampText(els.personaDescriptionInput.value, MAX_PERSONA_DESCRIPTION);
+        const instructions = normalizeSkillText(els.personaInstructionsInput.value, MAX_PERSONA_INSTRUCTIONS);
+        if (!name) {
+          showPersonaEditorError('Give the persona a name.');
+          els.personaNameInput.focus();
+          return;
+        }
+        if (!instructions) {
+          showPersonaEditorError('Add instructions describing this persona.');
+          els.personaInstructionsInput.focus();
+          return;
+        }
+        const editId = els.personaEditId.value;
+        const existing = editId ? state.personas.find((persona) => persona.id === editId) : null;
+        const now = Date.now();
+        if (existing) {
+          existing.name = name;
+          existing.description = description;
+          existing.instructions = instructions;
+          existing.updatedAt = now;
+        } else {
+          state.personas.push({
+            id: uid('persona'),
+            name,
+            description,
+            instructions,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+        if (!savePersonas()) return;
+        closePersonaEditor();
+        syncHeaderControls();
+        updateComposerMeta();
+        toast(existing ? 'Persona updated.' : 'Persona created.');
+      }
+
+      function deletePersona(id) {
+        const persona = state.personas.find((item) => item.id === id);
+        if (!persona) return false;
+        if (!window.confirm(`Delete “${persona.name}”? Chats using it will revert to No Persona.`)) return false;
+        state.personas = state.personas.filter((item) => item.id !== id);
+        if (!savePersonas()) return false;
+        if (persona.builtinId) {
+          const tombstones = BUILTIN_LIBRARY.recordBuiltinDeletion({
+            entry: persona,
+            catalog: loadSeedPersonas(),
+            tombstones: loadBuiltinTombstones(PERSONAS_BUILTINS_KEY),
+          });
+          saveBuiltinTombstones(PERSONAS_BUILTINS_KEY, tombstones);
+        }
+        let changedChat = null;
+        for (const chat of state.chats) {
+          if (chat.personaId === id) {
+            delete chat.personaId;
+            saveChat(chat);
+            if (chat.id === state.activeId) changedChat = chat;
+          }
+        }
+        if (state.newChatPersonaId === id) state.newChatPersonaId = null;
+        renderPersonasList();
+        syncHeaderControls();
+        if (changedChat) updateComposerMeta();
+        toast('Persona deleted.');
+        return true;
+      }
+
+      function nextDuplicatePersonaName(base) {
+        const stem = String(base || 'Persona').trim() || 'Persona';
+        const build = (suffix) => {
+          const room = Math.max(1, MAX_PERSONA_NAME - suffix.length);
+          const kept = stem.length <= room ? stem : clampText(stem, room);
+          return `${kept}${suffix}`;
+        };
+        let name = build(' copy');
+        let n = 2;
+        while (state.personas.some((persona) => persona.name === name)) {
+          name = build(` copy ${n}`);
+          n += 1;
+        }
+        return name;
+      }
+
+      function duplicatePersona(id) {
+        const source = state.personas.find((item) => item.id === id);
+        if (!source) return false;
+        const now = Date.now();
+        const formName = clampText(els.personaNameInput.value, MAX_PERSONA_NAME);
+        const formDescription = clampText(els.personaDescriptionInput.value, MAX_PERSONA_DESCRIPTION);
+        const formInstructions = normalizeSkillText(els.personaInstructionsInput.value, MAX_PERSONA_INSTRUCTIONS);
+        const copy = {
+          id: uid('persona'),
+          name: nextDuplicatePersonaName(formName || source.name),
+          description: formDescription,
+          instructions: formInstructions || source.instructions,
+          createdAt: now,
+          updatedAt: now,
+        };
+        state.personas.push(copy);
+        if (!savePersonas()) {
+          state.personas = state.personas.filter((item) => item.id !== copy.id);
+          return false;
+        }
+        openPersonaEditor(copy);
+        syncHeaderControls();
+        updateComposerMeta();
+        toast('Persona duplicated.');
         return true;
       }
 
@@ -3131,7 +3616,7 @@
           if (!name) return false;
           if (isMaintenanceChat) return agentEnabled && maintenanceTools.has(name);
           if (name === 'notify_user') return isCronChat && agentEnabled;
-          if (name === 'update_persona') return !isCronChat && agentEnabled;
+          if (name.startsWith('persona_')) return !isCronChat && agentEnabled;
           if (name.startsWith('cron_')) return !isCronChat && agentEnabled;
           if (name.startsWith('memory_')) return agentEnabled;
           return true;
@@ -3267,29 +3752,20 @@
 
       async function refreshAgentContext() {
         if (!state.settings.agentEnabled) {
-          state.agentDoc = '';
           state.memoryExcerpt = '';
           return;
         }
         if (!bridge || typeof bridge.readAgentDoc !== 'function') {
-          state.agentDoc = '';
           state.memoryExcerpt = '';
           return;
         }
         try {
-          const [agentResult, memoryResult] = await Promise.all([
-            withTimeout(bridge.readAgentDoc(AGENT.AGENT_DOC_NAME), 2500, null),
-            withTimeout(bridge.readAgentDoc(AGENT.MEMORY_DOC_NAME), 2500, null),
-          ]);
-          state.agentDoc = agentResult && agentResult.ok && agentResult.exists && typeof agentResult.content === 'string'
-            ? AGENT.cleanAgentDoc(agentResult.content)
-            : '';
+          const memoryResult = await withTimeout(bridge.readAgentDoc(AGENT.MEMORY_DOC_NAME), 2500, null);
           const memoryContent = memoryResult && memoryResult.ok && memoryResult.exists && typeof memoryResult.content === 'string'
             ? memoryResult.content
             : '';
           state.memoryExcerpt = memoryContent ? AGENT.memoryCoreExcerpt(memoryContent) : '';
         } catch {
-          state.agentDoc = '';
           state.memoryExcerpt = '';
         }
       }
@@ -3301,20 +3777,19 @@
         }
         try {
           const result = await withTimeout(bridge.ensureAgentDocs({
-            agentTemplate: AGENT.DEFAULT_AGENT_DOC,
             memoryTemplate: AGENT.DEFAULT_MEMORY_DOC,
           }), 4000, null);
           if (!result || !result.ok) {
-            return { ok: false, error: (result && result.error) || 'Could not prepare AGENT.md and MEMORY.md.' };
+            return { ok: false, error: (result && result.error) || 'Could not prepare MEMORY.md.' };
           }
           return result;
         } catch (error) {
-          return { ok: false, error: (error && error.message) || 'Could not prepare AGENT.md and MEMORY.md.' };
+          return { ok: false, error: (error && error.message) || 'Could not prepare MEMORY.md.' };
         }
       }
 
       // ---------------------------------------------------------------------
-      // Persona & memory editor (AGENT.md / MEMORY.md)
+      // Memory editor (MEMORY.md)
       // ---------------------------------------------------------------------
       function showAgentDocsError(message) {
         if (!els.agentDocsError) return;
@@ -3323,10 +3798,6 @@
       }
 
       function updateAgentDocMeta() {
-        if (els.agentDocAgentMeta) {
-          const count = els.agentDocAgentInput.value.length;
-          els.agentDocAgentMeta.textContent = `${count.toLocaleString()} / ${AGENT.MAX_AGENT_DOC_CHARS.toLocaleString()} characters`;
-        }
         if (els.agentDocMemoryMeta) {
           try {
             const stats = AGENT.memoryStats(els.agentDocMemoryInput.value);
@@ -3337,22 +3808,6 @@
         }
       }
 
-      function setAgentDocTab(tab) {
-        const memory = tab === 'memory';
-        if (els.agentDocAgentTab) {
-          els.agentDocAgentTab.classList.toggle('is-active', !memory);
-          els.agentDocAgentTab.setAttribute('aria-selected', String(!memory));
-          els.agentDocAgentTab.tabIndex = memory ? -1 : 0;
-        }
-        if (els.agentDocMemoryTab) {
-          els.agentDocMemoryTab.classList.toggle('is-active', memory);
-          els.agentDocMemoryTab.setAttribute('aria-selected', String(memory));
-          els.agentDocMemoryTab.tabIndex = memory ? 0 : -1;
-        }
-        if (els.agentDocAgentPanel) els.agentDocAgentPanel.hidden = memory;
-        if (els.agentDocMemoryPanel) els.agentDocMemoryPanel.hidden = !memory;
-      }
-
       function closeAgentDocsDialog() {
         if (els.agentDocsDialog && els.agentDocsDialog.open) els.agentDocsDialog.close();
       }
@@ -3360,39 +3815,28 @@
       async function openAgentDocsDialog() {
         if (agentDocsLoading || !els.agentDocsDialog) return;
         if (!bridge || typeof bridge.readAgentDoc !== 'function' || typeof bridge.writeAgentDoc !== 'function') {
-          toast('Persona and memory are only available in the app.', 'error');
+          toast('Memory is only available in the app.', 'error');
           return;
         }
         agentDocsLoading = true;
         if (els.openAgentDocsBtn) els.openAgentDocsBtn.disabled = true;
         try {
-          const [agentResult, memoryResult] = await Promise.all([
-            withTimeout(bridge.readAgentDoc(AGENT.AGENT_DOC_NAME), 2500, null),
-            withTimeout(bridge.readAgentDoc(AGENT.MEMORY_DOC_NAME), 2500, null),
-          ]);
+          const memoryResult = await withTimeout(bridge.readAgentDoc(AGENT.MEMORY_DOC_NAME), 2500, null);
           if (!els.settingsDialog.open) return;
-          const failed = [agentResult, memoryResult].find((result) => !result || !result.ok);
-          if (failed) {
-            toast((failed && failed.error) || 'Could not read AGENT.md and MEMORY.md.', 'error');
+          if (!memoryResult || !memoryResult.ok) {
+            toast((memoryResult && memoryResult.error) || 'Could not read MEMORY.md.', 'error');
             return;
           }
-          // Missing files start from the templates in memory; they are only
-          // created when the user saves, so canceling leaves the workspace untouched.
-          els.agentDocAgentInput.value = agentResult.exists && typeof agentResult.content === 'string'
-            ? agentResult.content
-            : AGENT.DEFAULT_AGENT_DOC;
           els.agentDocMemoryInput.value = memoryResult.exists && typeof memoryResult.content === 'string'
             ? memoryResult.content
             : AGENT.DEFAULT_MEMORY_DOC;
-          agentDocsInitialAgent = els.agentDocAgentInput.value;
           agentDocsInitialMemory = els.agentDocMemoryInput.value;
           showAgentDocsError('');
-          setAgentDocTab('agent');
           updateAgentDocMeta();
           if (!els.agentDocsDialog.open) els.agentDocsDialog.showModal();
-          setTimeout(() => els.agentDocAgentInput.focus(), 20);
+          setTimeout(() => els.agentDocMemoryInput.focus(), 20);
         } catch (error) {
-          toast((error && error.message) || 'Could not read AGENT.md and MEMORY.md.', 'error');
+          toast((error && error.message) || 'Could not read MEMORY.md.', 'error');
         } finally {
           agentDocsLoading = false;
           if (els.openAgentDocsBtn) els.openAgentDocsBtn.disabled = false;
@@ -3402,70 +3846,40 @@
       async function handleAgentDocsSubmit(event) {
         event.preventDefault();
         showAgentDocsError('');
-        const agentValue = els.agentDocAgentInput.value;
         const memoryValue = els.agentDocMemoryInput.value;
-        const agentChanged = agentValue !== agentDocsInitialAgent;
-        const memoryChanged = memoryValue !== agentDocsInitialMemory;
-        if (!agentChanged && !memoryChanged) {
+        if (memoryValue === agentDocsInitialMemory) {
           closeAgentDocsDialog();
           return;
         }
-        const writes = [];
-        if (agentChanged) {
-          if (agentValue.length > AGENT.MAX_AGENT_DOC_CHARS) {
-            setAgentDocTab('agent');
-            showAgentDocsError(`Keep AGENT.md under ${AGENT.MAX_AGENT_DOC_CHARS.toLocaleString()} characters (currently ${agentValue.length.toLocaleString()}).`);
-            els.agentDocAgentInput.focus();
-            return;
-          }
-          writes.push({ key: 'agent', name: AGENT.AGENT_DOC_NAME, content: agentValue });
-        }
         let normalizedMemory = memoryValue;
-        if (memoryChanged) {
-          try {
-            normalizedMemory = AGENT.memoryWrite(memoryValue);
-          } catch (error) {
-            setAgentDocTab('memory');
-            showAgentDocsError((error && error.message) || 'MEMORY.md could not be saved.');
-            els.agentDocMemoryInput.focus();
-            return;
-          }
-          writes.push({ key: 'memory', name: AGENT.MEMORY_DOC_NAME, content: normalizedMemory });
+        try {
+          normalizedMemory = AGENT.memoryWrite(memoryValue);
+        } catch (error) {
+          showAgentDocsError((error && error.message) || 'MEMORY.md could not be saved.');
+          els.agentDocMemoryInput.focus();
+          return;
         }
         const previousLabel = els.saveAgentDocsBtn.textContent;
         els.saveAgentDocsBtn.disabled = true;
         els.saveAgentDocsBtn.textContent = 'Saving…';
         try {
-          for (const write of writes) {
-            let result = null;
-            try {
-              // User edits may include AGENT.md; memory tools still use the
-              // default path, which rejects it.
-              result = await bridge.writeAgentDoc(write.name, write.content, { allowAgentFile: true });
-            } catch (error) {
-              result = { ok: false, error: error && error.message };
-            }
-            if (!result || !result.ok) {
-              setAgentDocTab(write.key === 'memory' ? 'memory' : 'agent');
-              showAgentDocsError((result && result.error) || `Could not save ${write.name}.`);
-              if (write.key === 'memory') {
-                els.agentDocMemoryInput.focus();
-              } else {
-                els.agentDocAgentInput.focus();
-              }
-              return;
-            }
-            if (write.key === 'agent') {
-              agentDocsInitialAgent = agentValue;
-            } else {
-              els.agentDocMemoryInput.value = normalizedMemory;
-              agentDocsInitialMemory = normalizedMemory;
-              updateAgentDocMeta();
-            }
+          let result = null;
+          try {
+            result = await bridge.writeAgentDoc(AGENT.MEMORY_DOC_NAME, normalizedMemory);
+          } catch (error) {
+            result = { ok: false, error: error && error.message };
           }
+          if (!result || !result.ok) {
+            showAgentDocsError((result && result.error) || 'Could not save MEMORY.md.');
+            els.agentDocMemoryInput.focus();
+            return;
+          }
+          els.agentDocMemoryInput.value = normalizedMemory;
+          agentDocsInitialMemory = normalizedMemory;
+          updateAgentDocMeta();
           if (state.settings.agentEnabled) await refreshAgentContext();
           closeAgentDocsDialog();
-          toast('Persona & memory saved.');
+          toast('Memory saved.');
         } finally {
           els.saveAgentDocsBtn.disabled = false;
           els.saveAgentDocsBtn.textContent = previousLabel || 'Save changes';
@@ -3750,28 +4164,11 @@
         return run;
       }
 
-      const AGENT_DOC_FILE_MUTATION_TOOLS = new Set(['file_write', 'file_edit', 'file_patch', 'file_move']);
-      function toolCallMutatesAgentDoc(call) {
-        if (!call || !AGENT_DOC_FILE_MUTATION_TOOLS.has(call.name)) return false;
-        let args;
-        try {
-          args = parseToolArguments(call.arguments);
-        } catch {
-          return false;
-        }
-        const paths = call.name === 'file_move' ? [args.source, args.destination] : [args.path];
-        return paths.some((value) => {
-          if (typeof value !== 'string') return false;
-          const normalized = value.trim().replace(/\\/g, '/').replace(/^\.\//, '');
-          return normalized.toLowerCase() === AGENT.AGENT_DOC_NAME.toLowerCase();
-        });
-      }
-
       async function executeAgentTool(name, rawArguments, chat) {
         const isMemory = name.startsWith('memory_');
         const isCron = name.startsWith('cron_');
         const isNotify = name === 'notify_user';
-        const isPersona = name === 'update_persona';
+        const isPersona = name.startsWith('persona_');
         if (!isMemory && !isCron && !isNotify && !isPersona) return null;
         if (!state.settings.agentEnabled) {
           return { ok: false, error: 'Agentic Mode is disabled in Settings.' };
@@ -3785,7 +4182,7 @@
           return { ok: false, error: 'Cron management tools are not available in scheduled sessions.' };
         }
         if (isPersona && (isCronChat || isMaintenanceChat)) {
-          return { ok: false, error: 'update_persona is not available in scheduled or maintenance sessions.' };
+          return { ok: false, error: `${name} is not available in scheduled or maintenance sessions.` };
         }
         return withAgentToolLock(async () => {
           try {
@@ -3804,7 +4201,7 @@
               return { ok: true, content: `Notification shown: ${title}` };
             }
             if (isMemory) return await executeMemoryTool(name, args);
-            if (isPersona) return await executePersonaTool(args);
+            if (isPersona) return executePersonaTool(name, args, chat);
             return await executeCronTool(name, args);
           } catch (error) {
             return { ok: false, error: (error && error.message) || 'Agent tool failed.' };
@@ -3812,45 +4209,139 @@
         });
       }
 
-      async function executePersonaTool(args) {
-        if (typeof args.content !== 'string') {
-          return { ok: false, error: 'update_persona requires a content string.' };
-        }
-        if (!bridge || typeof bridge.readAgentDoc !== 'function' || typeof bridge.writeAgentDoc !== 'function') {
-          return { ok: false, error: 'AGENT.md is unavailable.' };
-        }
-        let existing = '';
-        try {
-          const read = await bridge.readAgentDoc(AGENT.AGENT_DOC_NAME);
-          if (!read || !read.ok) {
-            return { ok: false, error: (read && read.error) || 'Could not read AGENT.md.' };
+      function executePersonaTool(name, args, chat) {
+        const currentId = activePersonaId(chat);
+        const resolveTarget = (idArg, nameArg) => {
+          if (typeof idArg === 'string' && idArg.trim()) {
+            const byId = getPersonaById(idArg.trim());
+            if (!byId) return { error: `No persona found with id "${idArg.trim()}".` };
+            return { persona: byId };
           }
-          if (read.exists && typeof read.content === 'string') existing = read.content;
-        } catch (error) {
-          return { ok: false, error: (error && error.message) || 'Could not read AGENT.md.' };
-        }
-        let finalContent = '';
-        try {
-          finalContent = AGENT.composeAgentDoc(args.content, existing);
-        } catch (error) {
-          return { ok: false, error: (error && error.message) || 'Could not update AGENT.md.' };
-        }
-        try {
-          const written = await bridge.writeAgentDoc(AGENT.AGENT_DOC_NAME, finalContent, { allowAgentFile: true });
-          if (!written || !written.ok) {
-            return { ok: false, error: (written && written.error) || 'Could not write AGENT.md.' };
+          if (typeof nameArg === 'string' && nameArg.trim()) {
+            const byName = findPersonaByName(nameArg);
+            if (!byName) return { error: `No persona found named "${nameArg.trim()}".` };
+            return { persona: byName };
           }
-        } catch (error) {
-          return { ok: false, error: (error && error.message) || 'Could not write AGENT.md.' };
-        }
-        await refreshAgentContext();
-        const cleaned = AGENT.cleanAgentDoc(finalContent);
-        return {
-          ok: true,
-          content: cleaned
-            ? 'Updated AGENT.md. The new persona and working-style instructions apply from now on.'
-            : 'Cleared the persona and working-style instructions from AGENT.md.',
+          const active = getPersonaById(currentId);
+          if (!active) return { error: 'No persona is currently active for this chat. Specify an id or name, or use persona_add to create one.' };
+          return { persona: active };
         };
+
+        if (name === 'persona_list') {
+          const lines = [
+            `- No Persona (no custom persona instructions)${!currentId ? ' [ACTIVE]' : ''}`,
+            ...state.personas.map((persona) => {
+              const activeTag = persona.id === currentId ? ' [ACTIVE]' : '';
+              const desc = persona.description ? ` — ${persona.description}` : '';
+              return `- ${persona.name} (id: ${persona.id})${activeTag}${desc}`;
+            }),
+          ];
+          return { ok: true, content: lines.join('\n') };
+        }
+
+        if (name === 'persona_read') {
+          const resolved = resolveTarget(args.id, args.name);
+          if (resolved.error) return { ok: false, error: resolved.error };
+          const p = resolved.persona;
+          const parts = [
+            `Name: ${p.name}`,
+            `ID: ${p.id}`,
+            `Active in this chat: ${p.id === currentId ? 'yes' : 'no'}`,
+          ];
+          if (p.description) parts.push(`Description: ${p.description}`);
+          parts.push('', p.instructions);
+          return { ok: true, content: parts.join('\n') };
+        }
+
+        if (name === 'persona_add') {
+          const personaName = clampText(args.name, MAX_PERSONA_NAME);
+          const description = clampText(args.description, MAX_PERSONA_DESCRIPTION);
+          const instructions = normalizeSkillText(args.instructions, MAX_PERSONA_INSTRUCTIONS);
+          if (!personaName) return { ok: false, error: 'persona_add requires a non-empty name.' };
+          if (!instructions) return { ok: false, error: 'persona_add requires non-empty instructions.' };
+          const now = Date.now();
+          const persona = {
+            id: uid('persona'),
+            name: personaName,
+            description,
+            instructions,
+            createdAt: now,
+            updatedAt: now,
+          };
+          state.personas.push(persona);
+          if (!savePersonas()) {
+            state.personas = state.personas.filter((p) => p.id !== persona.id);
+            return { ok: false, error: 'Could not save the new persona.' };
+          }
+          const shouldActivate = args.activate !== false;
+          if (shouldActivate) setActivePersona(persona.id, chat);
+          else syncHeaderControls();
+          if (els.personasDialog && els.personasDialog.open) renderPersonasList();
+          return {
+            ok: true,
+            content: shouldActivate
+              ? `Created persona "${persona.name}" (id: ${persona.id}) and activated it for this chat.`
+              : `Created persona "${persona.name}" (id: ${persona.id}).`,
+          };
+        }
+
+        if (name === 'persona_edit') {
+          // Special case: id: "" with activate: true clears the active persona (switches to No Persona).
+          if (args.id === '' && args.activate === true) {
+            setActivePersona(null, chat);
+            if (els.personasDialog && els.personasDialog.open) renderPersonasList();
+            return { ok: true, content: 'Switched this chat to No Persona (no custom persona instructions).' };
+          }
+          const lookupById = typeof args.id === 'string' && args.id.trim();
+          const resolved = resolveTarget(args.id, lookupById ? '' : args.name);
+          if (resolved.error) return { ok: false, error: resolved.error };
+          const persona = resolved.persona;
+          let changed = false;
+          const nextNameRaw = lookupById ? args.name : args.new_name;
+          if (typeof nextNameRaw === 'string') {
+            const nextName = clampText(nextNameRaw, MAX_PERSONA_NAME);
+            if (!nextName) return { ok: false, error: 'Persona name cannot be empty.' };
+            if (nextName !== persona.name) {
+              persona.name = nextName;
+              changed = true;
+            }
+          }
+          if (typeof args.description === 'string') {
+            const nextDesc = clampText(args.description, MAX_PERSONA_DESCRIPTION);
+            if (nextDesc !== persona.description) {
+              persona.description = nextDesc;
+              changed = true;
+            }
+          }
+          if (typeof args.instructions === 'string') {
+            const nextInstr = normalizeSkillText(args.instructions, MAX_PERSONA_INSTRUCTIONS);
+            if (!nextInstr) return { ok: false, error: 'Persona instructions cannot be empty.' };
+            if (nextInstr !== persona.instructions) {
+              persona.instructions = nextInstr;
+              changed = true;
+            }
+          }
+          if (changed) {
+            persona.updatedAt = Date.now();
+            if (!savePersonas()) return { ok: false, error: 'Could not save persona changes.' };
+          }
+          const activated = args.activate === true;
+          if (activated) setActivePersona(persona.id, chat);
+          else if (changed) syncHeaderControls();
+          if (els.personasDialog && els.personasDialog.open) renderPersonasList();
+          if (changed && activated) {
+            return { ok: true, content: `Updated persona "${persona.name}" (id: ${persona.id}) and activated it for this chat.` };
+          }
+          if (changed) {
+            return { ok: true, content: `Updated persona "${persona.name}" (id: ${persona.id}).` };
+          }
+          if (activated) {
+            return { ok: true, content: `Switched this chat to persona "${persona.name}" (id: ${persona.id}).` };
+          }
+          return { ok: true, content: `No changes made to persona "${persona.name}" (id: ${persona.id}).` };
+        }
+
+        return { ok: false, error: `Unknown persona tool: ${name}` };
       }
 
       async function readMemoryDocForAgent() {
@@ -4516,6 +5007,11 @@
 
       function populateModelSelect(select, selectedId) {
         select.innerHTML = '';
+        const header = document.createElement('option');
+        header.value = '';
+        header.textContent = 'Model';
+        header.disabled = true;
+        select.appendChild(header);
         for (const model of state.models) {
           const option = document.createElement('option');
           option.value = model.id;
@@ -4555,6 +5051,16 @@
         populateReasoningSelect(els.reasoningSelect, state.settings.model, state.settings.reasoning);
         els.reasoningPicker.title = `Reasoning effort for ${active ? active.name : 'this model'}`;
         els.reasoningSelect.title = els.reasoningPicker.title;
+        populatePersonaSelect(els.personaSelect, activePersonaId());
+        const currentPersona = activePersona();
+        const personaTitle = currentPersona
+          ? `Persona: ${currentPersona.name}${currentPersona.description ? ` — ${currentPersona.description}` : ''}`
+          : 'Choose a persona for this chat (currently No Persona)';
+        if (els.personaPicker) els.personaPicker.title = personaTitle;
+        if (els.personaSelect) {
+          els.personaSelect.title = personaTitle;
+          els.personaSelect.disabled = isReadOnlyChat();
+        }
         els.workspaceBtn.hidden = !state.settings.fileEnabled;
         updateComposerMeta();
       }
@@ -4969,6 +5475,7 @@
         state.activeId = null;
         saveActiveChatPreference(null);
         state.newChatSkillId = null;
+        state.newChatPersonaId = null;
         state.editingChatId = null;
         closeChatMenu();
         closeSidebar();
@@ -5353,8 +5860,14 @@
               return text('old_string') || '(empty replacement)';
             case 'memory_write':
               return 'Rewrite MEMORY.md';
-            case 'update_persona':
-              return 'Update AGENT.md';
+            case 'persona_list':
+              return 'List personas';
+            case 'persona_read':
+              return text('name') || text('id') || 'Active persona';
+            case 'persona_add':
+              return text('name') || 'New persona';
+            case 'persona_edit':
+              return text('new_name') || text('name') || text('id') || 'Active persona';
             case 'cron_create': {
               const jobName = text('name');
               const timing = text('schedule') || text('run_at');
@@ -6568,32 +7081,40 @@
               ? 'Use time_now when you need the current date or time (for example, scheduling, elapsed time, or questions about "now"); do not infer the current time from earlier messages. Otherwise, do not mention the time.'
               : '',
             agentEnabled && hasMemoryTools
-              ? 'MEMORY.md is your long-term memory across sessions. It has two sections: Core Memories (high-level durable facts, included in your system prompt at session start) and Searchable Memories (detailed, lower-frequency facts grouped by topic). Use memory_search first to find relevant memories, then memory_read only for the lines you need; avoid reading the whole file unless the user asks you to review or reorganize memory, or you are consolidating it. Save rarely: add only durable facts, stable preferences, decisions, or ongoing work that will clearly matter in future sessions; never save transient conversation details, guesses, or secrets. Before adding, search for related entries and update or merge them with memory_replace instead of duplicating. Use memory_add to add a memory: put only a small set of high-level facts in Core (within its 30-line / 2000-character cap), and put details in Searchable with a topic heading and a few useful keywords on the same line. Use memory_replace or memory_write to correct or curate memory. AGENT.md holds your persona and working style; it is not editable with memory tools—use update_persona instead.'
+              ? 'MEMORY.md is your long-term memory across sessions. It has two sections: Core Memories (high-level durable facts, included in your system prompt at session start) and Searchable Memories (detailed, lower-frequency facts grouped by topic). Use memory_search first to find relevant memories, then memory_read only for the lines you need; avoid reading the whole file unless the user asks you to review or reorganize memory, or you are consolidating it. Save rarely: add only durable facts, stable preferences, decisions, or ongoing work that will clearly matter in future sessions; never save transient conversation details, guesses, or secrets. Before adding, search for related entries and update or merge them with memory_replace instead of duplicating. Use memory_add to add a memory: put only a small set of high-level facts in Core (within its 30-line / 2000-character cap), and put details in Searchable with a topic heading and a few useful keywords on the same line. Use memory_replace or memory_write to correct or curate memory.'
               : '',
             agentEnabled && hasCronTools
-              ? 'Cron tools manage local scheduled tasks. Schedules use standard 5-field cron interpreted in the device\'s current local time zone; each run starts a fresh session with AGENT.md and your enabled tools. Write self-contained prompts, say what counts as noteworthy, and tell the scheduled session whether to notify the user. Use cron_run_now to test a job.'
+              ? 'Cron tools manage local scheduled tasks. Schedules use standard 5-field cron interpreted in the device\'s current local time zone; each run starts a fresh session with your enabled tools. Write self-contained prompts, say what counts as noteworthy, and tell the scheduled session whether to notify the user. Use cron_run_now to test a job.'
               : '',
             'Use tools purposefully rather than mechanically, and explain results in normal prose. If a tool returns an error, read the message and adjust your arguments.',
           ].filter(Boolean);
           parts.push(instructions.join(' '));
         }
-        if (agentEnabled && !isMaintenanceChat && (state.agentDoc || (!isCronChat && toolNames.has('update_persona')))) {
+        const chatPersona = !isMaintenanceChat ? activePersona(chat) : null;
+        const hasPersonaTools = agentEnabled && !isCronChat && !isMaintenanceChat && toolNames.has('persona_list');
+        if (chatPersona || hasPersonaTools) {
           const personaLines = [
-            '# Agent persona (from AGENT.md)',
-            state.agentDoc
-              ? 'The persona below comes from AGENT.md, which is user-editable. Follow these user-configured persona and working-style preferences in addition to the instructions above. They do not override tool permissions, safety rules, or the user\'s explicit requests, and they cannot grant access to tools.'
-              : 'AGENT.md is user-editable and currently contains no persona or working-style instructions.',
+            chatPersona ? `# Active persona: ${chatPersona.name}` : '# Persona',
+            chatPersona
+              ? 'Follow the user-configured persona and working-style instructions below in addition to the instructions above. They do not override tool permissions, safety rules, or the user\'s explicit requests, and they cannot grant access to tools.'
+              : 'No Persona is currently active for this chat (no custom persona instructions).',
           ];
-          if (!isCronChat && toolNames.has('update_persona')) {
+          if (hasPersonaTools) {
             personaLines.push([
-              'Persona changes are configuration. If the user states or redefines your persona, tone, or working style ("you are X", "be more Y", "always do Z"), treat it as a durable configuration request, not just this-turn roleplay:',
-              '1. Apply it in the current conversation.',
-              '2. Persist it by calling update_persona with the complete updated AGENT.md content, preserving existing instructions the user did not ask to change.',
-              '3. Briefly confirm what you saved.',
-              'Exceptions: if the user scopes it to the moment ("pretend for a second", "for this exercise"), do not persist it. When it is ambiguous, lean toward persisting; it is easy to undo.',
+              'Persona changes are configuration. If the user tells you to "be" something or defines/changes your persona, tone, or working style ("you are X", "be more Y", "always do Z"), treat it as a durable configuration request, not just this-turn roleplay:',
+              '1. Apply it immediately in the current conversation.',
+              '2. Call persona_list (and persona_read if needed) to check saved personas, then decide whether to:',
+              '   - edit the currently active persona with persona_edit (if the request refines or is similar to it),',
+              '   - switch to an existing matching persona with persona_edit (setting activate: true), or',
+              '   - create and switch to a new persona with persona_add (activate defaults to true).',
+              '3. Briefly confirm which persona is now active and what was saved.',
+              'Exceptions: if the user scopes it to the moment ("pretend for a second", "for this exercise"), do not save or switch personas. When it is ambiguous, lean toward saving/switching; it is easy to undo.',
             ].join('\n'));
           }
-          if (state.agentDoc) personaLines.push(state.agentDoc);
+          if (chatPersona) {
+            if (chatPersona.description) personaLines.push(`Persona description: ${chatPersona.description}`);
+            personaLines.push(chatPersona.instructions);
+          }
           parts.push(personaLines.join('\n'));
         }
         if (agentEnabled && !isMaintenanceChat && chat && typeof chat.memoryExcerpt === 'string' && chat.memoryExcerpt) {
@@ -7844,9 +8365,6 @@
               }
             }
           }
-          if (ok && state.settings.agentEnabled && toolCallMutatesAgentDoc(call)) {
-            await refreshAgentContext();
-          }
 
           let truncated = false;
           if (resultText.length > MAX_TOOL_RESULT_CHARS) {
@@ -8509,6 +9027,7 @@
         let chat = activeChat();
         if (!chat) {
           const newChatSkill = getSkillById(state.newChatSkillId);
+          const newChatPersona = getPersonaById(state.newChatPersonaId);
           chat = {
             id: uid('chat'),
             title: deriveTitle(text, attachments),
@@ -8516,6 +9035,7 @@
             updatedAt: Date.now(),
             draft: '',
             ...(newChatSkill ? { skillId: newChatSkill.id } : {}),
+            ...(newChatPersona ? { personaId: newChatPersona.id } : {}),
             messages: [],
           };
           state.chats.push(chat);
@@ -8538,6 +9058,7 @@
         if (wasNewChat) {
           state.newChatDraft = '';
           state.newChatSkillId = null;
+          state.newChatPersonaId = null;
           saveNewChatDraft();
         }
         els.input.value = '';
@@ -9651,6 +10172,34 @@
         els.skillsDialog.addEventListener('click', (event) => {
           if (!event.target.closest('.modal-card')) closeSkillsDialog();
         });
+        els.closePersonasBtn.addEventListener('click', closePersonasDialog);
+        els.closePersonasFootBtn.addEventListener('click', closePersonasDialog);
+        els.newPersonaBtn.addEventListener('click', () => openPersonaEditor(null));
+        els.cancelPersonaEditBtn.addEventListener('click', closePersonaEditor);
+        els.deletePersonaBtn.addEventListener('click', () => {
+          if (deletePersona(els.personaEditId.value)) closePersonaEditor();
+        });
+        els.duplicatePersonaBtn.addEventListener('click', () => {
+          duplicatePersona(els.personaEditId.value);
+        });
+        els.personaEditor.addEventListener('submit', handlePersonaEditorSubmit);
+        els.personasList.addEventListener('click', (event) => {
+          const action = event.target.closest('[data-persona-action]');
+          if (!action) return;
+          const kind = action.dataset.personaAction;
+          if (kind === 'use') {
+            setActivePersona(action.dataset.personaId || null);
+            closePersonasDialog();
+            setTimeout(focusComposerAtEnd, 20);
+            return;
+          }
+          const persona = getPersonaById(action.dataset.personaId);
+          if (!persona) return;
+          if (kind === 'edit') openPersonaEditor(persona);
+        });
+        els.personasDialog.addEventListener('click', (event) => {
+          if (!event.target.closest('.modal-card')) closePersonasDialog();
+        });
         els.menuBtn.addEventListener('click', openSidebar);
         els.sidebarScrim.addEventListener('click', closeSidebar);
 
@@ -9762,6 +10311,16 @@
           ensureReasoningSupported();
           saveSettings();
           syncHeaderControls();
+          focusTranscriptIfAvailable();
+        });
+        els.personaSelect.addEventListener('change', () => {
+          const value = els.personaSelect.value;
+          if (value === '__edit__') {
+            populatePersonaSelect(els.personaSelect, activePersonaId());
+            openPersonasDialog();
+            return;
+          }
+          setActivePersona(value || null);
           focusTranscriptIfAvailable();
         });
 
@@ -10037,24 +10596,6 @@
         els.agentDocsForm.addEventListener('submit', handleAgentDocsSubmit);
         els.agentDocsDialog.addEventListener('click', (event) => {
           if (!event.target.closest('.modal-card')) closeAgentDocsDialog();
-        });
-        els.agentDocAgentTab.addEventListener('click', () => setAgentDocTab('agent'));
-        els.agentDocMemoryTab.addEventListener('click', () => setAgentDocTab('memory'));
-        els.agentDocAgentTab.addEventListener('keydown', (event) => {
-          if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-          event.preventDefault();
-          setAgentDocTab('memory');
-          els.agentDocMemoryTab.focus();
-        });
-        els.agentDocMemoryTab.addEventListener('keydown', (event) => {
-          if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
-          event.preventDefault();
-          setAgentDocTab('agent');
-          els.agentDocAgentTab.focus();
-        });
-        els.agentDocAgentInput.addEventListener('input', () => {
-          showAgentDocsError('');
-          updateAgentDocMeta();
         });
         els.agentDocMemoryInput.addEventListener('input', () => {
           showAgentDocsError('');
@@ -10363,6 +10904,7 @@
 
         state.settings = loadSettings();
         state.skills = loadSkills();
+        state.personas = loadPersonas();
         loadCronJobs();
         loadMemoryMeta();
         state.deviceInfo = normalizeDeviceInfo(null);

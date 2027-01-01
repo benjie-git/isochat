@@ -127,7 +127,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         checkForUpdate: function () { return invoke('app:check-update', []); },
         readClipboardImage: function () { return invoke('app:read-clipboard-image', []); },
         readAgentDoc: function (name) { return invoke('agent:read-doc', [name]); },
-        writeAgentDoc: function (name, content, options) { return invoke('agent:write-doc', [{ name: name, content: content, allowAgentFile: !!(options && options.allowAgentFile) }]); },
+        writeAgentDoc: function (name, content) { return invoke('agent:write-doc', [{ name: name, content: content }]); },
         ensureAgentDocs: function (payload) { return invoke('agent:ensure-docs', [payload]); },
         requestNotifications: function () { return invoke('agent:request-notifications', []); },
         notify: function (payload) { return invoke('agent:notify', [payload]); },
@@ -359,8 +359,7 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             let payload = args.first as? [String: Any] ?? [:]
             do {
                 _ = try workspace.initialize()
-                let allowAgentFile = Self.boolValue(payload["allowAgentFile"], default: false)
-                let result = try workspace.writeAgentDoc(payload["name"], content: payload["content"], allowAgentFile: allowAgentFile)
+                let result = try workspace.writeAgentDoc(payload["name"], content: payload["content"])
                 var response = result
                 response["ok"] = true
                 return response
@@ -374,7 +373,6 @@ final class Bridge: NSObject, WKScriptMessageHandler {
             do {
                 _ = try workspace.initialize()
                 let result = try workspace.ensureAgentDocs(
-                    agentTemplate: payload["agentTemplate"],
                     memoryTemplate: payload["memoryTemplate"]
                 )
                 var response = result
