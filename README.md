@@ -73,3 +73,7 @@ Tools are controlled by three independent switches in **Settings**:
 ## Building from source
 
 See [BUILD.md](./BUILD.md) for development setup, building the app, signing and notarizing, architecture notes, and tests.
+
+## License
+
+isochat is licensed under the [MIT License](./LICENSE). Bundled third-party components are covered by their own licenses; see [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md).

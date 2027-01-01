@@ -59,6 +59,9 @@ if [ -n "${ELECTRON_ZIP_DIR:-}" ]; then
   PACKAGER_ARGS+=(--electron-zip-dir="$ELECTRON_ZIP_DIR")
 fi
 
+echo "Regenerating THIRD-PARTY-NOTICES.md..."
+node scripts/third-party-notices.js
+
 echo "Building $APP_NAME for macOS ($TARGET_ARCH)..."
 ./node_modules/.bin/electron-packager "${PACKAGER_ARGS[@]}" "$@"
 

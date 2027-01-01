@@ -4,6 +4,7 @@
   "version": "1.8.0",
   "description": "A quiet desktop chat client for Isoquant.",
   "main": "main.js",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "start": "electron .",
