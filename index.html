@@ -2950,6 +2950,7 @@
       }
 
       function openPersonasDialog() {
+        if (!state.settings.agentEnabled) return;
         closeChatMenu();
         closeSidebar();
         resetPersonaEditor();
@@ -5056,10 +5057,16 @@
         const personaTitle = currentPersona
           ? `Persona: ${currentPersona.name}${currentPersona.description ? ` — ${currentPersona.description}` : ''}`
           : 'Choose a persona for this chat (currently No Persona)';
-        if (els.personaPicker) els.personaPicker.title = personaTitle;
+        if (els.personaPicker) {
+          els.personaPicker.hidden = !state.settings.agentEnabled;
+          els.personaPicker.title = personaTitle;
+        }
         if (els.personaSelect) {
           els.personaSelect.title = personaTitle;
-          els.personaSelect.disabled = isReadOnlyChat();
+          els.personaSelect.disabled = !state.settings.agentEnabled || isReadOnlyChat();
+        }
+        if (!state.settings.agentEnabled && els.personasDialog && els.personasDialog.open) {
+          closePersonasDialog();
         }
         els.workspaceBtn.hidden = !state.settings.fileEnabled;
         updateComposerMeta();
@@ -7090,7 +7097,7 @@
           ].filter(Boolean);
           parts.push(instructions.join(' '));
         }
-        const chatPersona = !isMaintenanceChat ? activePersona(chat) : null;
+        const chatPersona = agentEnabled && !isMaintenanceChat ? activePersona(chat) : null;
         const hasPersonaTools = agentEnabled && !isCronChat && !isMaintenanceChat && toolNames.has('persona_list');
         if (chatPersona || hasPersonaTools) {
           const personaLines = [
