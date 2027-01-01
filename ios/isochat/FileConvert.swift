@@ -3,12 +3,15 @@ import UIKit
 import CoreText
 import Compression
 
-/// Native port of lib/convert.js: TXT <-> PDF and TXT <-> DOCX conversion
-/// inside the workspace. DOCX is read/written as a minimal ZIP package.
+/// Native port of lib/convert.js: TXT/PDF/DOCX/XLSX conversion inside the
+/// workspace. DOCX and XLSX are read/written as minimal ZIP packages.
 enum FileConvert {
-    private static let maxDocxEntries = 512
+    private static let maxZipEntries = 512
+    private static let maxZipEntryBytes = 20 * 1024 * 1024
     private static let maxDocxXmlBytes = 10 * 1024 * 1024
-    private static let maxDocxEntryBytes = 20 * 1024 * 1024
+    private static let maxXlsxXmlBytes = 20 * 1024 * 1024
+    private static let maxXlsxTotalBytes = 64 * 1024 * 1024
+    fileprivate static let maxXlsxColumns = 16384
 
     static func formatFromPath(_ path: String) -> String {
         let lower = path.lowercased()
@@ -37,16 +40,22 @@ enum FileConvert {
                 "unsupported_format"
             )
         }
-        let supported: Set<String> = ["txt", "pdf", "docx"]
+        if sourceFormat == "xls" || destFormat == "xls" {
+            throw WorkspaceError(
+                "Legacy .xls files are not supported. Save the spreadsheet as .xlsx and try again.",
+                "unsupported_format"
+            )
+        }
+        let supported: Set<String> = ["txt", "pdf", "docx", "xlsx"]
         if !supported.contains(sourceFormat) {
             throw WorkspaceError(
-                "Unsupported source format\(sourceFormat.isEmpty ? "" : " .\(sourceFormat)"). file_convert supports .txt, .pdf, and .docx.",
+                "Unsupported source format\(sourceFormat.isEmpty ? "" : " .\(sourceFormat)"). file_convert supports .txt, .pdf, .docx, and .xlsx.",
                 "unsupported_format"
             )
         }
         if !supported.contains(destFormat) {
             throw WorkspaceError(
-                "Unsupported destination format\(destFormat.isEmpty ? "" : " .\(destFormat)"). file_convert supports .txt, .pdf, and .docx.",
+                "Unsupported destination format\(destFormat.isEmpty ? "" : " .\(destFormat)"). file_convert supports .txt, .pdf, .docx, and .xlsx.",
                 "unsupported_format"
             )
         }
@@ -83,8 +92,10 @@ enum FileConvert {
                 } catch let error as PdfError {
                     throw WorkspaceError(error.message, "pdf_invalid")
                 }
-            } else {
+            } else if sourceFormat == "docx" {
                 text = try docxToText(read.data)
+            } else {
+                text = try xlsxToText(read.data)
             }
         }
         try cancel?.throwIfCancelled()
@@ -94,8 +105,10 @@ enum FileConvert {
             output = Data(text.utf8)
         } else if destFormat == "pdf" {
             output = textToPdf(text)
-        } else {
+        } else if destFormat == "docx" {
             output = textToDocx(text)
+        } else {
+            output = textToXlsx(text)
         }
         _ = try workspace.writeBytes(path: destination, data: output, maxBytes: Workspace.maxAttachBytes, overwrite: overwrite)
         return "Converted \(sourceRel) to \(target.rel) (\(sourceFormat.uppercased()) -> \(destFormat.uppercased()), \(output.count) bytes)."
@@ -148,11 +161,25 @@ enum FileConvert {
         data.append(UInt8((value >> 24) & 0xff))
     }
 
-    private static func inflateRaw(_ compressed: Data, expectedSize: Int) throws -> Data {
+    private struct ZipEntry {
+        let flags: UInt16
+        let method: UInt16
+        let crc: UInt32
+        let compSize: Int
+        let uncompSize: Int
+        let localOffset: Int
+    }
+
+    private static func zipNoun(_ label: String) -> String {
+        label == "xlsx" ? "workbook" : "document"
+    }
+
+    private static func inflateRaw(_ compressed: Data, expectedSize: Int, maxXmlBytes: Int, label: String) throws -> Data {
         if compressed.isEmpty { return Data() }
-        let capacity = expectedSize > 0 ? expectedSize : maxDocxXmlBytes
-        if expectedSize > maxDocxXmlBytes {
-            throw WorkspaceError("That .docx document is too large to convert.", "file_too_large")
+        let noun = zipNoun(label)
+        let capacity = expectedSize > 0 ? expectedSize : maxXmlBytes
+        if expectedSize > maxXmlBytes {
+            throw WorkspaceError("That .\(label) \(noun) is too large to convert.", "file_too_large")
         }
         var destination = [UInt8](repeating: 0, count: capacity)
         let decoded: Int = compressed.withUnsafeBytes { srcRaw in
@@ -170,18 +197,20 @@ enum FileConvert {
             }
         }
         if decoded <= 0 {
-            throw WorkspaceError("That .docx document could not be decompressed safely.", "invalid_docx")
+            throw WorkspaceError("That .\(label) \(noun) could not be decompressed safely.", "invalid_\(label)")
         }
         let data = Data(destination.prefix(decoded))
-        if data.count > maxDocxXmlBytes {
-            throw WorkspaceError("That .docx document is too large to convert.", "file_too_large")
+        if data.count > maxXmlBytes {
+            throw WorkspaceError("That .\(label) \(noun) is too large to convert.", "file_too_large")
         }
         return data
     }
 
-    static func readZipEntry(_ buffer: Data, wantedName: String) throws -> Data {
+    private static func readZipDirectory(_ buffer: Data, label: String) throws -> [String: ZipEntry] {
+        let noun = zipNoun(label)
+        let invalidCode = "invalid_\(label)"
         if buffer.count < 22 {
-            throw WorkspaceError("That .docx file is damaged or not a valid ZIP package.", "invalid_docx")
+            throw WorkspaceError("That .\(label) file is damaged or not a valid ZIP package.", invalidCode)
         }
         var eocd = -1
         let minOffset = max(0, buffer.count - 22 - 0xffff)
@@ -194,24 +223,24 @@ enum FileConvert {
             i -= 1
         }
         if eocd == -1 {
-            throw WorkspaceError("That .docx file is damaged or not a valid ZIP package.", "invalid_docx")
+            throw WorkspaceError("That .\(label) file is damaged or not a valid ZIP package.", invalidCode)
         }
         guard let totalEntries = readU16(buffer, eocd + 10),
               let cdSize = readU32(buffer, eocd + 12),
               let cdOffset = readU32(buffer, eocd + 16) else {
-            throw WorkspaceError("That .docx file is damaged or not a valid ZIP package.", "invalid_docx")
+            throw WorkspaceError("That .\(label) file is damaged or not a valid ZIP package.", invalidCode)
         }
-        if totalEntries == 0 || Int(totalEntries) > maxDocxEntries {
-            throw WorkspaceError("That .docx file has an unsupported number of entries (\(totalEntries)).", "invalid_docx")
+        if totalEntries == 0 || Int(totalEntries) > maxZipEntries {
+            throw WorkspaceError("That .\(label) \(noun) has an unsupported number of entries (\(totalEntries)).", invalidCode)
         }
         if Int(cdOffset) + Int(cdSize) > buffer.count {
-            throw WorkspaceError("That .docx file has an invalid ZIP directory.", "invalid_docx")
+            throw WorkspaceError("That .\(label) file has an invalid ZIP directory.", invalidCode)
         }
         var pos = Int(cdOffset)
-        var found: (flags: UInt16, method: UInt16, crc: UInt32, compSize: Int, uncompSize: Int, localOffset: Int)?
+        var entries: [String: ZipEntry] = [:]
         for _ in 0..<Int(totalEntries) {
             if pos + 46 > buffer.count || readU32(buffer, pos) != 0x02014b50 {
-                throw WorkspaceError("That .docx file has an invalid ZIP directory.", "invalid_docx")
+                throw WorkspaceError("That .\(label) file has an invalid ZIP directory.", invalidCode)
             }
             guard let flags = readU16(buffer, pos + 8),
                   let method = readU16(buffer, pos + 10),
@@ -222,58 +251,86 @@ enum FileConvert {
                   let extraLen = readU16(buffer, pos + 30),
                   let commentLen = readU16(buffer, pos + 32),
                   let localOffset = readU32(buffer, pos + 42) else {
-                throw WorkspaceError("That .docx file has an invalid ZIP directory.", "invalid_docx")
+                throw WorkspaceError("That .\(label) file has an invalid ZIP directory.", invalidCode)
             }
             let entryEnd = pos + 46 + Int(nameLen) + Int(extraLen) + Int(commentLen)
             if entryEnd > buffer.count {
-                throw WorkspaceError("That .docx file has an invalid ZIP entry.", "invalid_docx")
+                throw WorkspaceError("That .\(label) file has an invalid ZIP entry.", invalidCode)
             }
             let nameRange = (pos + 46)..<(pos + 46 + Int(nameLen))
             let name = String(data: buffer.subdata(in: nameRange), encoding: .utf8) ?? ""
-            if name == wantedName {
-                found = (flags, method, crc, Int(compSize), Int(uncompSize), Int(localOffset))
-            }
+            entries[name] = ZipEntry(
+                flags: flags,
+                method: method,
+                crc: crc,
+                compSize: Int(compSize),
+                uncompSize: Int(uncompSize),
+                localOffset: Int(localOffset)
+            )
             pos = entryEnd
         }
-        guard let entry = found else {
-            throw WorkspaceError("That .docx file does not contain \(wantedName).", "invalid_docx")
+        return entries
+    }
+
+    private static func readZipEntry(
+        _ buffer: Data,
+        directory: [String: ZipEntry],
+        wantedName: String,
+        label: String,
+        maxXmlBytes: Int
+    ) throws -> Data {
+        let noun = zipNoun(label)
+        let invalidCode = "invalid_\(label)"
+        guard let entry = directory[wantedName] else {
+            throw WorkspaceError("That .\(label) file does not contain \(wantedName).", invalidCode)
         }
         if entry.flags & 1 != 0 {
-            throw WorkspaceError("Password-protected .docx files are not supported.", "invalid_docx")
+            throw WorkspaceError("Password-protected .\(label) files are not supported.", invalidCode)
         }
-        if entry.compSize > maxDocxEntryBytes || entry.uncompSize > maxDocxXmlBytes {
-            throw WorkspaceError("That .docx document is too large to convert.", "file_too_large")
+        if entry.compSize > maxZipEntryBytes || entry.uncompSize > maxXmlBytes {
+            throw WorkspaceError("That .\(label) \(noun) is too large to convert.", "file_too_large")
         }
         if entry.localOffset + 30 > buffer.count || readU32(buffer, entry.localOffset) != 0x04034b50 {
-            throw WorkspaceError("That .docx file has an invalid ZIP entry header.", "invalid_docx")
+            throw WorkspaceError("That .\(label) file has an invalid ZIP entry header.", invalidCode)
         }
         guard let localNameLen = readU16(buffer, entry.localOffset + 26),
               let localExtraLen = readU16(buffer, entry.localOffset + 28) else {
-            throw WorkspaceError("That .docx file has an invalid ZIP entry header.", "invalid_docx")
+            throw WorkspaceError("That .\(label) file has an invalid ZIP entry header.", invalidCode)
         }
         let dataStart = entry.localOffset + 30 + Int(localNameLen) + Int(localExtraLen)
         if dataStart + entry.compSize > buffer.count {
-            throw WorkspaceError("That .docx file has a truncated ZIP entry.", "invalid_docx")
+            throw WorkspaceError("That .\(label) file has a truncated ZIP entry.", invalidCode)
         }
         let compressed = buffer.subdata(in: dataStart..<(dataStart + entry.compSize))
         let data: Data
         if entry.method == 0 {
             data = compressed
         } else if entry.method == 8 {
-            data = try inflateRaw(compressed, expectedSize: entry.uncompSize)
+            data = try inflateRaw(compressed, expectedSize: entry.uncompSize, maxXmlBytes: maxXmlBytes, label: label)
         } else {
-            throw WorkspaceError("That .docx file uses an unsupported ZIP compression method (\(entry.method)).", "invalid_docx")
+            throw WorkspaceError("That .\(label) file uses an unsupported ZIP compression method (\(entry.method)).", invalidCode)
         }
-        if data.count > maxDocxXmlBytes {
-            throw WorkspaceError("That .docx document is too large to convert.", "file_too_large")
+        if data.count > maxXmlBytes {
+            throw WorkspaceError("That .\(label) \(noun) is too large to convert.", "file_too_large")
         }
         if entry.uncompSize != 0 && data.count != entry.uncompSize {
-            throw WorkspaceError("That .docx file has an inconsistent ZIP entry size.", "invalid_docx")
+            throw WorkspaceError("That .\(label) file has an inconsistent ZIP entry size.", invalidCode)
         }
         if crc32(data) != entry.crc {
-            throw WorkspaceError("That .docx file failed its ZIP checksum.", "invalid_docx")
+            throw WorkspaceError("That .\(label) file failed its ZIP checksum.", invalidCode)
         }
         return data
+    }
+
+    static func readZipEntry(_ buffer: Data, wantedName: String) throws -> Data {
+        let directory = try readZipDirectory(buffer, label: "docx")
+        return try readZipEntry(
+            buffer,
+            directory: directory,
+            wantedName: wantedName,
+            label: "docx",
+            maxXmlBytes: maxDocxXmlBytes
+        )
     }
 
     static func makeZip(_ entries: [(name: String, data: Data)]) -> Data {
@@ -416,8 +473,22 @@ enum FileConvert {
         return out
     }
 
+    private static func stripInvalidXMLCharacters(_ text: String) -> String {
+        var out = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
+            let value = scalar.value
+            if value == 0x9 || value == 0xa || value == 0xd
+                || (value >= 0x20 && value <= 0xd7ff)
+                || (value >= 0xe000 && value <= 0xfffd)
+                || (value >= 0x10000 && value <= 0x10ffff) {
+                out.append(scalar)
+            }
+        }
+        return String(out)
+    }
+
     private static func escapeXML(_ text: String) -> String {
-        text
+        stripInvalidXMLCharacters(text)
             .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
@@ -441,6 +512,588 @@ enum FileConvert {
             (name: "[Content_Types].xml", data: Data(contentTypes.utf8)),
             (name: "_rels/.rels", data: Data(rels.utf8)),
             (name: "word/document.xml", data: Data(documentXml.utf8)),
+        ])
+    }
+
+    // MARK: - XLSX <-> text
+
+    fileprivate static func localName(_ name: String) -> String {
+        name.split(separator: ":").last.map(String.init) ?? name
+    }
+
+    fileprivate static func xmlAttribute(_ attributes: [String: String], _ name: String) -> String? {
+        if let value = attributes[name] { return value }
+        for (key, value) in attributes {
+            if let local = key.split(separator: ":").last, String(local) == name { return value }
+        }
+        return nil
+    }
+
+    private static func decodeXML(_ data: Data, label: String, partName: String) throws -> String {
+        guard let xml = String(data: data, encoding: .utf8) else {
+            throw WorkspaceError("\(partName) is not valid UTF-8 text.", "invalid_\(label)")
+        }
+        let upperXML = xml.uppercased()
+        if upperXML.contains("<!DOCTYPE") || upperXML.contains("<!ENTITY") {
+            throw WorkspaceError(
+                "That .\(label) \(zipNoun(label)) contains a DTD or entity declaration, which is not supported.",
+                "invalid_\(label)"
+            )
+        }
+        return xml
+    }
+
+    private static func parseXML(_ xml: String, label: String, delegate: XMLParserDelegate) throws {
+        let parser = XMLParser(data: Data(xml.utf8))
+        parser.delegate = delegate
+        parser.parse()
+        if let failing = delegate as? XMLParseFailure, failing.failed {
+            throw WorkspaceError("That .\(label) \(zipNoun(label)) contains invalid XML.", "invalid_\(label)")
+        }
+    }
+
+    private protocol XMLParseFailure: AnyObject {
+        var failed: Bool { get }
+    }
+
+    private final class SharedStringsXMLDelegate: NSObject, XMLParserDelegate, XMLParseFailure {
+        var strings: [String] = []
+        var failed = false
+        private var current: [String]?
+        private var inText = false
+        private var phoneticDepth = 0
+
+        func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
+            let local = FileConvert.localName(elementName)
+            if local == "si" {
+                current = []
+                inText = false
+                phoneticDepth = 0
+            } else if current != nil {
+                if local == "rPh" {
+                    phoneticDepth += 1
+                } else if local == "t" && phoneticDepth == 0 {
+                    inText = true
+                }
+            }
+        }
+
+        func parser(_ parser: XMLParser, foundCharacters string: String) {
+            if current != nil && inText {
+                current?.append(string)
+            }
+        }
+
+        func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+            let local = FileConvert.localName(elementName)
+            if local == "t" {
+                inText = false
+            } else if local == "rPh", phoneticDepth > 0 {
+                phoneticDepth -= 1
+            } else if local == "si", let parts = current {
+                strings.append(parts.joined())
+                current = nil
+                inText = false
+                phoneticDepth = 0
+            }
+        }
+
+        func parser(_ parser: XMLParser, parseErrorOccurred parseError: Error) {
+            failed = true
+        }
+    }
+
+    private struct WorkbookSheet {
+        let name: String
+        let id: String
+    }
+
+    private final class WorkbookXMLDelegate: NSObject, XMLParserDelegate, XMLParseFailure {
+        var sheets: [WorkbookSheet] = []
+        var date1904 = false
+        var failed = false
+
+        func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
+            let local = FileConvert.localName(elementName)
+            if local == "sheet" {
+                sheets.append(WorkbookSheet(
+                    name: FileConvert.xmlAttribute(attributeDict, "name") ?? "",
+                    id: FileConvert.xmlAttribute(attributeDict, "id") ?? ""
+                ))
+            } else if local == "workbookPr" {
+                if let value = FileConvert.xmlAttribute(attributeDict, "date1904"),
+                   value == "1" || value.lowercased() == "true" {
+                    date1904 = true
+                }
+            }
+        }
+
+        func parser(_ parser: XMLParser, parseErrorOccurred parseError: Error) {
+            failed = true
+        }
+    }
+
+    private final class RelationshipsXMLDelegate: NSObject, XMLParserDelegate, XMLParseFailure {
+        var relationships: [String: String] = [:]
+        var failed = false
+
+        func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
+            guard FileConvert.localName(elementName) == "Relationship" else { return }
+            guard let id = FileConvert.xmlAttribute(attributeDict, "Id"),
+                  let target = FileConvert.xmlAttribute(attributeDict, "Target"),
+                  FileConvert.xmlAttribute(attributeDict, "TargetMode") != "External" else { return }
+            relationships[id] = target
+        }
+
+        func parser(_ parser: XMLParser, parseErrorOccurred parseError: Error) {
+            failed = true
+        }
+    }
+
+    private final class StylesXMLDelegate: NSObject, XMLParserDelegate, XMLParseFailure {
+        var customFormats: [Int: String] = [:]
+        var xfFormatIds: [Int] = []
+        var failed = false
+        private var stack: [String] = []
+
+        func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
+            let local = FileConvert.localName(elementName)
+            stack.append(local)
+            if local == "numFmt" {
+                if let id = Int(FileConvert.xmlAttribute(attributeDict, "numFmtId") ?? ""),
+                   let code = FileConvert.xmlAttribute(attributeDict, "formatCode") {
+                    customFormats[id] = code
+                }
+            } else if local == "xf" && stack.contains("cellXfs") {
+                let id = Int(FileConvert.xmlAttribute(attributeDict, "numFmtId") ?? "") ?? 0
+                xfFormatIds.append(id)
+            }
+        }
+
+        func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+            if !stack.isEmpty { stack.removeLast() }
+        }
+
+        func parser(_ parser: XMLParser, parseErrorOccurred parseError: Error) {
+            failed = true
+        }
+    }
+
+    fileprivate static func isDateFormat(_ numFmtId: Int, _ formatCode: String?) -> Bool {
+        if (14...22).contains(numFmtId) || (27...36).contains(numFmtId)
+            || (45...47).contains(numFmtId) || (50...58).contains(numFmtId) {
+            return true
+        }
+        guard let code = formatCode else { return false }
+        var stripped = String.UnicodeScalarView()
+        var inQuotes = false
+        var escaped = false
+        var inBracket = false
+        for scalar in code.unicodeScalars {
+            let value = scalar.value
+            if escaped {
+                escaped = false
+                continue
+            }
+            if (value == 92 || value == 95) && !inQuotes && !inBracket {
+                escaped = true
+                continue
+            }
+            if value == 34 {
+                inQuotes.toggle()
+                continue
+            }
+            if inQuotes { continue }
+            if value == 91 {
+                inBracket = true
+                continue
+            }
+            if value == 93 {
+                inBracket = false
+                continue
+            }
+            if inBracket { continue }
+            stripped.append(scalar)
+        }
+        let lower = String(stripped).lowercased()
+        return lower.contains("y") || lower.contains("m") || lower.contains("d")
+            || lower.contains("h") || lower.contains("s")
+    }
+
+    private static func padNumber(_ value: Int, _ width: Int) -> String {
+        var text = String(max(0, value))
+        while text.count < width { text = "0" + text }
+        return text
+    }
+
+    fileprivate static func formatExcelDate(_ serial: Double, date1904: Bool) -> String {
+        guard serial.isFinite, serial >= 0, serial < 2958466 else { return String(serial) }
+        let totalSeconds = Int((serial * 86400).rounded())
+        let dayNumber = totalSeconds / 86400
+        let secondsOfDay = totalSeconds % 86400
+        let epoch: TimeInterval
+        if date1904 {
+            epoch = -2082844800
+        } else if dayNumber < 60 {
+            epoch = -2209075200
+        } else {
+            epoch = -2209161600
+        }
+        let date = Date(timeIntervalSince1970: epoch + Double(dayNumber) * 86400 + Double(secondsOfDay))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? TimeZone.current
+        let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        let time = "\(padNumber(comps.hour ?? 0, 2)):\(padNumber(comps.minute ?? 0, 2)):\(padNumber(comps.second ?? 0, 2))"
+        if serial < 1 { return time }
+        let day = "\(padNumber(comps.year ?? 0, 4))-\(padNumber(comps.month ?? 0, 2))-\(padNumber(comps.day ?? 0, 2))"
+        return secondsOfDay == 0 ? day : "\(day) \(time)"
+    }
+
+    fileprivate static func cellRefColumn(_ ref: String) -> Int? {
+        var value = 0
+        var sawLetter = false
+        for scalar in ref.unicodeScalars {
+            let raw = scalar.value
+            if (raw >= 65 && raw <= 90) || (raw >= 97 && raw <= 122) {
+                sawLetter = true
+                let upper = raw >= 97 ? raw - 32 : raw
+                value = value * 26 + Int(upper - 64)
+                if value > maxXlsxColumns { return maxXlsxColumns }
+            } else {
+                break
+            }
+        }
+        return sawLetter ? value - 1 : nil
+    }
+
+    private struct XlsxCellState {
+        let col: Int
+        let type: String
+        let style: Int
+        var value = ""
+        var inlineText = ""
+        var formula = ""
+        var hasValue = false
+        var skip = false
+    }
+
+    private final class WorksheetXMLDelegate: NSObject, XMLParserDelegate, XMLParseFailure {
+        let sharedStrings: [String]
+        let dateStyles: [Bool]
+        let date1904: Bool
+        var failed = false
+        private var rowMap: [Int: [Int: String]] = [:]
+        private var currentRowIndex = -1
+        private var currentRowCells: [Int: String] = [:]
+        private var inRow = false
+        private var lastCol = -1
+        private var currentCell: XlsxCellState?
+        private var inValue = false
+        private var inFormula = false
+        private var inInline = false
+        private var inText = false
+        private var phoneticDepth = 0
+
+        init(sharedStrings: [String], dateStyles: [Bool], date1904: Bool) {
+            self.sharedStrings = sharedStrings
+            self.dateStyles = dateStyles
+            self.date1904 = date1904
+        }
+
+        func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
+            let local = FileConvert.localName(elementName)
+            if local == "row" {
+                let r = Int(FileConvert.xmlAttribute(attributeDict, "r") ?? "") ?? -1
+                currentRowIndex = r > 0 ? r - 1 : currentRowIndex + 1
+                currentRowCells = [:]
+                inRow = true
+                lastCol = -1
+            } else if local == "c" && inRow {
+                var col = lastCol + 1
+                if let ref = FileConvert.xmlAttribute(attributeDict, "r"),
+                   let parsed = FileConvert.cellRefColumn(ref) {
+                    col = parsed
+                }
+                if col < 0 || col >= FileConvert.maxXlsxColumns {
+                    currentCell = XlsxCellState(col: col, type: "n", style: 0, skip: true)
+                    return
+                }
+                lastCol = col
+                let type = FileConvert.xmlAttribute(attributeDict, "t") ?? "n"
+                let styleValue = Int(FileConvert.xmlAttribute(attributeDict, "s") ?? "") ?? 0
+                currentCell = XlsxCellState(col: col, type: type, style: max(0, styleValue))
+            } else if let cell = currentCell, !cell.skip {
+                if local == "v" {
+                    inValue = true
+                } else if local == "f" {
+                    inFormula = true
+                } else if local == "is" {
+                    inInline = true
+                } else if local == "rPh" && inInline {
+                    phoneticDepth += 1
+                } else if local == "t" && inInline && phoneticDepth == 0 {
+                    inText = true
+                }
+            }
+        }
+
+        func parser(_ parser: XMLParser, foundCharacters string: String) {
+            guard var cell = currentCell, !cell.skip else { return }
+            if inValue {
+                cell.value += string
+                cell.hasValue = true
+            } else if inFormula {
+                cell.formula += string
+            } else if inText {
+                cell.inlineText += string
+            }
+            currentCell = cell
+        }
+
+        func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
+            let local = FileConvert.localName(elementName)
+            if local == "v" {
+                inValue = false
+            } else if local == "f" {
+                inFormula = false
+            } else if local == "t" {
+                inText = false
+            } else if local == "rPh" && phoneticDepth > 0 {
+                phoneticDepth -= 1
+            } else if local == "is" {
+                inInline = false
+                inText = false
+                phoneticDepth = 0
+            } else if local == "c" {
+                if let cell = currentCell, !cell.skip, inRow {
+                    let value = resolveCell(cell)
+                    if !value.isEmpty { currentRowCells[cell.col] = value }
+                }
+                currentCell = nil
+                inValue = false
+                inFormula = false
+                inInline = false
+                inText = false
+                phoneticDepth = 0
+            } else if local == "row" {
+                if inRow {
+                    rowMap[currentRowIndex] = currentRowCells
+                    inRow = false
+                    currentRowCells = [:]
+                }
+                currentCell = nil
+            }
+        }
+
+        func parser(_ parser: XMLParser, parseErrorOccurred parseError: Error) {
+            failed = true
+        }
+
+        private func sanitizeCellText(_ text: String) -> String {
+            text
+                .replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n")
+                .replacingOccurrences(of: "\t", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+        }
+
+        private func resolveCell(_ cell: XlsxCellState) -> String {
+            var out = ""
+            let raw = cell.value
+            switch cell.type {
+            case "s":
+                if let index = Int(raw), index >= 0, index < sharedStrings.count {
+                    out = sharedStrings[index]
+                }
+            case "inlineStr":
+                out = cell.inlineText
+            case "b":
+                out = raw == "1" || raw.lowercased() == "true" ? "TRUE" : "FALSE"
+            case "str", "e", "d":
+                out = raw
+            default:
+                if cell.hasValue && !raw.isEmpty {
+                    if cell.style >= 0, cell.style < dateStyles.count, dateStyles[cell.style],
+                       let serial = Double(raw), serial.isFinite {
+                        out = FileConvert.formatExcelDate(serial, date1904: date1904)
+                    } else {
+                        out = raw
+                    }
+                }
+            }
+            if out.isEmpty && !cell.formula.isEmpty {
+                out = "=" + cell.formula
+            }
+            return sanitizeCellText(out)
+        }
+
+        func rows() -> [String] {
+            var output: [String] = []
+            for index in rowMap.keys.sorted() {
+                let cells = rowMap[index] ?? [:]
+                if cells.isEmpty {
+                    output.append("")
+                    continue
+                }
+                let maxCol = cells.keys.max() ?? -1
+                var values = [String](repeating: "", count: maxCol + 1)
+                for (col, value) in cells where col >= 0 && col <= maxCol {
+                    values[col] = value
+                }
+                output.append(values.joined(separator: "\t"))
+            }
+            while output.last == "" { output.removeLast() }
+            return output
+        }
+    }
+
+    private static func resolveXlsxTarget(_ target: String) -> String {
+        let normalized = target.replacingOccurrences(of: "\\", with: "/")
+        if normalized.hasPrefix("/") { return String(normalized.dropFirst()) }
+        let joined = "xl/" + normalized
+        var parts: [String] = []
+        for component in joined.split(separator: "/", omittingEmptySubsequences: true) {
+            if component == "." {
+                continue
+            } else if component == ".." {
+                if !parts.isEmpty { parts.removeLast() }
+            } else {
+                parts.append(String(component))
+            }
+        }
+        return parts.joined(separator: "/")
+    }
+
+    static func xlsxToText(_ buffer: Data) throws -> String {
+        let directory = try readZipDirectory(buffer, label: "xlsx")
+        guard directory["xl/workbook.xml"] != nil else {
+            throw WorkspaceError("That .xlsx file does not contain xl/workbook.xml.", "invalid_xlsx")
+        }
+        var totalBytes = 0
+        func readPart(_ name: String) throws -> Data {
+            let data = try readZipEntry(
+                buffer,
+                directory: directory,
+                wantedName: name,
+                label: "xlsx",
+                maxXmlBytes: maxXlsxXmlBytes
+            )
+            totalBytes += data.count
+            if totalBytes > maxXlsxTotalBytes {
+                throw WorkspaceError("That .xlsx workbook is too large to convert.", "file_too_large")
+            }
+            return data
+        }
+        func readOptional(_ name: String) throws -> Data? {
+            guard directory[name] != nil else { return nil }
+            return try readPart(name)
+        }
+
+        let workbookXML = try decodeXML(try readPart("xl/workbook.xml"), label: "xlsx", partName: "xl/workbook.xml")
+        let workbookDelegate = WorkbookXMLDelegate()
+        try parseXML(workbookXML, label: "xlsx", delegate: workbookDelegate)
+        let sheets = workbookDelegate.sheets
+        if sheets.isEmpty {
+            throw WorkspaceError("That .xlsx workbook contains no worksheets.", "invalid_xlsx")
+        }
+
+        let relsXML = try decodeXML(
+            try readPart("xl/_rels/workbook.xml.rels"),
+            label: "xlsx",
+            partName: "xl/_rels/workbook.xml.rels"
+        )
+        let relsDelegate = RelationshipsXMLDelegate()
+        try parseXML(relsXML, label: "xlsx", delegate: relsDelegate)
+
+        var sharedStrings: [String] = []
+        if let data = try readOptional("xl/sharedStrings.xml") {
+            let xml = try decodeXML(data, label: "xlsx", partName: "xl/sharedStrings.xml")
+            let delegate = SharedStringsXMLDelegate()
+            try parseXML(xml, label: "xlsx", delegate: delegate)
+            sharedStrings = delegate.strings
+        }
+
+        var dateStyles: [Bool] = []
+        if let data = try readOptional("xl/styles.xml") {
+            let xml = try decodeXML(data, label: "xlsx", partName: "xl/styles.xml")
+            let delegate = StylesXMLDelegate()
+            try parseXML(xml, label: "xlsx", delegate: delegate)
+            dateStyles = delegate.xfFormatIds.map {
+                isDateFormat($0, delegate.customFormats[$0])
+            }
+        }
+
+        var sections: [String] = []
+        for (index, sheet) in sheets.enumerated() {
+            guard let target = relsDelegate.relationships[sheet.id] else {
+                let label = sheet.name.isEmpty ? String(index + 1) : sheet.name
+                throw WorkspaceError(
+                    "That .xlsx workbook is missing the relationship for worksheet \(label).",
+                    "invalid_xlsx"
+                )
+            }
+            let relPath = resolveXlsxTarget(target)
+            guard directory[relPath] != nil else {
+                throw WorkspaceError("That .xlsx workbook is missing worksheet \(relPath).", "invalid_xlsx")
+            }
+            let xml = try decodeXML(try readPart(relPath), label: "xlsx", partName: relPath)
+            let delegate = WorksheetXMLDelegate(
+                sharedStrings: sharedStrings,
+                dateStyles: dateStyles,
+                date1904: workbookDelegate.date1904
+            )
+            try parseXML(xml, label: "xlsx", delegate: delegate)
+            let sheetName = sheet.name.isEmpty ? "Sheet\(index + 1)" : sheet.name
+            sections.append((["=== \(sheetName) ==="] + delegate.rows()).joined(separator: "\n"))
+        }
+        var out = sections.joined(separator: "\n\n")
+        while out.hasSuffix(" ") || out.hasSuffix("\n") || out.hasSuffix("\t") { out.removeLast() }
+        return out
+    }
+
+    private static func columnName(_ index: Int) -> String {
+        var value = index
+        var name = ""
+        while value >= 0 {
+            let remainder = value % 26
+            if let scalar = UnicodeScalar(65 + remainder) {
+                name = String(scalar) + name
+            }
+            value = value / 26 - 1
+        }
+        return name
+    }
+
+    static func textToXlsx(_ text: String) -> Data {
+        let normalized = text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        var lines = normalized.components(separatedBy: "\n")
+        if !lines.isEmpty && lines.last == "" && normalized.hasSuffix("\n") { lines.removeLast() }
+        var rowsXML = ""
+        for (rowIndex, line) in lines.enumerated() {
+            var cellsXML = ""
+            for (colIndex, cell) in line.components(separatedBy: "\t").enumerated() where !cell.isEmpty {
+                let ref = "\(columnName(colIndex))\(rowIndex + 1)"
+                cellsXML += "<c r=\"\(ref)\" t=\"inlineStr\"><is><t xml:space=\"preserve\">\(escapeXML(cell))</t></is></c>"
+            }
+            if cellsXML.isEmpty {
+                rowsXML += "<row r=\"\(rowIndex + 1)\"/>"
+            } else {
+                rowsXML += "<row r=\"\(rowIndex + 1)\">\(cellsXML)</row>"
+            }
+        }
+        let sheetXML = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>\(rowsXML)</sheetData></worksheet>"
+        let workbookXML = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets><sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"
+        let contentTypes = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/><Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/></Types>"
+        let rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>"
+        let workbookRels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>"
+        return makeZip([
+            (name: "[Content_Types].xml", data: Data(contentTypes.utf8)),
+            (name: "_rels/.rels", data: Data(rels.utf8)),
+            (name: "xl/workbook.xml", data: Data(workbookXML.utf8)),
+            (name: "xl/_rels/workbook.xml.rels", data: Data(workbookRels.utf8)),
+            (name: "xl/worksheets/sheet1.xml", data: Data(sheetXML.utf8)),
         ])
     }
 

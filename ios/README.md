@@ -41,7 +41,7 @@ workspace layer.
 | `isochat/ToolCatalog.swift`, `ToolRunner.swift` | Tool catalogue, dispatch, attachments, file-link reminder |
 | `isochat/Workspace.swift` | Sandboxed filesystem tools (list/read/info/diff/search/write/edit/patch/move/download) |
 | `isochat/PDFService.swift` | PDF text extraction / scanned-page image rendering via PDFKit + UIKit |
-| `isochat/FileConvert.swift` | TXT/PDF/DOCX conversion (CoreText PDF output using Liberation Sans, minimal ZIP/DOCX reader/writer) |
+| `isochat/FileConvert.swift` | TXT/PDF/DOCX/XLSX conversion (CoreText PDF output using Liberation Sans, minimal ZIP/XML reader/writer for DOCX and XLSX) |
 | `isochat/WebTools.swift`, `PinnedHTTP.swift` | `web_search`, `web_fetch`, `web_download` with DNS pinning, SSRF checks and redirect re-validation via Network.framework |
 | `isochat/ApiConfig.swift` | Port of `lib/shared.js` URL/port validation |
 
@@ -93,7 +93,7 @@ DESTINATION='generic/platform=iOS' bash ios/scripts/build.sh   # device compile 
 - Workspace tools: `file_list`, `file_glob`, `file_read`, `file_info`,
   `file_diff`, `file_search`, `file_write`, `file_edit`, `file_patch`,
   `file_move`, `file_attach`; web tools: `web_search`, `web_fetch`, `web_download`;
-  `file_convert` for TXT/PDF/DOCX; `time_now` for the device's current
+  `file_convert` for TXT/PDF/DOCX/XLSX; `time_now` for the device's current
   local time, time zone, UTC offset, locale, and UTC timestamp.
 - Large-file streaming reads (> 2 MB) with UTF-8 boundary handling and a
   per-line cap; edits/patches up to 50 MB with CRLF preservation, ambiguity,
@@ -108,8 +108,8 @@ DESTINATION='generic/platform=iOS' bash ios/scripts/build.sh   # device compile 
 
 - Update checks return a short "handled by the App Store" result; the update
   button is hidden on iOS.
-- DOCX output uses stored (uncompressed) ZIP entries; input supports stored and
-  deflated `word/document.xml` with size/CRC/DTD guards.
+- DOCX/XLSX output uses stored (uncompressed) ZIP entries; input supports stored
+  and deflated XML parts with size/CRC/DTD guards.
 - `web_fetch`/`web_search` use desktop Chrome UA for consistent pages; review
   whether an iOS Safari UA is preferable.
 - If an optional Brave Search API key is saved in Settings, `web_search` uses
