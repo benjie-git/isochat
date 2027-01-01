@@ -87,7 +87,7 @@ DESTINATION='generic/platform=iOS' bash ios/scripts/build.sh   # device compile 
   Settings **Edit memory…** button opens an in-app editor for `MEMORY.md`. On
   iOS the scheduler runs only while the app is active (iOS suspends background
   apps); missed jobs run at most once on launch/resume. Scheduled sessions are
-  read-only in the UI, with composer input, skills, attachments, paste/drop,
+  read-only in the UI, with composer input, attachments, paste/drop,
   retry, continue, and rewind disabled.
 - Local inference server on `127.0.0.1:<port>` (HTTP allowed for loopback only).
 - Workspace tools: `file_list`, `file_glob`, `file_read`, `file_info`,

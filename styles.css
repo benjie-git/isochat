@@ -769,57 +769,6 @@ details[open] > .collapse-bar::before { width: 4px; }
   background: linear-gradient(180deg, rgba(245, 243, 238, 0), var(--bg) 24%);
 }
 .composer-inner { width: 100%; margin: 0 auto; }
-.skill-bar { display: flex; align-items: center; margin-bottom: 8px; }
-.skill-pill {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.55);
-  transition: border-color 0.12s ease, background 0.12s ease;
-}
-.skill-pill:hover { border-color: var(--line-strong); background: var(--bg-elev); }
-.skill-pill.active { border-color: rgba(255, 90, 47, 0.32); background: var(--accent-soft); }
-.skill-pill.active:hover { border-color: rgba(255, 90, 47, 0.45); background: var(--accent-soft); }
-.skill-picker-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  height: 30px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: color 0.12s ease;
-}
-.skill-pill:hover .skill-picker-btn { color: var(--ink-2); }
-.skill-pill.active .skill-picker-btn { padding-right: 6px; color: var(--accent-ink); }
-.skill-picker-btn .btn-icon { flex: none; width: 14px; height: 14px; }
-.skill-picker-btn span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.skill-clear-btn {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  margin-right: 3px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--accent-ink);
-  cursor: pointer;
-}
-.skill-clear-btn:hover { background: rgba(255, 90, 47, 0.16); color: var(--accent-ink); }
-.skill-clear-btn[hidden] { display: none; }
-.skill-clear-btn .btn-icon { width: 11px; height: 11px; }
 .attachment-tray { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 9px; }
 .attachment-chip {
   position: relative;
@@ -1141,6 +1090,7 @@ dialog.modal::backdrop { background: rgba(16, 17, 14, 0.46); backdrop-filter: bl
 /* ---------- Persona & memory ---------- */
 .agent-docs-row { padding-left: 25px; margin-top: -4px; }
 .agent-docs-row[hidden] { display: none; }
+.skills-settings-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 4px; border-top: 1px solid var(--line); }
 .agent-docs-modal-card { width: min(620px, 100%); }
 .agent-doc-tabs { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 11px; background: #f4f1ea; }
 .agent-doc-tab { flex: 1; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }

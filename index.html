@@ -101,22 +101,8 @@
 
       <footer class="composer-wrap" id="composerWrap">
         <div class="composer-inner">
-          <div class="skill-bar" id="skillBar">
-            <div class="skill-pill" id="skillPill">
-              <button type="button" class="skill-picker-btn" id="skillPickerBtn" title="Choose a skill for this chat">
-                <span class="btn-icon" data-icon="sparkle"></span>
-                <span id="skillPickerLabel">Use a skill</span>
-              </button>
-              <button type="button" class="skill-clear-btn" id="clearSkillBtn" aria-label="Remove skill from this chat" title="Remove skill from this chat" hidden>
-                <span class="btn-icon" data-icon="x"></span>
-              </button>
-            </div>
-          </div>
           <div class="attachment-tray" id="attachmentTray" aria-label="Attachments"></div>
           <div class="composer" id="composer">
-            <button type="button" class="composer-icon skill-quick-btn" id="skillQuickBtn" aria-label="Choose a skill for this chat" title="Choose a skill for this chat">
-              <span class="btn-icon" data-icon="sparkle"></span>
-            </button>
             <button type="button" class="composer-icon" id="attachBtn" aria-label="Attach files" title="Attach images, PDFs, or text files">
               <span class="btn-icon" data-icon="paperclip"></span>
             </button>
@@ -197,6 +183,10 @@
             </label>
             <div class="agent-docs-row" id="agentDocsRow" hidden>
               <button type="button" class="btn btn-ghost btn-sm" id="openAgentDocsBtn" title="View and edit MEMORY.md">Edit memory…</button>
+            </div>
+            <div class="skills-settings-row">
+              <button type="button" class="btn btn-ghost btn-sm" id="openSkillsBtn" title="View and edit your skills library">Edit skills…</button>
+              <span class="field-help">Reusable task playbooks the assistant can look up and apply automatically.</span>
             </div>
           </div>
 
@@ -370,7 +360,7 @@
       <div class="modal-card skill-modal-card">
         <div class="modal-head">
           <div>
-            <p class="modal-kicker">For this chat</p>
+            <p class="modal-kicker">Library</p>
             <h2 id="skillsTitle">Skills</h2>
           </div>
           <button type="button" class="modal-close" id="closeSkillsBtn" aria-label="Close skills" title="Close skills">
@@ -380,7 +370,7 @@
 
         <div id="skillsListView">
           <div class="modal-body">
-            <p class="field-help">Choose one skill for this chat, or edit your library. Skills stay on this device and can be changed or deleted at any time.</p>
+            <p class="field-help">Skills are reusable task playbooks. The assistant can look them up and apply relevant ones automatically. Skills stay on this device and can be edited or deleted at any time.</p>
             <div class="skill-list" id="skillsList"></div>
           </div>
           <div class="modal-foot">
@@ -396,16 +386,17 @@
             <label class="field">
               <span class="field-label">Name</span>
               <input type="text" id="skillNameInput" maxlength="80" placeholder="e.g. Rowing coach" autocomplete="off">
-              <span class="field-help">Shown in the skill picker.</span>
+              <span class="field-help">Short name for this skill.</span>
             </label>
             <label class="field">
-              <span class="field-label">Short description</span>
-              <input type="text" id="skillDescriptionInput" maxlength="240" placeholder="What should this skill help with?" autocomplete="off">
+              <span class="field-label">One-line description</span>
+              <input type="text" id="skillDescriptionInput" maxlength="200" placeholder="One-line summary of when to use this skill" autocomplete="off">
+              <span class="field-help">Shown to the assistant in the Available skills catalog so it knows when to read and apply this skill.</span>
             </label>
             <label class="field">
               <span class="field-label">Instructions</span>
-              <textarea id="skillInstructionsInput" rows="9" maxlength="20000" placeholder="Explain how the assistant should help when this skill is active. Include tone, process, what to check, and what to avoid."></textarea>
-              <span class="field-help">These instructions are sent to the model when the skill is active. They cannot change tool permissions or app safety rules.</span>
+              <textarea id="skillInstructionsInput" rows="9" maxlength="20000" placeholder="Explain how the assistant should help when this skill is applied. Include tone, process, what to check, and what to avoid."></textarea>
+              <span class="field-help">These instructions are read when the assistant inspects this skill and injected into the system prompt when applied. They cannot change tool permissions or app safety rules.</span>
             </label>
             <p class="settings-error" id="skillEditorError" role="alert" hidden></p>
           </div>

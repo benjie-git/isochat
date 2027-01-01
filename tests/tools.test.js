@@ -11,20 +11,32 @@ const { getToolDefinitions, executeTool, _internal } = require('../lib/tools');
 
 test('tool definitions respect file and web toggles', () => {
   const all = getToolDefinitions({ allowFiles: true, allowWeb: true }).map((tool) => tool.function.name);
-  assert.deepEqual(all, ['file_list', 'file_glob', 'file_read', 'file_info', 'file_diff', 'file_check_syntax', 'file_attach', 'file_search', 'file_write', 'file_edit', 'file_patch', 'file_move', 'file_convert', 'web_search', 'web_fetch', 'web_download', 'time_now']);
+  assert.deepEqual(all, [
+    'file_list', 'file_glob', 'file_read', 'file_info', 'file_diff', 'file_check_syntax', 'file_attach', 'file_search',
+    'file_write', 'file_edit', 'file_patch', 'file_move', 'file_convert',
+    'web_search', 'web_fetch', 'web_download',
+    'time_now',
+    'skill_read', 'skill_apply', 'skill_unapply',
+  ]);
 
   const webOnly = getToolDefinitions({ allowFiles: false, allowWeb: true }).map((tool) => tool.function.name);
-  assert.deepEqual(webOnly, ['web_search', 'web_fetch', 'time_now']);
+  assert.deepEqual(webOnly, ['web_search', 'web_fetch', 'time_now', 'skill_read', 'skill_apply', 'skill_unapply']);
 
   const filesOnly = getToolDefinitions({ allowFiles: true, allowWeb: false }).map((tool) => tool.function.name);
-  assert.deepEqual(filesOnly, ['file_list', 'file_glob', 'file_read', 'file_info', 'file_diff', 'file_check_syntax', 'file_attach', 'file_search', 'file_write', 'file_edit', 'file_patch', 'file_move', 'file_convert', 'time_now']);
+  assert.deepEqual(filesOnly, [
+    'file_list', 'file_glob', 'file_read', 'file_info', 'file_diff', 'file_check_syntax', 'file_attach', 'file_search',
+    'file_write', 'file_edit', 'file_patch', 'file_move', 'file_convert',
+    'time_now',
+    'skill_read', 'skill_apply', 'skill_unapply',
+  ]);
 
   const none = getToolDefinitions({ allowFiles: false, allowWeb: false }).map((tool) => tool.function.name);
-  assert.deepEqual(none, ['time_now']);
+  assert.deepEqual(none, ['time_now', 'skill_read', 'skill_apply', 'skill_unapply']);
 
   const withAgent = getToolDefinitions({ allowFiles: false, allowWeb: false, allowAgent: true }).map((tool) => tool.function.name);
   assert.deepEqual(withAgent, [
     'time_now',
+    'skill_read', 'skill_apply', 'skill_unapply',
     'memory_read', 'memory_search', 'memory_add', 'memory_replace', 'memory_write',
     'persona_list', 'persona_read', 'persona_add', 'persona_edit',
     'cron_create', 'cron_list', 'cron_update', 'cron_delete', 'cron_run_now', 'notify_user',

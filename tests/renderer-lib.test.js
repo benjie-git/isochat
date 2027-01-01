@@ -202,3 +202,26 @@ test('sanitizeChat preserves the stored memory excerpt verbatim', () => {
   const missing = sanitizeChat({ id: 'chat-no-memory', title: 'None', messages: [] });
   assert.equal(Object.prototype.hasOwnProperty.call(missing, 'memoryExcerpt'), false);
 });
+
+test('sanitizeChat migrates legacy skillId and deduplicates appliedSkillIds', () => {
+  const migrated = sanitizeChat({
+    id: 'chat-legacy-skill',
+    title: 'Legacy',
+    skillId: 'skill-website-builder',
+    messages: [],
+  });
+  assert.deepEqual(migrated.appliedSkillIds, ['skill-website-builder']);
+  assert.equal('skillId' in migrated, false);
+
+  const combined = sanitizeChat({
+    id: 'chat-applied-skills',
+    title: 'Applied',
+    appliedSkillIds: ['skill-a', '  skill-b  ', '', null, 42, 'skill-a'],
+    skillId: 'skill-b',
+    messages: [],
+  });
+  assert.deepEqual(combined.appliedSkillIds, ['skill-a', 'skill-b']);
+
+  const none = sanitizeChat({ id: 'chat-no-skills', title: 'None', appliedSkillIds: ['', null], messages: [] });
+  assert.equal('appliedSkillIds' in none, false);
+});
