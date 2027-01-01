@@ -28,8 +28,10 @@ fs.rmSync(outRoot, { recursive: true, force: true });
 fs.mkdirSync(outRoot, { recursive: true });
 
 copyFile('index.html');
+copyFile('styles.css');
 for (const file of [
   'starter-skills.js',
+  'starter-personas.js',
   'builtin-library.js',
   'shared.js',
   'compaction.js',
@@ -37,6 +39,16 @@ for (const file of [
   'agent.js',
   'tokens.js',
   'markdown.js',
+  'app/core.js',
+  'app/storage.js',
+  'app/libraries.js',
+  'app/sidebar.js',
+  'app/render.js',
+  'app/chat.js',
+  'app/composer.js',
+  'app/agent.js',
+  'app/dialogs.js',
+  'app/boot.js',
 ]) {
   copyFile(path.join('lib', file));
 }
