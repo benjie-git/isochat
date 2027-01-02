@@ -54,7 +54,7 @@ for (const file of [
 }
 copyFile(path.join('node_modules', '@highlightjs', 'cdn-assets', 'highlight.min.js'));
 
-// file_check_syntax runs in a Web Worker using the same JS parsers as desktop.
+// file_check runs in a Web Worker using the same JS parsers as desktop.
 // esbuild turns lib/syntax.js and its dependencies into a browser bundle
 // loaded from the same local origin as the renderer.
 await build({

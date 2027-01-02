@@ -34,7 +34,7 @@ test('checkSyntax parses valid files and reports errors with positions for suppo
     const result = check(filePath, content);
     assert.equal(result.errorCount, 0, `${filePath}: ${JSON.stringify(result.diagnostics)}`);
     assert.equal(result.warningCount, 0, `${filePath}: ${JSON.stringify(result.diagnostics)}`);
-    assert.match(formatSyntaxResult(filePath, result), /^Syntax check passed:/);
+    assert.match(formatSyntaxResult(filePath, result), /^File check passed:/);
   }
 
   const invalid = [
@@ -60,7 +60,7 @@ test('checkSyntax parses valid files and reports errors with positions for suppo
     assert.ok(result.diagnostics.length > 0, `${filePath} should include diagnostics`);
     assert.ok(result.diagnostics[0].line >= 1 && result.diagnostics[0].column >= 1, filePath);
     const formatted = formatSyntaxResult(filePath, result);
-    assert.match(formatted, /^Syntax check failed:/);
+    assert.match(formatted, /^File check failed:/);
     assert.match(formatted, new RegExp(`${filePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\d+:\\d+: error:`));
   }
 });
@@ -171,7 +171,7 @@ test('checkSyntax lints JavaScript and embedded HTML scripts with ESLint', () =>
   assert.equal(unused.errorCount, 0);
   assert.equal(unused.warningCount, 1);
   assert.ok(unused.diagnostics.some((item) => item.code === 'no-unused-vars'));
-  assert.match(formatSyntaxResult('app.js', unused), /^Syntax check passed with warnings:/);
+  assert.match(formatSyntaxResult('app.js', unused), /^File check passed with warnings:/);
   assert.equal(check('app.js', 'const _ignored = 1;\n').warningCount, 0);
 
   const browserGlobals = check('app.js', 'document.body.textContent = "ok";\nwindow.addEventListener("load", () => console.log("ok"));\n');
@@ -237,7 +237,7 @@ test('iOS syntax-worker bundle runs ESLint for JS and embedded HTML scripts', ()
   assert.match(messages[1].content, /\[html-inline-script:no-undef\]/);
 });
 
-test('file_check_syntax tool reads workspace files, enforces file access, size, UTF-8, and sandbox checks', async () => {
+test('file_check tool reads workspace files, enforces file access, size, UTF-8, and sandbox checks', async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'isochat-syntax-'));
   try {
     const workspace = new Workspace(path.join(base, 'workspace'));
@@ -248,70 +248,70 @@ test('file_check_syntax tool reads workspace files, enforces file access, size, 
     fs.writeFileSync(path.join(root, 'src/data.json'), '{"ok": true}\n', 'utf8');
     fs.writeFileSync(path.join(root, 'src/binary.js'), Buffer.from([0x63, 0x6f, 0x00, 0x6e]));
 
-    const failed = await executeTool('file_check_syntax', { path: 'src/app.js' }, { workspace });
+    const failed = await executeTool('file_check', { path: 'src/app.js' }, { workspace });
     assert.equal(failed.ok, true, failed.error);
-    assert.match(failed.content, /^Syntax check failed: src\/app\.js \(JavaScript\) — 1 error/);
+    assert.match(failed.content, /^File check failed: src\/app\.js \(JavaScript\) — 1 error/);
     assert.match(failed.content, /src\/app\.js:1:15: error: Unexpected token/);
     assert.doesNotMatch(failed.content, /File link:/);
 
     fs.writeFileSync(path.join(root, 'src/index.html'), '<!DOCTYPE html>\n<html lang="en"><head><title>Test</title></head><body><main><h1>Hi</h1></main></body></html>\n', 'utf8');
-    const html = await executeTool('file_check_syntax', { path: 'src/index.html' }, { workspace });
+    const html = await executeTool('file_check', { path: 'src/index.html' }, { workspace });
     assert.equal(html.ok, true, html.error);
-    assert.match(html.content, /^Syntax check passed: src\/index\.html \(HTML\)/);
+    assert.match(html.content, /^File check passed: src\/index\.html \(HTML\)/);
     assert.match(html.content, /File link: \[index\.html\]\(file:\/\/[^)]*\/src\/index\.html\)/);
     assert.match(html.content, /HTML page\. If this is the site’s starting page, include this link in your reply\./);
 
-    const passed = await executeTool('file_check_syntax', { path: 'src/data.json' }, { workspace });
+    const passed = await executeTool('file_check', { path: 'src/data.json' }, { workspace });
     assert.equal(passed.ok, true, passed.error);
-    assert.match(passed.content, /^Syntax check passed: src\/data\.json \(JSON\)/);
+    assert.match(passed.content, /^File check passed: src\/data\.json \(JSON\)/);
 
-    const overridden = await executeTool('file_check_syntax', { path: 'src/data.json', language: 'jsonc' }, { workspace });
+    const overridden = await executeTool('file_check', { path: 'src/data.json', language: 'jsonc' }, { workspace });
     assert.equal(overridden.ok, true, overridden.error);
     assert.match(overridden.content, /JSONC/);
 
-    const disabled = await executeTool('file_check_syntax', { path: 'src/data.json' }, { workspace, allowFiles: false });
+    const disabled = await executeTool('file_check', { path: 'src/data.json' }, { workspace, allowFiles: false });
     assert.equal(disabled.ok, false);
     assert.match(disabled.error, /File access is disabled/);
 
-    const unsupported = await executeTool('file_check_syntax', { path: 'src/unknown.txt' }, { workspace });
+    const unsupported = await executeTool('file_check', { path: 'src/unknown.txt' }, { workspace });
     assert.equal(unsupported.ok, false);
     assert.match(unsupported.error, /not found/i);
     fs.writeFileSync(path.join(root, 'src/unknown.txt'), 'hello\n', 'utf8');
-    const unknown = await executeTool('file_check_syntax', { path: 'src/unknown.txt' }, { workspace });
+    const unknown = await executeTool('file_check', { path: 'src/unknown.txt' }, { workspace });
     assert.equal(unknown.ok, false);
     assert.match(unknown.error, /Cannot infer a language/);
 
-    const binary = await executeTool('file_check_syntax', { path: 'src/binary.js' }, { workspace });
+    const binary = await executeTool('file_check', { path: 'src/binary.js' }, { workspace });
     assert.equal(binary.ok, false);
     assert.match(binary.error, /binary|UTF-8/i);
 
-    const traversal = await executeTool('file_check_syntax', { path: '../outside.js' }, { workspace });
+    const traversal = await executeTool('file_check', { path: '../outside.js' }, { workspace });
     assert.equal(traversal.ok, false);
     assert.match(traversal.error, /relative|escapes|outside/i);
 
     const outside = path.join(base, 'outside.js');
     fs.writeFileSync(outside, 'const value = 1;\n', 'utf8');
     fs.symlinkSync(outside, path.join(root, 'src/link.js'));
-    const symlink = await executeTool('file_check_syntax', { path: 'src/link.js' }, { workspace });
+    const symlink = await executeTool('file_check', { path: 'src/link.js' }, { workspace });
     assert.equal(symlink.ok, false);
     assert.match(symlink.error, /outside|symlink/i);
 
     fs.writeFileSync(path.join(root, 'src/original.js'), 'const value = 1;\n', 'utf8');
     fs.linkSync(path.join(root, 'src/original.js'), path.join(root, 'src/hardlink.js'));
-    const hardlink = await executeTool('file_check_syntax', { path: 'src/hardlink.js' }, { workspace });
+    const hardlink = await executeTool('file_check', { path: 'src/hardlink.js' }, { workspace });
     assert.equal(hardlink.ok, false);
     assert.match(hardlink.error, /hard-linked/i);
 
     const largeValid = path.join(root, 'src/large.json');
     fs.writeFileSync(largeValid, JSON.stringify(Array.from({ length: 1100000 }, () => 0)), 'utf8');
     assert.ok(fs.statSync(largeValid).size > 2 * 1024 * 1024);
-    const large = await executeTool('file_check_syntax', { path: 'src/large.json' }, { workspace });
+    const large = await executeTool('file_check', { path: 'src/large.json' }, { workspace });
     assert.equal(large.ok, true, large.error);
-    assert.match(large.content, /^Syntax check passed: src\/large\.json \(JSON\)/);
+    assert.match(large.content, /^File check passed: src\/large\.json \(JSON\)/);
 
     const tooLarge = path.join(root, 'src/too-large.json');
     fs.writeFileSync(tooLarge, Buffer.alloc(5 * 1024 * 1024 + 1, 0x20));
-    const rejected = await executeTool('file_check_syntax', { path: 'src/too-large.json' }, { workspace });
+    const rejected = await executeTool('file_check', { path: 'src/too-large.json' }, { workspace });
     assert.equal(rejected.ok, false);
     assert.match(rejected.error, /too large to check.*limit 5242880/i);
   } finally {

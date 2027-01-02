@@ -12,7 +12,7 @@ const { getToolDefinitions, executeTool, _internal } = require('../lib/tools');
 test('tool definitions respect file and web toggles', () => {
   const all = getToolDefinitions({ allowFiles: true, allowWeb: true }).map((tool) => tool.function.name);
   assert.deepEqual(all, [
-    'file_list', 'file_glob', 'file_read', 'file_info', 'file_diff', 'file_check_syntax', 'file_attach', 'file_search',
+    'file_list', 'file_glob', 'file_read', 'file_info', 'file_diff', 'file_check', 'file_attach', 'file_search',
     'file_write', 'file_edit', 'file_patch', 'file_move', 'file_convert',
     'web_search', 'web_fetch', 'web_download',
     'time_now',
@@ -24,7 +24,7 @@ test('tool definitions respect file and web toggles', () => {
 
   const filesOnly = getToolDefinitions({ allowFiles: true, allowWeb: false }).map((tool) => tool.function.name);
   assert.deepEqual(filesOnly, [
-    'file_list', 'file_glob', 'file_read', 'file_info', 'file_diff', 'file_check_syntax', 'file_attach', 'file_search',
+    'file_list', 'file_glob', 'file_read', 'file_info', 'file_diff', 'file_check', 'file_attach', 'file_search',
     'file_write', 'file_edit', 'file_patch', 'file_move', 'file_convert',
     'time_now',
     'skill_read', 'skill_apply', 'skill_unapply',

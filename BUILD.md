@@ -61,8 +61,8 @@ The embedded app version is the `version` field in `package.json` (also kept in 
 - `main.js` — Electron main process. Handles API streaming proxy, chat cancellation, model list, PDF IPC, secure API-key storage, workspace config/IPC, tool execution/cancellation, update checks, external URL opening, and app quit. All IPC handlers validate the sender.
 - `preload.js` — exposes `window.isochat` through `contextBridge`; the renderer reaches the main process only through these methods.
 - `lib/workspace.js` — sandboxed filesystem layer with relative POSIX paths, symlink/hard-link containment, atomic writes, and read/write/search caps.
-- `lib/tools.js` — tool definitions and dispatch for file, web, and attachment tools, including `file_check_syntax`, URL safety checks, and download limits.
-- `lib/syntax.js` — pure-JS syntax checking with bundled parsers (`@babel/parser`, `jsonc-parser`, `html-validate`, `postcss`, `@lezer/python`, `yaml`, `saxes`), plus CSV/TSV validation. Code is parsed, never executed.
+- `lib/tools.js` — tool definitions and dispatch for file, web, and attachment tools, including `file_check`, URL safety checks, and download limits.
+- `lib/syntax.js` — pure-JS file checking with bundled parsers (`@babel/parser`, `jsonc-parser`, `html-validate`, `postcss`, `@lezer/python`, `yaml`, `saxes`), ESLint linting for JavaScript/JSX via `eslint/universal` (aliased to `eslint-linter-browserify` in the iOS worker), plus CSV/TSV validation. Code is parsed, never executed.
 - `lib/pdf.js` — PDF extraction with `pdfjs-dist` and `@napi-rs/canvas`; returns text or rendered page images for scanned/image-heavy PDFs.
 - `lib/update.js` — semver parsing/comparison and the GitHub latest-release check. Release URLs returned by the check must use https.
 - `scripts/` — macOS packaging and signing scripts plus entitlements.

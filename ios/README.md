@@ -48,7 +48,7 @@ workspace layer.
 ## Build and run
 
 Requires Xcode (iOS 17+ SDK), `xcodegen`, and `npm install` (runs `esbuild`
-from devDependencies to bundle the `file_check_syntax` worker).
+from devDependencies to bundle the `file_check` worker).
 
 ```bash
 bash ios/scripts/build.sh       # sync assets + generate project + simulator build

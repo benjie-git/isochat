@@ -1,6 +1,6 @@
 // Web Worker entry point bundled into Resources/Web/syntax-worker.js by
 // sync-web.mjs. It reuses lib/syntax.js and its browser-compatible parsers so
-// file_check_syntax behaves the same as on desktop.
+// file_check behaves the same as on desktop.
 const syntax = require('../../lib/syntax.js');
 
 self.onmessage = function (event) {
@@ -22,7 +22,7 @@ self.onmessage = function (event) {
     self.postMessage({
       id: id,
       ok: false,
-      error: error && error.message ? error.message : 'Syntax check failed.',
+      error: error && error.message ? error.message : 'File check failed.',
     });
   }
 };

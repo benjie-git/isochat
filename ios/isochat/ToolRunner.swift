@@ -90,11 +90,11 @@ enum ToolRunner {
         workspace: Workspace,
         cancel: CancellationToken?
     ) async -> [String: Any] {
-        if name == "file_check_syntax" {
-            // The renderer intercepts file_check_syntax and runs the bundled JS
+        if name == "file_check" {
+            // The renderer intercepts file_check and runs the bundled JS
             // parsers in a Web Worker after reading the file through
             // Bridge's workspace sandbox.
-            return ["ok": false, "error": "Syntax checking must be run through the app UI."]
+            return ["ok": false, "error": "File checking must be run through the app UI."]
         }
         guard let tool = ToolCatalog.find(name) else {
             return ["ok": false, "error": "Unknown tool: \(name)"]
