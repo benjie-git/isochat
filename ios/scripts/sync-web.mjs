@@ -64,10 +64,13 @@ await build({
   format: 'iife',
   platform: 'browser',
   target: ['safari16'],
-  // Force jsonc-parser's ESM build; its UMD wrapper uses dynamic require(),
-  // which esbuild cannot statically bundle for a browser worker.
   alias: {
+    // Force jsonc-parser's ESM build; its UMD wrapper uses dynamic require(),
+    // which esbuild cannot statically bundle for a browser worker.
     'jsonc-parser': path.join(repoRoot, 'node_modules', 'jsonc-parser', 'lib', 'esm', 'main.js'),
+    // ESLint's universal build still imports node:path; use the pre-bundled
+    // browser Linter so the worker can run the same rules as desktop.
+    'eslint/universal': path.join(repoRoot, 'node_modules', 'eslint-linter-browserify', 'linter.min.js'),
   },
   minify: true,
   legalComments: 'none',

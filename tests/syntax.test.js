@@ -146,6 +146,97 @@ test('checkSyntax validates inline HTML scripts and styles with file-relative po
   assert.ok(style.diagnostics.some((item) => /^html-inline-style:/.test(item.code || '')));
 });
 
+test('checkSyntax lints JavaScript and embedded HTML scripts with ESLint', () => {
+  const undefinedScript = check('app.js', 'missing();\n');
+  assert.equal(undefinedScript.errorCount, 0);
+  assert.equal(undefinedScript.warningCount, 1);
+  assert.ok(undefinedScript.diagnostics.some((item) => item.code === 'no-undef' && item.severity === 'warning' && /'missing' is not defined/.test(item.message)));
+  assert.ok(undefinedScript.diagnostics.some((item) => item.line === 1 && item.column === 1));
+
+  const undefinedModule = check('app.js', 'export const run = () => missing();\n');
+  assert.equal(undefinedModule.errorCount, 1);
+  assert.ok(undefinedModule.diagnostics.some((item) => item.code === 'no-undef' && item.severity === 'error'));
+
+  const cjsReturn = check('script.cjs', 'if (process.env.SKIP) return;\nconsole.log("ok");\n');
+  assert.equal(cjsReturn.errorCount, 0, JSON.stringify(cjsReturn.diagnostics));
+  assert.equal(cjsReturn.warningCount, 0, JSON.stringify(cjsReturn.diagnostics));
+
+  const duplicateKey = check('app.js', 'const config = { a: 1, a: 2 };\nconsole.log(config);\n');
+  assert.ok(duplicateKey.diagnostics.some((item) => item.code === 'no-dupe-keys' && /Duplicate key/.test(item.message)));
+
+  const unreachable = check('app.js', 'function run() {\n  return 1;\n  console.log(2);\n}\nconsole.log(run());\n');
+  assert.ok(unreachable.diagnostics.some((item) => item.code === 'no-unreachable' && item.line === 3));
+
+  const unused = check('app.js', 'const unused = 1;\n');
+  assert.equal(unused.errorCount, 0);
+  assert.equal(unused.warningCount, 1);
+  assert.ok(unused.diagnostics.some((item) => item.code === 'no-unused-vars'));
+  assert.match(formatSyntaxResult('app.js', unused), /^Syntax check passed with warnings:/);
+  assert.equal(check('app.js', 'const _ignored = 1;\n').warningCount, 0);
+
+  const browserGlobals = check('app.js', 'document.body.textContent = "ok";\nwindow.addEventListener("load", () => console.log("ok"));\n');
+  assert.equal(browserGlobals.errorCount, 0);
+  assert.equal(browserGlobals.warningCount, 0);
+
+  const html = [
+    '<!DOCTYPE html>',
+    '<html lang="en"><head><title>Hello</title></head>',
+    '<body>',
+    '<script>',
+    '  missing();',
+    '</script>',
+    '</body></html>',
+  ].join('\n');
+  const htmlResult = check('page.html', html);
+  const lint = htmlResult.diagnostics.find((item) => item.code === 'html-inline-script:no-undef');
+  assert.ok(lint, JSON.stringify(htmlResult.diagnostics));
+  assert.equal(lint.severity, 'warning');
+  assert.equal(lint.line, 5);
+  assert.match(lint.message, /^Inline script: 'missing' is not defined/);
+});
+
+test('iOS syntax-worker bundle runs ESLint for JS and embedded HTML scripts', () => {
+  const workerPath = path.join(__dirname, '..', 'ios', 'isochat', 'Resources', 'Web', 'syntax-worker.js');
+  if (!fs.existsSync(workerPath)) return;
+  const vm = require('node:vm');
+  const messages = [];
+  const sandbox = {
+    self: { postMessage: (msg) => messages.push(msg) },
+    console,
+    setTimeout,
+    clearTimeout,
+    URL,
+    URLSearchParams,
+    performance,
+    TextEncoder,
+    TextDecoder,
+    AbortController,
+    crypto,
+    structuredClone,
+    queueMicrotask,
+    atob,
+    btoa,
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(workerPath, 'utf8'), sandbox);
+
+  sandbox.self.onmessage({ data: { id: 1, path: 'app.js', content: 'const o = { a: 1, a: 2 };\nconsole.log(o);\n' } });
+  sandbox.self.onmessage({
+    data: {
+      id: 2,
+      path: 'page.html',
+      content: '<!DOCTYPE html><html lang="en"><head><title>T</title></head><body><script>\nmissing();\n</script></body></html>',
+    },
+  });
+
+  assert.equal(messages.length, 2);
+  assert.equal(messages[0].ok, true);
+  assert.match(messages[0].content, /\[no-dupe-keys\]/);
+  assert.equal(messages[1].ok, true);
+  assert.match(messages[1].content, /\[html-inline-script:no-undef\]/);
+});
+
 test('file_check_syntax tool reads workspace files, enforces file access, size, UTF-8, and sandbox checks', async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'isochat-syntax-'));
   try {

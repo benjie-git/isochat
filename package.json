@@ -15,13 +15,16 @@
   "devDependencies": {
     "@electron/packager": "20.3.1",
     "electron": "45.8.2",
-    "esbuild": "^0.28.2"
+    "esbuild": "^0.28.2",
+    "eslint-linter-browserify": "^10.17.0"
   },
   "dependencies": {
     "@babel/parser": "^8.1.9",
     "@highlightjs/cdn-assets": "^11.13.0",
     "@lezer/python": "^1.1.22",
     "@napi-rs/canvas": "^1.2.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "html-validate": "^11.30.0",
     "jsonc-parser": "^3.3.1",
     "pdfjs-dist": "6.5.438",

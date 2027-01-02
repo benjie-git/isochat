@@ -67,6 +67,8 @@ function collect() {
   }
 
   for (const dep of Object.keys(rootPkg.dependencies || {})) walk(dep, ROOT);
+  // Also bundled into the iOS syntax-worker.js by ios/scripts/sync-web.mjs.
+  walk('eslint-linter-browserify', ROOT);
   return [...packages.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
